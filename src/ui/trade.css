@@ -1,0 +1,58 @@
+/* Comercio y ciudades sometidas. Móvil vertical (360–430 px): una columna, objetivos de 44 px, sin desbordes. */
+.trade, .subjects { display: grid; gap: .6rem; min-width: 0; max-width: 100%; }
+.trade > *, .subjects > *, .trade section, .trade article, .subjects article { min-width: 0; }
+.trade section { display: grid; gap: .6rem; }
+.trade h3, .subjects h3 { margin: .4rem 0 0; font-size: 1.05rem; }
+.trade h4, .subjects h4 { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
+.trade p, .subjects p { margin: 0; }
+.trade .trade-meta, .subjects .subjects-meta { color: var(--muted); font-size: .9rem; }
+.trade .gain, .subjects .gain { color: var(--benefit); }
+.trade .loss, .subjects .loss, .subjects .blocked, .trade .blocked { color: var(--danger); }
+.trade .tag, .subjects .tag {
+  display: inline-block; padding: .1rem .5rem; border: 1px solid var(--line); border-radius: 1rem;
+  background: var(--subtle); font-size: .85rem; white-space: nowrap;
+}
+.trade header, .subjects header { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
+
+.trade-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .35rem; }
+.trade-lots { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .35rem; }
+
+.trade-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .4rem .6rem; align-items: center; }
+.trade-row .trade-name { grid-column: 1; }
+.trade-row .trade-price { grid-column: 2; display: flex; align-items: baseline; gap: .35rem; font-variant-numeric: tabular-nums; }
+.trade-row .trade-price strong { font-size: 1.15rem; }
+.trade-row .trade-price small { color: var(--muted); }
+.trade-row .trend { font-size: .95rem; }
+.trade .trend.up { color: var(--danger); }
+.trade .trend.down { color: var(--benefit); }
+.trade .trend.flat { color: var(--muted); }
+.trade-steppers { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem; }
+.trade button small { display: block; font-size: .8rem; opacity: .85; font-variant-numeric: tabular-nums; }
+.trade button { flex-wrap: wrap; flex-direction: column; gap: 0; }
+.trade-tabs button, .trade-lots button { flex-direction: row; }
+.trade button small svg { width: .9rem; height: .9rem; vertical-align: -.15em; }
+
+.trade-route header h4 { flex: 1 1 8rem; }
+.trade-form { display: grid; gap: .5rem; }
+.trade-form .control, .subject-card .control { display: grid; grid-template-columns: minmax(0, 1fr); gap: .25rem; }
+.trade select, .subjects select { width: 100%; min-height: 44px; max-width: 100%; }
+.trade-fleet { display: flex; align-items: center; justify-content: space-between; gap: .5rem; flex-wrap: wrap; }
+.trade-collegium { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; align-items: center; padding: .5rem 0; border-top: 1px solid var(--line); }
+.trade-annona, .trade-collegia, .trade-currency { display: grid; gap: .55rem; }
+
+.bar { height: .6rem; border-radius: .3rem; background: var(--subtle); border: 1px solid var(--line); overflow: hidden; }
+.bar > span { display: block; height: 100%; background: var(--chestnut); }
+.bar.loyalty-high > span { background: var(--benefit); }
+.bar.loyalty-mid > span { background: var(--focus); }
+.bar.loyalty-low > span { background: var(--danger); }
+
+.subjects-culture { display: grid; gap: .5rem; }
+.subject-card { display: grid; gap: .55rem; }
+.subject-card[data-tone="low"] { border-left: 3px solid var(--danger); }
+.subject-loyalty { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; align-items: center; gap: .5rem; }
+.subject-loyalty b, .subject-loyalty small { font-variant-numeric: tabular-nums; }
+.subject-tribute { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .35rem; }
+.subject-tribute button { padding-inline: .3rem; font-size: .9rem; }
+.subject-upgrade { display: grid; gap: .5rem; }
+.subject-why summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+.line dd { overflow-wrap: anywhere; }

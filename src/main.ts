@@ -9,8 +9,45 @@ import type { Action, Plot, Slot, State, Stop, Variant } from './game/types'
 import { advanceYear, eraOf, fastStop, morale } from './game/year'
 import type { cityView } from './scene/city-view'
 import { btn, delta, num, percent } from './ui/format'
-import { icon } from './ui/icons'
+import { icon, type Icon } from './ui/icons'
 import { buildingPanel, catalog, journal, metric, overview, plotsPanel, revolt, slotPanel, taxes, type Placement } from './ui/panels'
+
+/* Secciones del menú «Más». `page` = hoja ya existente en renderSheet; sin `page` se muestra «Próximamente».
+ * Para conectar una sección nueva basta con darle `page` (y añadir esa hoja en renderSheet). */
+const sectionText = { map: 'Mapa', army: 'Ejército', more: 'Más', soon: 'Próximamente' }
+const sections: Record<string, { label: string; icon: Icon; page?: string; note: string }> = {
+  map: { label: sectionText.map, icon: 'map', page: 'plots', note: 'El mapa del mundo llegará pronto. Mientras tanto, gestiona tus solares.' },
+  army: { label: sectionText.army, icon: 'army', note: 'Levas, legiones y campañas.' },
+  academy: { label: 'Academia', icon: 'research', note: 'Investigación y sabiduría de Roma.' },
+  senate: { label: 'Senado', icon: 'senate', note: 'Leyes, facciones e influencia.' },
+  diplomacy: { label: 'Diplomacia', icon: 'diplomacy', note: 'Tratados, alianzas y embajadas.' },
+  trade: { label: 'Comercio', icon: 'trade', note: 'Mercados, rutas y mercancías.' },
+  provinces: { label: 'Provincias', icon: 'provinces', note: 'Gobierna los territorios conquistados.' },
+  heroes: { label: 'Héroes', icon: 'hero', note: 'Cónsules y generales legendarios.' },
+  journal: { label: t.journal, icon: 'journal', page: 'journal', note: '' },
+  slots: { label: t.games, icon: 'save', page: 'slots', note: '' },
+  settings: { label: t.settings, icon: 'settings', page: 'settings', note: '' },
+}
+const moreOrder = ['academy', 'senate', 'diplomacy', 'trade', 'provinces', 'heroes', 'journal', 'slots', 'settings']
+const moreGrid = () => `<div class="more-grid">${moreOrder.map(id => {
+  const s = sections[id]
+  return `<button type="button" class="tile${s.page ? '' : ' soon'}" data-action="${id}">
+    <span class="tile-icon">${icon(s.icon)}</span><span class="tile-label">${s.label}</span>
+    ${s.page ? '' : `<small class="tile-note">${icon('lock')}${sectionText.soon}</small>`}</button>`
+}).join('')}</div>`
+const soonPanel = (id: string) => {
+  const s = sections[id] ?? sections.army
+  return `<div class="soon-panel"><span class="soon-icon">${icon(s.icon)}</span>
+    <span class="chip gold">${icon('hourglass')}${sectionText.soon}</span><p>${s.note}</p></div>`
+}
+const navOf = (page: string, value: string) => {
+  if (page === 'soon') return value === 'army' || value === 'map' ? value : 'more'
+  if (page === 'catalog') return 'catalog'
+  if (page === 'plots') return 'map'
+  if (['more', 'journal', 'slots', 'settings'].includes(page)) return 'more'
+  return 'overview'
+}
+const splashStart = performance.now()
 
 const app = document.querySelector<HTMLElement>('#app')!
 app.innerHTML = `<div class="game">
@@ -32,12 +69,13 @@ app.innerHTML = `<div class="game">
     </section>
     <aside class="inspector"></aside>
   </div>
-  <footer class="dock"><nav class="dock-nav" aria-label="${t.city}">
+  <footer class="dock"><div class="dock-turns"></div><nav class="dock-nav" aria-label="${t.city}">
     ${btn(t.city, 'overview', '', 'nav-button active', 'city')}
     ${btn(t.build, 'catalog', '', 'nav-button', 'build')}
-    ${btn(t.journal, 'journal', '', 'nav-button', 'journal')}
-    ${btn(t.games, 'slots', '', 'nav-button', 'map')}
-    </nav><div class="dock-turns"></div></footer>
+    ${btn(sectionText.map, 'map', '', 'nav-button', 'map')}
+    ${btn(sectionText.army, 'army', '', 'nav-button', 'army')}
+    ${btn(sectionText.more, 'more', '', 'nav-button', 'more')}
+    </nav></footer>
   <dialog class="sheet"><header class="sheet-header"><h2 id="sheet-title"></h2>
     ${btn(t.close, 'close', '', 'icon-button close-button', 'close')}</header><div class="sheet-content"></div></dialog>
   <div class="toast" role="status" hidden></div>
@@ -81,14 +119,29 @@ async function loadScene() {
 }
 void loadScene()
 
-function toast(message: string) {
+function toast(message: string, kind: 'info' | 'ok' | 'error' = 'info') {
   const box = get('.toast')
   const host = dialog.open ? dialog : game
   if (box.parentElement !== host) host.append(box)
-  box.textContent = message
+  box.innerHTML = `${icon(kind === 'ok' ? 'check' : kind === 'error' ? 'alert' : 'info')}<span></span>`
+  box.querySelector('span')!.textContent = message
+  box.dataset.kind = kind
   box.hidden = false
+  box.classList.remove('in')
+  void box.offsetWidth
+  box.classList.add('in')
   clearTimeout(toastTimer)
   toastTimer = setTimeout(() => { box.hidden = true }, 4300)
+}
+
+function updateNav() {
+  const current = sheet && dialog.open ? navOf(sheet.page, sheet.value) : 'overview'
+  for (const b of game.querySelectorAll<HTMLElement>('.dock-nav button')) {
+    const on = b.dataset.action === current
+    b.classList.toggle('active', on)
+    if (on) b.setAttribute('aria-current', 'page')
+    else b.removeAttribute('aria-current')
+  }
 }
 
 function save() {
@@ -112,9 +165,9 @@ function render() {
   const report = state.journal.at(-1)
   get('.calendar').innerHTML = btn(`<strong>${t.monthless(state.year)}</strong><small>${eraText[eraOf(state.year)]}</small>`, 'metric', 'year', 'calendar-button', 'time')
   get('.resources').innerHTML = resources.map(r => btn(
-    `<small>${resourceText[r]}</small><strong>${num(state.stock[r])}</strong><em class="${(report?.delta[r] ?? 0) < 0 ? 'negative' : 'positive'}">${report ? delta(report.delta[r]) : t.none}</em>`,
+    `<small class="sr">${resourceText[r]}</small><strong>${num(state.stock[r])}</strong><em class="${(report?.delta[r] ?? 0) < 0 ? 'negative' : 'positive'}">${report ? delta(report.delta[r]) : t.none}</em>`,
     'metric', r, 'resource', r)).join('') + btn(
-      `<small>${t.happiness}</small><strong>${percent(morale(state).score)}</strong>`,
+      `<small class="sr">${t.happiness}</small><strong>${percent(morale(state).score)}</strong>`,
       'metric', 'happiness', 'resource', 'happy')
   get('.inspector').innerHTML = overview(state)
   get('.stage-actions').innerHTML = `${btn(t.map, 'plots', '', 'quiet map-button', 'map')}<span class="save-indicator"></span>`
@@ -122,8 +175,8 @@ function render() {
   get('.stage-title').textContent = districtText[district]
   const end = report?.year === rules.lastYear
   get('.dock-turns').innerHTML = end ? `<div class="notice">${t.finished}</div>` : state.revolt ?
-    btn(t.revolt, 'revolt', '', 'primary', 'arrow') :
-    `${btn(t.fast, 'fast', '', 'fast-turn', 'time')}${btn(t.end, 'end', '', 'primary end-turn', 'arrow')}`
+    btn(t.revolt, 'revolt', '', 'primary', 'alert') :
+    `${btn(t.fast, 'fast', '', 'fast-turn', 'fast')}${btn(t.end, 'end', '', 'primary end-turn', 'flag')}`
   for (const button of get('.dock-turns').querySelectorAll('button')) button.disabled = running
   const bar = get('.placement-bar')
   bar.hidden = !placement
@@ -133,6 +186,7 @@ function render() {
   }
   scene?.update(state, placement)
   if (sheet && dialog.open) renderSheet()
+  updateNav()
 }
 
 function open(page: string, value = '') {
@@ -144,12 +198,14 @@ function open(page: string, value = '') {
   const notice = get('.toast')
   if (!notice.hidden) dialog.append(notice)
   dialogBody.scrollTop = 0
+  updateNav()
 }
 function close() {
   sheet = undefined
   if (dialog.open) dialog.close()
   const notice = get('.toast')
   if (notice.parentElement !== game) game.append(notice)
+  updateNav()
 }
 dialog.addEventListener('cancel', close)
 dialog.addEventListener('click', event => { if (event.target === dialog) close() })
@@ -159,6 +215,8 @@ function renderSheet() {
   const { page, value } = sheet
   const panels: Record<string, [string, () => string]> = {
     overview: [t.city, () => overview(state)],
+    more: [sectionText.more, moreGrid],
+    soon: [sections[value]?.label ?? sectionText.soon, () => soonPanel(value)],
     catalog: [t.buildings, () => catalog(state)],
     plots: [t.map, () => plotsPanel(state, district, placement)],
     building: [t.details, () => buildingPanel(state, Number(value), confirm)],
@@ -200,10 +258,10 @@ function apply(action: Action) {
   }
 }
 function showError(error: unknown) {
-  if (error instanceof GameError) toast(errors[error.code])
+  if (error instanceof GameError) toast(errors[error.code], 'error')
   else {
     console.error(error)
-    toast(t.storageError)
+    toast(t.storageError, 'error')
   }
 }
 function selectPlot(plot: Plot) {
@@ -217,7 +275,7 @@ function selectPlot(plot: Plot) {
       placement = undefined
       close()
       render()
-      if (!wasMove) toast(t.workQueued)
+      if (!wasMove) toast(t.workQueued, 'ok')
     }
     return
   }
@@ -298,6 +356,13 @@ app.addEventListener('click', async event => {
     case 'plots': case 'metric': case 'building': case 'revolt': case 'export': case 'import':
       open(action, value)
       break
+    case 'more': open('more'); break
+    case 'map': case 'army': case 'academy': case 'senate': case 'diplomacy': case 'trade': case 'provinces': case 'heroes': {
+      const target = sections[action]
+      if (target.page) open(target.page, value)
+      else open('soon', action)
+      break
+    }
     case 'close': close(); break
     case 'end': void turn(false); break
     case 'fast': void turn(true); break
@@ -316,12 +381,12 @@ app.addEventListener('click', async event => {
     }
     case 'cancel': placement = undefined; close(); render(); break
     case 'tax': apply({ kind: 'tax', value: Number(value) }); break
-    case 'upgrade': if (apply({ kind: 'upgrade', id: Number(value) })) toast(t.workQueued); break
+    case 'upgrade': if (apply({ kind: 'upgrade', id: Number(value) })) toast(t.workQueued, 'ok'); break
     case 'confirm-demolition': confirm = true; renderSheet(); break
     case 'demolish': if (apply({ kind: 'demolish', id: Number(value) })) close(); break
     case 'resolve':
       if (apply({ kind: 'resolve', choice: value as 'negotiate' | 'repress' | 'concede' })) {
-        toast(t.revoltResolved)
+        toast(t.revoltResolved, 'ok')
         open('journal')
       }
       break
@@ -334,7 +399,7 @@ app.addEventListener('click', async event => {
       break
     case 'copy': {
       const area = dialogBody.querySelector('textarea')!
-      try { await navigator.clipboard.writeText(area.value); toast(t.copied) }
+      try { await navigator.clipboard.writeText(area.value); toast(t.copied, 'ok') }
       catch { area.select(); toast(t.oldBrowser) }
       break
     }
@@ -406,6 +471,11 @@ async function init() {
     if (intact || empty) slot = intact ?? empty!
   }
   ready = true
+  setTimeout(() => {
+    const splash = document.getElementById('splash')
+    splash?.classList.add('done')
+    setTimeout(() => splash?.remove(), 700)
+  }, Math.max(0, 900 - (performance.now() - splashStart)))
   if (existing || slots.has(slot)) useSlot(slot, slots.get(slot)!, false)
   else if (loaded[rules.slots.indexOf(slot)].status === 'fulfilled') useSlot(slot, startGame(seed()), true)
   else {

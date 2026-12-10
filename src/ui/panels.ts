@@ -5,6 +5,8 @@ import { buildingText, districtText, eraText, errors, resourceText, t, taxText, 
 import { anyPlot, copyLimit, cost, duration, fits, forumLevel, negotiationCost, requirements, salvage, workError } from '../game/city'
 import type { Slot, State, Stop, YearReport } from '../game/types'
 import { economy, eraOf, happinessFactor, populationForecast } from '../game/year'
+import './windows.css'
+import { buildingArt } from './building-art'
 import { breakdown, btn, delta, line, num, percent, stockString, stopLabel } from './format'
 import { icon, type Icon } from './icons'
 
@@ -12,20 +14,43 @@ export type Placement = { kind: BuildingKind; id?: number }
 export const buildingIcon: Record<BuildingKind, Icon> = {
   forum: 'city', house: 'house', farm: 'wheat', sawmill: 'wood', quarry: 'stone', granary: 'build', wall: 'wall',
 }
+const w = {
+  gain: 'Ganancia', stateOk: 'Cubierto', locked: 'Bloqueado', copies: 'Copias', size: 'Tamaño', tabInfo: 'Ficha', tabManage: 'Gestión',
+  toLevel: (n: number) => `${t.upgrade} a nivel ${n}`, free: 'Constructor libre', needForum: 'Foro',
+  noUpgrade: 'Este edificio ha alcanzado el nivel máximo.', have: 'Tienes', short: 'Falta',
+} as const
+const mark = (ok: boolean) => `<span class="mark ${ok ? 'ok' : 'no'}" aria-label="${ok ? '✓' : '✗'}">${ok ? '✓' : '✗'}</span>`
+const row = (ic: Icon, label: string, value: string | number) =>
+  `<div class="row"><span class="row-icon">${icon(ic)}</span><dt>${label}</dt><dd>${typeof value === 'number' ? num(value) : value}</dd></div>`
+const chips = (cost: Partial<Record<Resource, number>>, stock?: Record<Resource, number>) => `<div class="chips">${resources.filter(r => cost[r]).map(r => {
+  const need = cost[r]!
+  const lack = stock ? Math.max(0, need - stock[r]) : 0
+  return `<span class="chip res-${r} ${stock ? (lack ? 'short' : 'ok') : ''}" title="${resourceText[r]}${stock ? ` · ${w.have} ${num(stock[r])}` : ''}">
+    <span class="chip-icon">${icon(r)}</span><b>${num(need)}</b>${stock ? `<small>${lack ? `${w.short} ${num(lack)}` : '✓'}</small>` : ''}</span>`
+}).join('') || `<span class="chip">${t.none}</span>`}</div>`
+const timeChip = (years: number) => `<span class="chip time"><span class="chip-icon">${icon('time')}</span><b>${t.turns(years)}</b></span>`
+const stat = (ic: Icon, label: string, value: string | number) =>
+  `<div class="stat-cell"><span class="stat-icon">${icon(ic)}</span><small>${label}</small><b>${typeof value === 'number' ? num(value) : value}</b></div>`
+
 export function catalog(state: State) {
   return `<div class="catalog">${Object.entries(buildings).filter(([id]) => id !== 'forum').map(([id, data]) => {
     const kind = id as BuildingKind
     const used = state.buildings.filter(b => b.kind === kind).length
     const error = workError(state, kind, 1)
     const blocked = error ? errors[error] : !anyPlot(state, kind) ? t.noPlot : ''
-    return `<article class="card catalog-item"><span class="badge-icon">${icon(buildingIcon[kind])}</span>
-      <div><h3>${buildingText[kind][0]}</h3><p>${buildingText[kind][1]}</p>
-      <div class="costs">${stockString(cost(kind, 1))}</div>
-      <p>${t.availableCopies} · ${used}/${copyLimit(state, kind)} · ${data.size} × ${data.size} · ${t.turns(duration(kind, 1))}</p>
-      ${blocked ? `<p class="blocked">${blocked}</p>` : `<button data-action="place" data-value="${kind}" draggable="true" class="quiet place-button">${t.place} ${icon('arrow')}</button>`}
+    const poor = error === 'resources' || error === 'builders'
+    const state_ = blocked ? (poor ? 'poor' : 'locked') : 'ready'
+    return `<article class="catalog-item card ${state_}">
+      <div class="thumb">${buildingArt(kind, 1, buildingText[kind][0])}<span class="thumb-name">${buildingText[kind][0]}</span>
+        ${state_ === 'locked' ? `<span class="lock-badge">${icon('close')}${w.locked}</span>` : ''}</div>
+      <div class="item-body"><p class="item-text">${buildingText[kind][1]}</p>
+        ${chips(cost(kind, 1), state.stock)}
+        <div class="item-meta"><span>${icon('build')}${used}/${copyLimit(state, kind)}</span><span>${icon('map')}${data.size}×${data.size}</span>${timeChip(duration(kind, 1)).replace('chip time', 'meta-time')}</div>
+        ${blocked ? `<p class="blocked">${blocked}</p>` : `<button data-action="place" data-value="${kind}" draggable="true" class="quiet place-button primary">${icon('arrow')}<span>${t.place}</span></button>`}
       </div></article>`
   }).join('')}</div>`
 }
+
 export function buildingPanel(state: State, id: number, confirm: boolean) {
   const b = state.buildings.find(b => b.id === id)
   if (!b) return `<p>${errors.building}</p>`
@@ -35,37 +60,70 @@ export function buildingPanel(state: State, id: number, confirm: boolean) {
   const next = b.level + 1
   const problem = workError(state, b.kind, next, b)
   const req = b.kind === 'forum' && next <= rules.buildingLevelLimit ? requirements(state, next) : undefined
-  return `<div class="building-heading"><span class="badge-icon">${icon(buildingIcon[b.kind])}</span><div>
-    <h3>${buildingText[b.kind][0]} · ${b.level ? `${t.level} ${b.level}` : t.pending}</h3>
-    <p>${districtText[b.district]} · ${t.plot} ${b.x + 1}, ${b.z + 1}</p></div></div>
-    <p>${buildingText[b.kind][1]}</p>
-    ${breakdown([
-      info.output ? line(t.production, `${num(info.output.amount * b.level * e.cover * e.mood.productivity)} ${resourceText[info.output.resource]}`) : '',
-      info.output ? line(t.required, info.output.workers * b.level) : '',
-      info.housing ? line(t.housing, info.housing * b.level) : '',
-      info.storage ? line(t.caps, stockString(Object.fromEntries(Object.entries(info.storage).map(([k, v]) =>
-        [k, (v ?? 0) * (b.kind === 'forum' ? Math.round(rules.costGrowth ** Math.max(0, b.level - 1)) : b.level)])))) : '',
-      info.defense ? line(t.defense, info.defense * b.level) : '',
-      line(t.maintenance, `${num(info.maintenance * b.level)} ${resourceText.coins}`),
-    ])}
-    <label class="control">${t.variant}
-      <select data-change="variant" data-id="${id}">
-        ${variantText.map((item, n) => `<option value="${n}" ${n === b.variant ? 'selected' : ''}>${item}</option>`).join('')}
-      </select>
-    </label>
-    ${work ? `<div class="notice">${t.pending} · ${t.level} ${work.target} · ${t.turns(work.years)}</div>` : `
-      ${next <= rules.buildingLevelLimit ? `<h3>${t.upgrade} · ${t.level} ${next}</h3>
-        ${breakdown([line(t.cost, stockString(cost(b.kind, next))), line(t.duration, t.turns(duration(b.kind, next)))])}` : ''}
-      ${req ? `<h3>${t.requirements}</h3>${breakdown([
-        line(t.population, `${state.people >= req.people ? '✓' : '✗'} ${num(state.people)} / ${num(req.people)}`),
-        ...req.buildings.map(r => line(buildingText[r.kind][0], `${r.met ? '✓' : '✗'} ${t.level} ${r.level}`)),
-      ])}` : b.kind !== 'forum' && next <= rules.buildingLevelLimit ?
-        breakdown([line(buildingText.forum[0], `${forumLevel(state) >= next ? '✓' : '✗'} ${t.level} ${next}`)]) : ''}
-      ${problem ? `<p class="blocked">${errors[problem]}</p>` : btn(t.upgrade, 'upgrade', String(id), 'primary', 'build')}
-      <div class="button-row">${btn(t.move, 'move', String(id), 'quiet', 'target')}
-      ${b.kind === 'forum' ? '' : btn(confirm ? t.confirmDemolition : t.demolish, confirm ? 'demolish' : 'confirm-demolition', String(id), 'quiet danger')}</div>
-      ${confirm ? `<p>${t.recovery} · ${stockString(salvage(b))}</p>` : ''}
-    `}`
+  const name = buildingText[b.kind][0]
+  const outIcon: Icon = info.output ? info.output.resource : info.housing ? 'people' : info.defense ? 'wall' : info.storage ? (b.kind === 'forum' ? 'coins' : 'wheat') : 'build'
+  const caps = info.storage ? Object.fromEntries(Object.entries(info.storage).map(([k, v]) =>
+    [k, (v ?? 0) * (b.kind === 'forum' ? Math.round(rules.costGrowth ** Math.max(0, b.level - 1)) : b.level)])) : undefined
+  const mainLabel = info.output ? t.production : info.housing ? t.housing : info.defense ? t.defense : t.caps
+  const mainValue = info.output ? `${num(info.output.amount * b.level * e.cover * e.mood.productivity)}`
+    : info.housing ? num(info.housing * b.level) : info.defense ? num(info.defense * b.level) : b.kind === 'forum' ? `×${num(b.level)}` : num((info.storage?.wheat ?? 0) * b.level)
+  const gain = info.output ? `${num(info.output.amount * b.level)} → ${num(info.output.amount * next)} ${resourceText[info.output.resource]}`
+    : info.housing ? `${num(info.housing * b.level)} → ${num(info.housing * next)} ${t.population.toLowerCase()}`
+    : info.defense ? `${num(info.defense * b.level)} → ${num(info.defense * next)}` : ''
+  const nextCost = cost(b.kind, next)
+  const reqRows = [
+    ...(req ? [row('people', t.population, `${mark(state.people >= req.people)} ${num(state.people)} / ${num(req.people)}`),
+      ...req.buildings.map(r => row(buildingIcon[r.kind], buildingText[r.kind][0], `${mark(r.met)} ${t.level} ${r.level}`))]
+      : b.kind !== 'forum' ? [row('city', buildingText.forum[0], `${mark(forumLevel(state) >= next)} ${t.level} ${next}`)] : []),
+    row('build', t.builders, `${mark(state.works.length < rules.builders)} ${rules.builders - state.works.length} / ${rules.builders}`),
+  ]
+  const upgrade = work ? `<div class="notice work-notice">${icon('build')}<div><strong>${t.pending} · ${t.level} ${work.target}</strong>
+      <span>${icon('time')} ${t.turns(work.years)}</span></div></div>`
+    : next > rules.buildingLevelLimit ? `<p class="notice">${w.noUpgrade}</p>` : `<section class="upgrade-card">
+      <h4 class="card-title"><span>${icon('arrow')}</span>${w.toLevel(next)}</h4>
+      ${gain ? `<div class="gain">${icon(outIcon)}<span>${gain}</span></div>` : ''}
+      <div class="sub">${t.cost}</div>${chips(nextCost, state.stock)}
+      <div class="sub">${t.duration}</div><div class="chips">${timeChip(duration(b.kind, next))}</div>
+      <div class="sub">${t.requirements}</div><dl class="rows">${reqRows.join('')}</dl>
+      ${problem ? `<p class="blocked why">${icon('close')}${errors[problem]}</p>` : ''}
+      ${problem ? `<button type="button" class="cta primary" disabled>${icon('build')}<span>${t.upgrade} · ${t.level} ${next}</span></button>`
+        : btn(`${t.upgrade} · ${t.level} ${next}`, 'upgrade', String(id), 'primary cta', 'build')}
+    </section>`
+  const tab = (n: string) => `tb${id}-${n}`
+  return `<div class="window building-window">
+    <header class="hero">${buildingArt(b.kind, b.level, name)}
+      <span class="level-seal"><small>${t.level}</small><b>${b.level || '·'}</b></span>
+      <div class="plaque"><span class="kicker">${districtText[b.district]} · ${t.plot} ${b.x + 1}, ${b.z + 1}</span><h3>${name}</h3></div></header>
+    <p class="flavor">${buildingText[b.kind][1]}</p>
+    <div class="stat-strip">
+      ${stat('build', t.level, b.level ? b.level : t.pending)}
+      ${stat(outIcon, mainLabel, mainValue)}
+      ${stat('people', info.output ? t.required : t.population, info.output ? info.output.workers * b.level : info.housing ? info.housing * b.level : '—')}
+      ${stat('coins', t.maintenance, num(info.maintenance * b.level))}
+    </div>
+    <div class="tabs">
+      <input type="radio" class="tab-r" name="${tab('g')}" id="${tab('up')}" checked><input type="radio" class="tab-r" name="${tab('g')}" id="${tab('info')}"><input type="radio" class="tab-r" name="${tab('g')}" id="${tab('man')}">
+      <div class="tab-bar" role="tablist"><label for="${tab('up')}" class="l-up">${icon('arrow')}${t.upgrade}</label><label for="${tab('info')}" class="l-info">${icon('journal')}${w.tabInfo}</label><label for="${tab('man')}" class="l-man">${icon('settings')}${w.tabManage}</label></div>
+      <div class="tab-pane p-up">${upgrade}</div>
+      <div class="tab-pane p-info"><dl class="rows">
+        ${info.output ? row(info.output.resource, t.production, `${num(info.output.amount * b.level * e.cover * e.mood.productivity)} ${resourceText[info.output.resource]}`) : ''}
+        ${info.output ? row('people', t.required, info.output.workers * b.level) : ''}
+        ${info.housing ? row('people', t.housing, info.housing * b.level) : ''}
+        ${caps ? row('wheat', t.caps, stockString(caps)) : ''}
+        ${info.defense ? row('wall', t.defense, info.defense * b.level) : ''}
+        ${row('coins', t.maintenance, `${num(info.maintenance * b.level)} ${resourceText.coins}`)}
+        ${row('map', districtText[b.district], `${t.plot} ${b.x + 1}, ${b.z + 1}`)}</dl></div>
+      <div class="tab-pane p-man">
+        <label class="control">${t.variant}
+          <select data-change="variant" data-id="${id}">
+            ${variantText.map((item, n) => `<option value="${n}" ${n === b.variant ? 'selected' : ''}>${item}</option>`).join('')}
+          </select>
+        </label>
+        ${work ? '' : `<div class="button-row">${btn(t.move, 'move', String(id), 'quiet', 'target')}
+        ${b.kind === 'forum' ? '' : btn(confirm ? t.confirmDemolition : t.demolish, confirm ? 'demolish' : 'confirm-demolition', String(id), 'quiet danger', 'close')}</div>
+        ${confirm ? `<p class="blocked">${t.recovery}</p>${chips(salvage(b))}` : ''}`}
+      </div>
+    </div></div>`
 }
 
 export function plotsPanel(state: State, selected: District, placement?: Placement) {
@@ -76,15 +134,16 @@ export function plotsPanel(state: State, selected: District, placement?: Placeme
     const b = state.buildings.find(b => b.district === d.id && b.x <= x && b.z <= z &&
       b.x + buildings[b.kind].size > x && b.z + buildings[b.kind].size > z)
     const valid = placement && fits(state, placement.kind, { district: d.id, x, z }, placement.id)
-    return `<button class="plot ${valid ? 'valid' : b ? 'taken' : ''}" data-action="plot" data-value="${d.id}/${x}/${z}" title="${t.plot} ${x + 1}, ${z + 1}" ${placement && !valid ? 'disabled' : ''}>${b ? buildingText[b.kind][0] : `${t.free} ${x + 1}. ${z + 1}`}</button>`
+    return `<button class="plot ${valid ? 'valid' : b ? 'taken' : 'empty'}" data-action="plot" data-value="${d.id}/${x}/${z}" title="${t.plot} ${x + 1}, ${z + 1}" ${placement && !valid ? 'disabled' : ''}>
+      ${b ? `<span class="plot-icon">${icon(buildingIcon[b.kind])}</span><span class="plot-name">${buildingText[b.kind][0]}</span>` : `<span class="plot-icon">${valid ? icon('arrow') : icon('pin')}</span><span class="plot-name">${x + 1} · ${z + 1}</span>`}</button>`
   })
-  return `<label class="control">${t.districts}<select data-change="district">${districts.filter(d => state.districts.includes(d.id)).map(d =>
+  return `<div class="plots-panel"><label class="control">${t.districts}<select data-change="district">${districts.filter(d => state.districts.includes(d.id)).map(d =>
     `<option value="${d.id}" ${d.id === selected ? 'selected' : ''}>${districtText[d.id]}</option>`).join('')}</select></label>
-    ${placement ? `<p>${placement.id ? t.movePlot : t.choosePlot}</p>` : ''}
+    ${placement ? `<p class="hint">${icon('target')}${placement.id ? t.movePlot : t.choosePlot}</p>` : ''}
     <div class="plot-grid" style="--columns:${d.columns}">${plots.join('')}</div>
     ${btn(t.focus, 'center-district', selected, 'quiet', 'target')}
-    <h3>${t.districts}</h3><ul class="districts">${districts.map(d => `<li><strong>${districtText[d.id]}</strong>
-    <span>${state.districts.includes(d.id) ? t.available : `${t.lockedDistrict} ${num(d.population)} ${t.population.toLowerCase()}`}</span></li>`).join('')}</ul>`
+    <h3>${t.districts}</h3><ul class="districts">${districts.map(d => { const open = state.districts.includes(d.id); return `<li class="${open ? 'open' : 'closed'}"><span class="d-icon">${icon(open ? 'map' : 'pin')}</span><strong>${districtText[d.id]}</strong>
+    <span>${open ? t.available : `${t.lockedDistrict} ${num(d.population)} ${t.population.toLowerCase()}`}</span></li>` }).join('')}</ul></div>`
 }
 
 export function taxes(state: State) {

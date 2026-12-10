@@ -1,0 +1,108 @@
+/* Ejército, flota y batalla. Todo bajo .army / .battle; móvil vertical, una columna, objetivos de 44 px. */
+.army, .battle { display: grid; gap: .85rem; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+.army > *, .battle > * { min-width: 0; }
+.army h3, .battle h3 { font-size: 1.05rem; margin: 0; }
+.army h4 { margin: .4rem 0 .1rem; font-size: .95rem; color: var(--muted); }
+.army p, .battle p { margin: 0; }
+.army .hint, .battle .hint { color: var(--muted); font-size: .92rem; }
+.army .empty, .battle .empty { color: var(--muted); }
+.army .blocked, .battle .blocked { color: var(--danger); font-size: .95rem; }
+
+/* Resumen y pestañas */
+.army-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .45rem; }
+.army .stat-chip { display: grid; gap: .1rem; padding: .45rem .55rem; border: 1px solid var(--line); border-radius: .45rem; background: var(--subtle); min-width: 0; }
+.army .stat-chip small { color: var(--muted); font-size: .8rem; line-height: 1.2; }
+.army .stat-chip b { font-variant-numeric: tabular-nums; }
+.army .stat-chip.wide { grid-column: 1 / -1; }
+.army-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .4rem; }
+.army-tabs button { border-color: var(--line); background: var(--surface); }
+.army-tabs button[aria-pressed="true"] { background: var(--chestnut); color: #fff6e6; border-color: var(--chestnut); }
+
+/* Listas y tarjetas */
+.army section { display: grid; gap: .7rem; }
+.army .unit-list { display: grid; gap: .6rem; grid-template-columns: minmax(0, 1fr); }
+.army .unit-row, .army .force { display: grid; gap: .55rem; }
+.army .unit-head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .65rem; align-items: center; }
+.army .unit-head p { color: var(--muted); font-size: .92rem; }
+.army .unit-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .35rem; }
+.army .unit-stats .stat-chip { padding: .3rem .45rem; }
+.army .queue { list-style: none; margin: 0; padding: 0; display: grid; }
+.army .queue li { display: flex; justify-content: space-between; gap: .6rem; padding: .4rem .1rem; border-bottom: 1px solid var(--line); }
+.army .queue li > span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.army .form-row { margin-top: .2rem; }
+.army .form-row button { flex: 1 1 12rem; }
+.army .button-row button { flex: 1 1 8rem; }
+.army details.locked { border: 1px dashed var(--line); border-radius: .5rem; padding: .3rem .7rem; }
+.army details.locked summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; color: var(--muted); }
+
+/* Selector de cantidad */
+.army .stepper { display: grid; grid-template-columns: minmax(44px, 1fr) minmax(44px, 1fr) minmax(3rem, 1.4fr) minmax(44px, 1fr) minmax(44px, 1fr); gap: .3rem; align-items: stretch; }
+.army .stepper button { padding: .3rem; border-color: var(--line); background: var(--subtle); font-variant-numeric: tabular-nums; }
+.army .stepper button:disabled { opacity: .45; cursor: default; }
+.army .stepper output { display: grid; place-items: center; min-height: 44px; font-weight: 700; font-variant-numeric: tabular-nums; border: 1px solid var(--line); border-radius: .45rem; background: var(--surface); }
+.army .split-row { display: grid; gap: .3rem; }
+.army .split-row > span { color: var(--muted); font-size: .92rem; }
+
+/* Ejércitos y flotas */
+.army .force-head { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .65rem; justify-content: stretch; text-align: left; width: 100%; padding: .2rem; }
+.army .force-title { display: grid; gap: .1rem; min-width: 0; }
+.army .force-title small { color: var(--muted); }
+.army .force-body { display: grid; gap: .6rem; }
+.army .chips button.on { background: var(--chestnut); color: #fff6e6; border-color: var(--chestnut); }
+.army .morale-line { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr) auto; gap: .5rem; align-items: center; font-size: .92rem; }
+.army .morale-line > span { color: var(--muted); }
+.army .morale-bar { height: .7rem; }
+.army .morale-bar[data-level="0"] { accent-color: var(--danger); }
+.army .morale-bar[data-level="1"] { accent-color: var(--focus); }
+.army .morale-bar[data-level="2"], .army .morale-bar[data-level="3"] { accent-color: var(--benefit); }
+
+/* Batalla */
+.battle .panel-top p { color: var(--muted); }
+.battle-tags { display: flex; flex-wrap: wrap; gap: .35rem; }
+.battle-tags span { padding: .15rem .55rem; border: 1px solid var(--line); border-radius: 99px; background: var(--subtle); font-size: .9rem; }
+.battle .card { display: grid; gap: .5rem; }
+.battle .big { font-size: 1.6rem; font-weight: 750; font-variant-numeric: tabular-nums; }
+.battle .bar-row { display: grid; grid-template-columns: minmax(5rem, 7rem) minmax(0, 1fr) 3.2rem; gap: .5rem; align-items: center; font-size: .95rem; }
+.battle .bar { height: .7rem; border-radius: 99px; background: var(--subtle); border: 1px solid var(--line); overflow: hidden; }
+.battle .bar i { display: block; height: 100%; background: var(--chestnut); }
+.battle .bar-row b { text-align: right; font-variant-numeric: tabular-nums; }
+.battle-actions { display: grid; gap: .5rem; }
+.battle-actions.sticky { position: sticky; bottom: calc(-1rem - var(--safe-bottom)); padding: .6rem 0 .2rem; background: linear-gradient(transparent, var(--paper) 35%); }
+
+.tactic-list { display: grid; gap: .65rem; grid-template-columns: minmax(0, 1fr); }
+.battle .tactic-card { display: grid; justify-items: stretch; gap: .4rem; text-align: left; padding: .6rem; border: 2px solid var(--line); border-radius: .6rem; background: var(--surface); min-height: 44px; }
+.battle .tactic-card[aria-pressed="true"] { border-color: var(--chestnut); box-shadow: 0 0 0 2px var(--chestnut) inset; }
+.battle .tactic-card:disabled { opacity: .55; cursor: default; }
+.battle .tactic-card small { color: var(--muted); font-size: .92rem; }
+.battle .fits { display: grid; gap: .1rem; font-size: .9rem; }
+.battle .fits .good { color: var(--benefit); }
+.battle .fits .bad { color: var(--danger); }
+
+/* Ilustraciones */
+.tactic-art { display: block; width: 100%; height: auto; color: var(--ink); }
+.tactic-art .ground { fill: var(--subtle); stroke: var(--line); }
+.tactic-art .us { fill: var(--chestnut); }
+.tactic-art .them { fill: #46617f; }
+.tactic-art .arrow { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.tactic-art .shield { fill: none; stroke: var(--gold); stroke-width: 2; }
+.tactic-art .wall { fill: var(--line); stroke: var(--muted); stroke-width: 1.5; }
+.tactic-art .moon { fill: var(--gold); }
+.tactic-art .star { fill: var(--muted); }
+.tactic-art .mast, .tactic-art .plank { fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; }
+.tactic-art .wave { fill: none; stroke: #46617f; stroke-width: 1.5; opacity: .6; }
+.theme-dark .tactic-art .them, [data-theme="dark"] .tactic-art .them { fill: #8fb1d6; }
+.theme-dark .tactic-art .us, [data-theme="dark"] .tactic-art .us { fill: #d27a63; }
+
+/* Resultado */
+.battle .outcome { font-size: 1.5rem; }
+.battle .outcome-crushing, .battle .outcome-victory { color: var(--benefit); }
+.battle .outcome-defeat, .battle .outcome-disaster { color: var(--danger); }
+.battle .chronicle { padding: .7rem .85rem; border-left: 3px solid var(--focus); background: var(--surface); border-radius: 0 .5rem .5rem 0; font-style: italic; }
+.battle .result-grid { display: grid; gap: .6rem; grid-template-columns: minmax(0, 1fr); }
+.battle .result-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.battle .result-list li { display: flex; justify-content: space-between; gap: .6rem; padding: .3rem 0; border-bottom: 1px solid var(--line); }
+.battle details summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; font-weight: 650; }
+
+@media (min-width: 420px) {
+  .army .unit-list.two, .battle .result-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

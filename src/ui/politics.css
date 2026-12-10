@@ -1,0 +1,67 @@
+/* Héroes, Senado y diplomacia · móvil vertical (360–430 px): una columna, objetivos de 44 px, sin desborde horizontal. */
+.heroes, .senate, .diplo { display: grid; gap: .9rem; max-width: 100%; min-width: 0; overflow-wrap: anywhere; }
+.heroes > *, .senate > *, .diplo > *, .heroes section, .senate section, .diplo section { min-width: 0; }
+.heroes section, .senate section, .diplo section { display: grid; gap: .6rem; }
+.heroes h2, .senate h2, .diplo h2 { font-size: 1.15rem; margin: 0; }
+.heroes h3, .senate h3, .diplo h3 { font-size: 1.05rem; margin: 0; }
+.heroes h4, .senate h4, .diplo h4 { font-size: .95rem; margin: .4rem 0 .2rem; color: var(--muted); }
+.heroes p, .senate p, .diplo p { margin: 0; }
+.heroes .muted, .senate .muted, .diplo .muted { color: var(--muted); }
+.heroes .panel-head, .senate .panel-head, .diplo .panel-head { display: grid; gap: .15rem; }
+
+.heroes .card, .senate .card, .diplo .card {
+  display: grid; gap: .55rem; padding: .8rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--surface); min-width: 0;
+}
+.senate .card.alert, .diplo .card.alert, .diplo .card.war { border-left: 3px solid var(--danger); }
+.senate .law.enacted { opacity: .6; }
+
+/* Botones */
+.heroes button, .senate button, .diplo button { min-height: 44px; min-width: 44px; max-width: 100%; white-space: normal; flex: 1 1 8.5rem; }
+.heroes button[disabled], .senate button[disabled], .diplo button[disabled] { opacity: .5; cursor: not-allowed; }
+.heroes .wide { width: 100%; flex-basis: 100%; }
+.heroes .roles, .heroes .targets, .senate .button-row, .diplo .button-row { display: flex; flex-wrap: wrap; gap: .4rem; }
+.heroes .role { flex: 1 1 5.5rem; padding-inline: .4rem; }
+
+/* Cabecera de héroe y retrato */
+.heroes .hero-card header { display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: .7rem; align-items: center; }
+.heroes .portrait { width: 56px; height: 56px; display: block; }
+.heroes .portrait .bg { fill: var(--subtle); stroke: var(--line); stroke-width: 1; }
+.heroes .portrait .head { fill: var(--muted); }
+.heroes .portrait .body { fill: var(--muted); }
+.heroes .portrait .wreath { stroke: var(--benefit); stroke-width: 1.6; stroke-linecap: round; }
+.heroes .portrait.military .body { fill: var(--chestnut); }
+.heroes .portrait.government .body { fill: var(--benefit); }
+.heroes .portrait.politics .body { fill: #5b4a7a; }
+.heroes .ability { display: grid; gap: .35rem; padding: .55rem; border: 1px dashed var(--line); border-radius: .4rem; }
+.heroes .xp { display: flex; align-items: center; gap: .5rem; }
+.heroes .xp .meter { flex: 1; }
+.heroes .fallen { margin: 0; padding-left: 1.1rem; color: var(--muted); }
+
+/* Barras */
+.heroes .meter, .senate .meter, .diplo .meter { position: relative; height: .6rem; border-radius: 99px; background: var(--subtle); overflow: hidden; width: 100%; }
+.heroes .meter i, .senate .meter i, .diplo .meter i { position: absolute; inset: 0 auto 0 0; width: var(--pct); background: var(--benefit); }
+.senate .meter.signed::after, .diplo .meter.signed::after { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 2px; background: var(--line); }
+.senate .meter.signed i, .diplo .meter.signed i { background: var(--benefit); }
+.senate .meter.signed.neg i, .diplo .meter.signed.neg i { background: var(--danger); }
+.heroes .row, .senate .row, .diplo .row { display: flex; justify-content: space-between; gap: .5rem; }
+
+/* Árbol de talentos: lista vertical */
+.heroes .talent-tree { display: grid; gap: .4rem; }
+.heroes .talents { list-style: none; margin: 0; padding: 0; display: grid; gap: .4rem; }
+.heroes .talent { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .5rem; align-items: center; padding: .45rem .55rem; border: 1px solid var(--line); border-radius: .4rem; }
+.heroes .talent.t2 { margin-left: .6rem; }
+.heroes .talent.t3 { margin-left: 1.2rem; }
+.heroes .talent.known { border-color: var(--benefit); background: var(--subtle); }
+.heroes .talent.locked { opacity: .6; }
+.heroes .talent button { flex: 0 0 auto; }
+.heroes .tag, .diplo .tag { display: inline-block; padding: 0 .4rem; border: 1px solid var(--line); border-radius: 99px; font-size: .8rem; color: var(--muted); }
+
+/* Senado */
+.senate .factions { list-style: none; margin: 0; padding: 0; display: grid; gap: .55rem; }
+.senate .factions li { display: grid; gap: .2rem; }
+
+/* Diplomacia */
+.diplo .actor header { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
+.diplo .chips { display: flex; flex-wrap: wrap; gap: .3rem; }
+.diplo .chip { padding: .15rem .55rem; border-radius: 99px; background: var(--subtle); border: 1px solid var(--line); font-size: .85rem; }
+.diplo .chip.bad { color: var(--danger); border-color: var(--danger); }

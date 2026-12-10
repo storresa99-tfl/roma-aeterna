@@ -1,0 +1,106 @@
+/* Mapa del mundo y tarjetas de esdeveniment. Todo va bajo .map y .event; usa las variables de style.css. */
+.map {
+  --map-sea-a: #b5c9bd;
+  --map-sea-b: #9fb8ae;
+  --map-land-a: #ecdcb2;
+  --map-land-b: #dcc58f;
+  --map-coast: #8a6a3f;
+  --map-ink: #4a3523;
+  --map-own: #c9962f;
+  --map-foe: #8c2f27;
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-height: 18rem;
+  overflow: hidden;
+  background: var(--map-sea-a);
+  box-shadow: inset 0 0 2.5rem #5a3d1c66;
+  -webkit-user-select: none;
+  user-select: none;
+}
+[data-theme="dark"] .map, .theme-dark .map {
+  --map-sea-a: #34463f; --map-sea-b: #2b3a35; --map-land-a: #6b5a3c; --map-land-b: #54452c; --map-coast: #bda06a; --map-ink: #f6e5c7;
+}
+.map .map-svg { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.map .map-svg:active { cursor: grabbing; }
+.map .map-coast path { fill: none; stroke: var(--map-coast); stroke-width: 3; stroke-linejoin: round; opacity: .85; }
+.map .map-ground path { fill: url(#map-land-grad); stroke: none; }
+.map .map-water { fill: url(#map-sea-grad); stroke: var(--map-coast); stroke-width: 2; stroke-linejoin: round; }
+.map .map-seanames text { fill: var(--map-ink); opacity: .22; font: italic 600 22px Georgia, serif; letter-spacing: .2em; text-anchor: middle; pointer-events: none; }
+.map .map-link { stroke: var(--map-ink); stroke-width: 1.2; opacity: .3; vector-effect: non-scaling-stroke; }
+.map .map-sea-link { stroke: #3d6f86; stroke-width: 1.4; stroke-dasharray: 5 5; opacity: .55; vector-effect: non-scaling-stroke; }
+.map .map-route { fill: none; stroke: var(--map-foe); stroke-width: 2.2; stroke-dasharray: 7 5; opacity: .9; vector-effect: non-scaling-stroke; }
+.map .map-arrowhead { fill: var(--map-foe); }
+
+.map .map-region { cursor: pointer; outline: none; transform-box: view-box; }
+.map .map-hit { fill: transparent; }
+.map .map-dot { fill: #b9a888; stroke: var(--map-ink); stroke-width: 2; }
+.map .own .map-dot { fill: var(--map-own); }
+.map .own .map-core { fill: #7a1f1a; pointer-events: none; }
+.map .free .map-dot { fill: #cdbd9c; stroke-dasharray: 3 2; }
+.map .map-region:focus-visible .map-dot, .map .sel .map-dot { stroke: var(--focus); stroke-width: 4; }
+.map .sel .map-dot { r: 11; }
+.map .map-label {
+  fill: var(--map-ink); font: 600 12px/1 system-ui, sans-serif; text-anchor: middle; pointer-events: none;
+  paint-order: stroke; stroke: var(--map-land-a); stroke-width: 3.5px; stroke-linejoin: round;
+}
+.map.map-far .map-region:not(.sel) .map-label { display: none; }
+.map .map-flag path { stroke: var(--map-ink); stroke-width: 1; }
+.map .map-flag.foreign path { fill: var(--map-foe); }
+.map .map-flag.mine path { fill: var(--map-own); }
+.map .map-flag text { fill: var(--map-ink); font: 700 11px system-ui, sans-serif; paint-order: stroke; stroke: var(--map-land-a); stroke-width: 3px; }
+.map .map-ship path { fill: #f1e7d0; stroke: var(--map-ink); stroke-width: 1; }
+
+.map .map-hud { position: absolute; top: .6rem; right: calc(.6rem + var(--safe-right)); display: grid; gap: .4rem; }
+.map .map-hud button {
+  width: 44px; height: 44px; padding: 0; border-radius: 50%; font-size: 1.4rem; line-height: 1;
+  background: var(--surface); color: var(--ink); border-color: var(--line); box-shadow: 0 .15rem .5rem #0004;
+}
+
+.map .map-sheet {
+  position: absolute; inset: auto var(--safe-right) 0 var(--safe-left); max-height: 62%; overflow: auto; overscroll-behavior: contain;
+  background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: .85rem .85rem 0 0;
+  box-shadow: 0 -.6rem 2rem #0004; padding: .9rem 1rem calc(1rem + var(--safe-bottom));
+}
+.map .map-sheet[hidden] { display: none; }
+.map .map-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: .6rem; }
+.map .map-card h3 { margin: 0; font-size: 1.35rem; }
+.map .map-card h4 { margin: .8rem 0 .3rem; font-size: 1rem; }
+.map .map-kicker { margin: 0; font-size: .8125rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.map .map-close { min-width: 44px; min-height: 44px; font-size: 1.6rem; line-height: 1; background: var(--subtle); border-color: var(--line); }
+.map .map-rows { display: grid; margin: .5rem 0 0; }
+.map .map-row { display: grid; grid-template-columns: 7.5rem 1fr; gap: .6rem; padding: .35rem 0; border-top: 1px solid var(--line); }
+.map .map-row dt { color: var(--muted); }
+.map .map-row dd { margin: 0; }
+.map .map-own { color: var(--benefit); font-weight: 700; }
+.map .map-armies { margin: 0; padding-left: 1.1rem; }
+.map .map-mine { color: var(--benefit); }
+.map .map-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .8rem; }
+.map .map-actions button { flex: 1 1 8rem; }
+
+/* Esdeveniments */
+.event {
+  display: grid; gap: .7rem; padding: 1rem; background: var(--surface); color: var(--ink);
+  border: 1px solid var(--line); border-radius: .65rem; border-top: .35rem solid var(--chestnut);
+}
+.event-random { border-top-color: var(--focus); }
+.event-legend { border-top-style: dashed; }
+.event .event-kicker { margin: 0; font-size: .8125rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.event h3 { margin: .15rem 0 0; font-size: 1.4rem; line-height: 1.15; }
+.event .event-text { margin: 0; }
+.event .event-prompt { margin: .2rem 0 0; font-weight: 700; }
+.event .event-options { display: grid; gap: .6rem; }
+.event .event-option {
+  display: grid; justify-items: start; gap: .3rem; padding: .75rem .85rem; text-align: left;
+  background: var(--paper); border-color: var(--line); border-radius: .5rem;
+}
+.event .event-option:enabled:hover { border-color: var(--chestnut); }
+.event .event-option:disabled { opacity: .6; cursor: not-allowed; }
+.event .event-label { font-weight: 700; }
+.event .event-detail { color: var(--muted); }
+.event .event-effects { display: flex; flex-wrap: wrap; gap: .3rem .5rem; }
+.event .event-effects span { padding: .1rem .5rem; border-radius: 1rem; font-size: .875rem; background: var(--subtle); }
+.event .event-effects .good { color: var(--benefit); }
+.event .event-effects .bad { color: var(--danger); }
+.event .event-warn { color: var(--danger); font-size: .875rem; font-weight: 700; }
+.event .event-ack { justify-self: end; }

@@ -1,0 +1,298 @@
+// Ciudades sometidas (§9): cultura y límite de ciudades, estatus, tributo, guarnición, lealtad y revueltas.
+// Lógica pura. Cultura, guarniciones, gobernadores y datos de región entran como parámetros (SubjectsFacts).
+import type { Stock } from '../data/rules'
+import { tt, type SubjectErrorCode } from '../data/text-trade'
+import type { Chronicle, Mods, RegionId, YearContext, YearOutcome } from './contracts'
+import { sumMods } from './contracts'
+import type { Signal } from './types'
+
+export class SubjectFault extends Error {
+  constructor(public readonly code: SubjectErrorCode) { super(code) }
+}
+
+export const statusOrder = ['ally', 'province', 'colony', 'municipium'] as const
+export type SubjectStatus = typeof statusOrder[number]
+export type TributeLevel = 0 | 1 | 2
+export type Subject = {
+  region: RegionId
+  status: SubjectStatus
+  /** 0–100. */
+  loyalty: number
+  /** Años en el estatus actual. */
+  years: number
+  tribute: TributeLevel
+  governor?: string
+  upgrade?: { to: SubjectStatus; years: number }
+  /** Habitantes de Roma enviados como colonos (informativo). */
+  colonists: number
+}
+export type Rebel = { region: RegionId; year: number; troops: number }
+export type SubjectsState = { cities: Subject[]; rebels: Rebel[] }
+export const initialSubjects = (): SubjectsState => ({ cities: [], rebels: [] })
+
+export const subjectRules = {
+  /** Puntos de cultura para el nivel 2 y crecimiento del coste de cada nivel siguiente (estilo Grepolis). */
+  culture: { base: 80, growth: 1.5 },
+  start: { conquest: 45, diplomacy: 70 },
+  /** `tribute` y `passive` son multiplicadores; `revolt` multiplica la probabilidad de revuelta; `drift` es la lealtad anual propia del estatus. */
+  status: {
+    ally: { tribute: 0.4, passive: 0.5, drift: 0.4, revolt: 1, garrison: 0.5, levies: 1, entry: 0 },
+    province: { tribute: 1, passive: 1, drift: -0.6, revolt: 1.4, garrison: 1, levies: 0.3, entry: -8 },
+    colony: { tribute: 0.6, passive: 0.8, drift: 0.8, revolt: 0.5, garrison: 0.7, levies: 0.5, entry: 12 },
+    municipium: { tribute: 0.8, passive: 1.3, drift: 1.5, revolt: 0.2, garrison: 0.5, levies: 1.5, entry: 15 },
+  },
+  /** Coste, duración y requisitos de pasar a cada estatus. */
+  upgrade: {
+    province: { coins: 300, years: 2, minYears: 3, minLoyalty: 40, colonists: 0 },
+    colony: { coins: 600, years: 4, minYears: 5, minLoyalty: 50, colonists: 80 },
+    municipium: { coins: 1200, years: 5, minYears: 8, minLoyalty: 60, colonists: 0 },
+  },
+  upgradePerCity: 0.1,
+  tributeLevels: [{ rate: 0.5, loyalty: 1 }, { rate: 1, loyalty: 0 }, { rate: 1.6, loyalty: -3 }],
+  baseTribute: 40,
+  loyalty: {
+    garrisonOk: 2, garrisonShort: 8, timeMax: 20, timePerYear: 0.05, governor: 3, corrupt: -2, local: 0.7, localMax: 3, overextended: -1.5,
+    revoltBelow: 25, revoltBase: 0.08, revoltPerPoint: 0.012, revoltGarrisonFactor: 0.5,
+  },
+  corruption: 0.15,
+  rebelTroops: 1.5, minRebelTroops: 20,
+} as const
+
+// ── Cultura y límite de ciudades ───────────────────────────────────────────────
+export const cultureCost = (level: number) => Math.round(subjectRules.culture.base * subjectRules.culture.growth ** (level - 1))
+/** Nivel de cultura (1 = inicio): puntos acumulados necesarios para el nivel n+1 = Σ cultureCost(1..n). */
+export function cultureLevel(points: number) {
+  let level = 1
+  let spent = 0
+  while (points >= spent + cultureCost(level)) spent += cultureCost(level++)
+  return { level, into: points - spent, needed: cultureCost(level), next: spent + cultureCost(level) }
+}
+export const maxCities = (points: number) => cultureLevel(points).level
+
+// ── Datos de entrada ───────────────────────────────────────────────────────────
+export type SubjectRegion = {
+  /** Pasivo de la región (§9.3) en forma de Mods: Sicilia {'production.wheat': 0.1}… */
+  mods?: Mods
+  /** Producción plana anual adicional (p. ej. Egipto: trigo). */
+  yield?: Partial<Stock>
+  /** Tributo base en denarios al año (por defecto 40). */
+  tribute?: number
+  /** Reclutas anuales que aporta con estatus aliado o municipio. */
+  levies?: number
+}
+export type GovernorInfo = { skill: number; corrupt?: boolean; mods?: Mods }
+export type SubjectsFacts = {
+  /** Puntos de cultura acumulados. */
+  culture: number
+  regions: Partial<Record<RegionId, SubjectRegion>>
+  /** Guarnición necesaria y presente (tropas) en cada ciudad. */
+  garrisons: Partial<Record<RegionId, { required: number; present: number }>>
+  /** Héroes disponibles como gobernador, por id. */
+  governors?: Record<string, GovernorInfo>
+  /** Pérdida anual de lealtad: propaganda enemiga, derrotas cercanas. */
+  unrest?: Partial<Record<RegionId, number>>
+  /** Templos y acueductos locales (número de edificios). */
+  local?: Partial<Record<RegionId, number>>
+  /** Investigada la Guerra Social o la Constitutio Antoniniana: permite municipios. */
+  citizenship?: boolean
+}
+export type SubjectsWallet = { coins: number; people: number }
+
+const rules = subjectRules
+const clamp = (n: number, lo = 0, hi = 100) => Math.max(lo, Math.min(hi, n))
+const find = (slice: SubjectsState, region: RegionId) => slice.cities.find(c => c.region === region)
+const patch = (slice: SubjectsState, region: RegionId, change: Partial<Subject>): SubjectsState =>
+  ({ ...slice, cities: slice.cities.map(c => c.region === region ? { ...c, ...change } : c) })
+export const nextStatus = (status: SubjectStatus): SubjectStatus | undefined => statusOrder[statusOrder.indexOf(status) + 1]
+export const garrisonRatio = (facts: SubjectsFacts, region: RegionId) => {
+  const g = facts.garrisons[region]
+  return g && g.required > 0 ? g.present / g.required : 1
+}
+
+// ── Acciones ───────────────────────────────────────────────────────────────────
+export function validateAnnex(slice: SubjectsState, region: RegionId, facts: SubjectsFacts): SubjectErrorCode | null {
+  if (region === 'roma' || !facts.regions[region]) return 'subjectRegion'
+  if (find(slice, region)) return 'subjectOwned'
+  if (slice.cities.length >= maxCities(facts.culture)) return 'subjectCap'
+  return null
+}
+/** Incorpora una ciudad: por conquista entra como provincia; por diplomacia, como aliada con más lealtad. */
+export function addSubject(slice: SubjectsState, region: RegionId, via: 'conquest' | 'diplomacy', facts: SubjectsFacts): SubjectsState {
+  const error = validateAnnex(slice, region, facts)
+  if (error) throw new SubjectFault(error)
+  const city: Subject = {
+    region, status: via === 'conquest' ? 'province' : 'ally', loyalty: rules.start[via], years: 0, tribute: 1, colonists: 0,
+  }
+  return { cities: [...slice.cities, city], rebels: slice.rebels.filter(r => r.region !== region) }
+}
+export const upgradeCost = (slice: SubjectsState, to: Exclude<SubjectStatus, 'ally'>) => {
+  const u = rules.upgrade[to]
+  return { coins: Math.round(u.coins * (1 + rules.upgradePerCity * slice.cities.length)), years: u.years, colonists: u.colonists }
+}
+export function validateUpgrade(slice: SubjectsState, region: RegionId, facts: SubjectsFacts, wallet: SubjectsWallet): SubjectErrorCode | null {
+  const city = find(slice, region)
+  if (!city) return 'subjectMissing'
+  const to = nextStatus(city.status)
+  if (!to || to === 'ally') return 'subjectMax'
+  if (city.upgrade) return 'subjectUpgrading'
+  const u = rules.upgrade[to]
+  if (city.years < u.minYears) return 'subjectYears'
+  if (city.loyalty < u.minLoyalty) return 'subjectLoyalty'
+  if (to === 'municipium' && !facts.citizenship) return 'subjectCitizenship'
+  const cost = upgradeCost(slice, to)
+  if (wallet.coins < cost.coins) return 'coins'
+  if (wallet.people < cost.colonists) return 'subjectPeople'
+  return null
+}
+/** Inicia el cambio de estatus: cobra denarios y, para colonia, descuenta los colonos de la población. */
+export function startUpgrade(slice: SubjectsState, region: RegionId, facts: SubjectsFacts, wallet: SubjectsWallet) {
+  const error = validateUpgrade(slice, region, facts, wallet)
+  if (error) throw new SubjectFault(error)
+  const city = find(slice, region)!
+  const to = nextStatus(city.status) as Exclude<SubjectStatus, 'ally'>
+  const cost = upgradeCost(slice, to)
+  return {
+    slice: patch(slice, region, { upgrade: { to, years: cost.years }, colonists: city.colonists + cost.colonists }),
+    stock: { coins: -cost.coins } as Partial<Stock>,
+    people: -cost.colonists,
+  }
+}
+export function setTribute(slice: SubjectsState, region: RegionId, tribute: TributeLevel): SubjectsState {
+  if (!find(slice, region)) throw new SubjectFault('subjectMissing')
+  return patch(slice, region, { tribute })
+}
+/** Nombra (o retira, con `undefined`) al gobernador. Un héroe solo gobierna una ciudad. */
+export function setGovernor(slice: SubjectsState, region: RegionId, hero: string | undefined, facts?: SubjectsFacts): SubjectsState {
+  if (!find(slice, region)) throw new SubjectFault('subjectMissing')
+  if (hero && slice.cities.some(c => c.governor === hero && c.region !== region)) throw new SubjectFault('governorBusy')
+  if (hero && facts?.governors && !facts.governors[hero]) throw new SubjectFault('governorMissing')
+  return patch(slice, region, { governor: hero })
+}
+
+// ── Cálculos anuales ───────────────────────────────────────────────────────────
+const loyaltyFactor = (loyalty: number) => loyalty >= 50 ? 1 : 0.5 + loyalty / 100
+export function tributeOf(city: Subject, facts: SubjectsFacts, mods: Mods = {}) {
+  const base = facts.regions[city.region]?.tribute ?? rules.baseTribute
+  const gross = base * rules.status[city.status].tribute * rules.tributeLevels[city.tribute].rate * loyaltyFactor(city.loyalty) * Math.max(0, 1 + (mods.taxes ?? 0))
+  const corrupt = city.governor && facts.governors?.[city.governor]?.corrupt ? Math.round(gross * rules.corruption) : 0
+  return { net: Math.round(gross) - corrupt, corrupt }
+}
+/** Variación anual de lealtad con su desglose (para la interfaz). */
+export function loyaltyChange(city: Subject, facts: SubjectsFacts, overextended = false) {
+  const l = rules.loyalty
+  const ratio = garrisonRatio(facts, city.region)
+  const gov = city.governor ? facts.governors?.[city.governor] : undefined
+  const parts = {
+    status: rules.status[city.status].drift,
+    garrison: ratio >= 1 ? l.garrisonOk : -(1 - ratio) * l.garrisonShort,
+    time: Math.min(city.years, l.timeMax) * l.timePerYear,
+    tribute: rules.tributeLevels[city.tribute].loyalty,
+    governor: gov ? gov.skill * l.governor + (gov.corrupt ? l.corrupt : 0) : 0,
+    local: Math.min(facts.local?.[city.region] ?? 0, l.localMax) * l.local,
+    overextended: overextended ? l.overextended : 0,
+    unrest: -(facts.unrest?.[city.region] ?? 0),
+  }
+  return { parts, total: Object.values(parts).reduce((a, b) => a + b, 0) }
+}
+export const revolt = (city: Subject, facts: SubjectsFacts) => {
+  const l = rules.loyalty
+  if (city.loyalty >= l.revoltBelow) return 0
+  const base = (l.revoltBase + (l.revoltBelow - city.loyalty) * l.revoltPerPoint) * rules.status[city.status].revolt
+  return clamp(garrisonRatio(facts, city.region) >= 1 ? base * l.revoltGarrisonFactor : base, 0, 0.9)
+}
+/** Pasivos regionales (§9.3) escalados por estatus, más las bonificaciones de los gobernadores. */
+export function subjectMods(slice: SubjectsState, facts: SubjectsFacts): Mods {
+  const all: Mods[] = []
+  for (const city of slice.cities) {
+    const scale = rules.status[city.status].passive
+    all.push(Object.fromEntries(Object.entries(facts.regions[city.region]?.mods ?? {}).map(([k, v]) => [k, v * scale])))
+    if (city.governor && facts.governors?.[city.governor]?.mods) all.push(facts.governors[city.governor].mods!)
+  }
+  return sumMods(...all)
+}
+export const levies = (slice: SubjectsState, facts: SubjectsFacts) =>
+  Math.round(slice.cities.reduce((sum, c) => sum + (facts.regions[c.region]?.levies ?? 0) * rules.status[c.status].levies, 0))
+
+export type SubjectsOutcome = YearOutcome<SubjectsState> & {
+  /** Variación de habitantes causada por los colonos (negativa solo al iniciar colonias; 0 al resolver el año). */
+  people: number
+  tribute: number
+  levies: number
+  revolts: RegionId[]
+  /** Pasivos regionales vigentes tras resolver el año. */
+  mods: Mods
+}
+
+export function resolveSubjectsYear(ctx: YearContext, slice: SubjectsState, facts: SubjectsFacts): SubjectsOutcome {
+  const chronicle: Chronicle[] = []
+  const signals: Signal[] = []
+  const stock: Partial<Stock> = {}
+  const revolts: RegionId[] = []
+  const overextended = slice.cities.length > maxCities(facts.culture)
+  const rebels = [...slice.rebels]
+  let tribute = 0
+  let risk = false
+  const cities: Subject[] = []
+  for (const original of slice.cities) {
+    let city: Subject = { ...original, years: original.years + 1 }
+    const t = tributeOf(city, facts, ctx.mods)
+    tribute += t.net
+    const region = facts.regions[city.region]
+    for (const [k, v] of Object.entries(region?.yield ?? {}) as [keyof Stock, number][])
+      stock[k] = (stock[k] ?? 0) + Math.round(v * rules.status[city.status].passive)
+    city.loyalty = clamp(city.loyalty + loyaltyChange(city, facts, overextended).total)
+    if (t.corrupt) chronicle.push({ text: tt.corrupt(city.region, t.corrupt), tone: 'bad' })
+    if (city.upgrade) {
+      const years = city.upgrade.years - 1
+      if (years > 0) city = { ...city, upgrade: { ...city.upgrade, years } }
+      else {
+        const { to } = city.upgrade
+        city = { ...city, status: to, years: 0, upgrade: undefined, loyalty: clamp(city.loyalty + rules.status[to].entry) }
+        chronicle.push({ text: tt.upgraded(city.region, to), tone: 'good' })
+      }
+    }
+    if (ctx.roll() < revolt(city, facts)) {
+      const troops = Math.max(rules.minRebelTroops, Math.round((facts.garrisons[city.region]?.required ?? 0) * rules.rebelTroops))
+      rebels.push({ region: city.region, year: ctx.year, troops })
+      revolts.push(city.region)
+      chronicle.push({ text: tt.revolt(city.region, troops), tone: 'bad' })
+      continue
+    }
+    if (city.loyalty < rules.loyalty.revoltBelow) {
+      risk = true
+      if (original.loyalty >= rules.loyalty.revoltBelow) chronicle.push({ text: tt.unrest(city.region), tone: 'bad' })
+    }
+    cities.push(city)
+  }
+  if (overextended) chronicle.push({ text: tt.overextended, tone: 'bad' })
+  if (tribute > 0) {
+    stock.coins = (stock.coins ?? 0) + tribute
+    chronicle.push({ text: tt.tributeLine(tribute), tone: 'good' })
+  }
+  if (risk || revolts.length) signals.push('subjectRevolt')
+  const next = { cities, rebels }
+  return { slice: next, stock, chronicle, signals, people: 0, tribute, levies: levies(next, facts), revolts, mods: subjectMods(next, facts) }
+}
+
+/** Comprueba la coherencia del estado. `facts` opcional añade el control del límite de cultura. */
+export function validateSubjects(slice: SubjectsState, facts?: SubjectsFacts): string[] {
+  const bad: string[] = []
+  const seen = new Set<string>()
+  const governors = new Set<string>()
+  for (const c of slice.cities) {
+    if (seen.has(c.region)) bad.push(`dup.${c.region}`)
+    seen.add(c.region)
+    if (!statusOrder.includes(c.status)) bad.push(`status.${c.region}`)
+    if (!(c.loyalty >= 0 && c.loyalty <= 100)) bad.push(`loyalty.${c.region}`)
+    if (![0, 1, 2].includes(c.tribute)) bad.push(`tribute.${c.region}`)
+    if (c.years < 0 || c.colonists < 0) bad.push(`counters.${c.region}`)
+    if (c.upgrade && nextStatus(c.status) !== c.upgrade.to) bad.push(`upgrade.${c.region}`)
+    if (c.governor) {
+      if (governors.has(c.governor)) bad.push(`governor.${c.governor}`)
+      governors.add(c.governor)
+    }
+  }
+  if (slice.rebels.some(r => seen.has(r.region))) bad.push('rebels')
+  if (facts && slice.cities.length > maxCities(facts.culture)) bad.push('cap')
+  return bad
+}
