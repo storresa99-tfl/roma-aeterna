@@ -30,7 +30,11 @@ const life = (d: HeroDef) => {
   const range = d.legendary ? `${T.legendary}: ${yearLabel(d.appears)} – ${yearLabel(d.died)}` : `${d.uncertain ? 'c. ' : ''}${a} – ${d.uncertain ? 'c. ' : ''}${yearLabel(d.died)}`
   return range
 }
-export const portrait = (d: HeroDef) => (heroIds as readonly string[]).includes(d.id)
+/** Retratos pintados (Gemini) en public/art/heroes. */
+const painted = new Set(['romulo', 'numa', 'servio', 'bruto', 'cincinato', 'camilo', 'escipionAfricano', 'cesar', 'augusto'])
+export const portrait = (d: HeroDef) => painted.has(d.id)
+  ? `<img class="portrait painted" src="${import.meta.env.BASE_URL}art/heroes/${d.id}.webp" alt="${esc(d.name)}" loading="lazy" decoding="async">`
+  : (heroIds as readonly string[]).includes(d.id)
   ? `<span class="ptw">${artPortrait(d.id as HeroId)}</span>`
   : `<svg class="portrait ${d.branch}" viewBox="0 0 48 48" role="img" aria-label="${esc(d.name)}"><circle class="bg" cx="24" cy="24" r="23"/><circle class="head" cx="24" cy="18" r="8"/><path class="body" d="M8 42c1-9 8-13 16-13s15 4 16 13a23 23 0 0 1-32 0Z"/><path class="wreath" d="M15 14c2-6 16-6 18 0" fill="none"/></svg>`
 

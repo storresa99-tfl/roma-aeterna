@@ -74,3 +74,7 @@
 .senate .tabs { display: flex; flex-wrap: wrap; gap: .4rem; }
 .senate .tabs .tab { flex: 1 1 5.5rem; }
 .diplo .blocked, .senate .blocked { color: var(--danger); }
+
+/* Retratos pintados */
+.heroes img.portrait.painted { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; border: 2px solid var(--gold); box-shadow: 0 2px 6px #0005; }
+.heroes .hero-card header:has(img.painted) { grid-template-columns: 64px minmax(0, 1fr); }
