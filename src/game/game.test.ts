@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { areaDistance, districts } from '../data/districts'
 import { buildings as buildingData, type BuildingKind } from '../data/buildings'
-import { lanes, nearestLanePoint } from '../data/lanes'
+import { lanes, nearestLanePoint, openLanes, walks } from '../data/lanes'
 import { footprintOf, layout, slotAt } from '../data/layout'
 import { initialStock, resources, rules, zeroStock } from '../data/rules'
+import { riverZ } from '../scene/river'
 import { copyLimit, cost, dispatch, duration, fits, forumLevel, nextSlot, plotOf, requirements, salvage, startGame, storageCaps, workError } from './city'
 import { decode, encode, Saves } from './save'
 import type { Plot, Signal, State } from './types'
@@ -300,6 +301,58 @@ describe('edificios con posiciones fijas', () => {
     // Los caminos del Palatino, el primer barrio, ya existen en la fundación.
     expect(lanes.filter(l => l.needs.every(id => id === 'palatine')).length).toBeGreaterThanOrEqual(3)
     for (const d of districts.slice(1, 6)) expect(lanes.some(l => l.needs.includes(d.id)), d.id).toBe(true)
+  })
+
+  it('Trastevere y Ostia tienen solares propios, al final de cada lista, dentro del barrio, fuera de caminos y sin solaparse', () => {
+    const all = (Object.keys(layout) as BuildingKind[]).filter(k => k !== 'wall')
+      .flatMap(kind => layout[kind].map((slot, n) => ({ kind, slot, n, r: footprintOf(kind, slot) })))
+    const far = ['trastevere', 'ostia']
+    for (const id of far) {
+      const kinds = new Set(all.filter(a => a.slot.district === id).map(a => a.kind))
+      expect(kinds.has('house'), `${id} casas`).toBe(true)
+      expect(kinds.size, `${id} variedad`).toBeGreaterThanOrEqual(2)
+    }
+    expect(new Set(all.filter(a => a.slot.district === 'trastevere').map(a => a.kind))).toEqual(new Set(['house', 'farm', 'sawmill']))
+    expect(new Set(all.filter(a => a.slot.district === 'ostia').map(a => a.kind))).toEqual(new Set(['house', 'granary']))
+    // Añadidos al final: ningún solar de un barrio antiguo viene después de uno de Trastevere u Ostia (los índices de las partidas no cambian).
+    for (const kind of all.map(a => a.kind).filter((k, i, list) => list.indexOf(k) === i)) {
+      const list = layout[kind]
+      const first = list.findIndex(s => far.includes(s.district))
+      if (first >= 0) expect(list.slice(first).every(s => far.includes(s.district)), `${kind} solares nuevos al final`).toBe(true)
+    }
+    expect(layout.house.slice(0, 14).every(s => !far.includes(s.district))).toBe(true)
+    for (const a of all.filter(a => far.includes(a.slot.district))) {
+      const d = districts.find(d => d.id === a.slot.district)!
+      const where = `${a.kind} ${a.slot.district} ${a.slot.x},${a.slot.z}`
+      expect(areaDistance(d.area, a.slot.x, a.slot.z), `${where} dentro`).toBeLessThan(-a.r)
+      expect(nearestLanePoint(a.slot.x, a.slot.z).d, `${where} en un camino`).toBeGreaterThan(a.r * 0.6 + 0.9)
+      for (const b of all) if (b !== a) expect(Math.hypot(a.slot.x - b.slot.x, a.slot.z - b.slot.z), `${where} solapa con ${b.kind} ${b.slot.x},${b.slot.z}`).toBeGreaterThanOrEqual(a.r + b.r)
+    }
+  })
+
+  it('el puente sobre el Tíber solo existe con Trastevere abierto; la Vía Ostiense, con Ostia', () => {
+    const ids = (open: Parameters<typeof openLanes>[0]) => openLanes(open).map(l => l.id)
+    const core = ['palatine', 'forum', 'capitoline', 'aventine', 'subura', 'field'] as const
+    expect(ids(core)).not.toContain('pons-sublicius')
+    expect(ids([...core, 'trastevere'])).toContain('pons-sublicius')
+    expect(ids([...core, 'trastevere'])).not.toContain('via-ostiensis')
+    expect(ids([...core, 'trastevere', 'ostia'])).toEqual(expect.arrayContaining(['pons-sublicius', 'via-ostiensis', 'ost-main']))
+    const bridge = lanes.find(l => l.bridge)!
+    expect(bridge.id).toBe('pons-sublicius')
+    expect(bridge.needs).toEqual(['aventine', 'trastevere'])
+    // Sale del final del camino del Aventino y acaba en la otra orilla.
+    const first = bridge.points[0]
+    const last = bridge.points[bridge.points.length - 1]
+    expect(first).toEqual(lanes.find(l => l.id === 'ave-main')!.points.at(-1))
+    expect(first[0]).toBeGreaterThan(riverZ(first[1]))
+    expect(last[0]).toBeLessThan(riverZ(last[1]))
+    // Los recorridos de paseantes que lo cruzan solo se activan con esos barrios.
+    for (const walk of walks.filter(w => w.lanes.includes('pons-sublicius'))) {
+      for (const id of walk.lanes) expect(lanes.some(l => l.id === id), id).toBe(true)
+      expect(walk.needs).toContain('trastevere')
+    }
+    // Todos los caminos que conectan barrios lejanos solo salen con sus barrios.
+    for (const id of ['tra-link', 'tra-main', 'tra-quay']) expect(lanes.find(l => l.id === id)!.needs).toEqual(['trastevere'])
   })
 
   it('la fundación coincide con el plano', () => {

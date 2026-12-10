@@ -52,31 +52,58 @@ const ownerColor = (o: Owner) => (o === 'rome' ? '#c9962f' : o === 'free' ? '#b9
 /** Radio máximo (unidades del lienzo, 1 ≈ 5,4 km) del territorio de una región aislada; por omisión 60. */
 const reach: Partial<Record<RegionId, number>> = { britannia: 110, germania: 85, gallia: 78, arabia: 95, mesopotamia: 85, armenia: 80, pontus: 80, dacia: 70, cyrenaica: 80, aegyptus: 75, mauretania: 85, numidia: 75 }
 type Pt = readonly [number, number]
-/** Territorios: celdas de Voronoi de las regiones recortadas a un círculo; la tierra los recorta después (clip-path). */
+/** Recorta un polígono a la celda de Voronoi de la región `id` (el semiplano más cercano a su ficha que a cualquier otra). */
+const voronoi = (id: RegionId, start: Pt[]): Pt[] => {
+  const p = spot(id)
+  let poly = start
+  for (const other of regionIds) {
+    if (other === id || !poly.length) continue
+    const q = spot(other)
+    const nx = q.x - p.x, ny = q.y - p.y
+    const lim = (nx * (p.x + q.x) + ny * (p.y + q.y)) / 2
+    const inside = (v: Pt) => v[0] * nx + v[1] * ny <= lim
+    const next: Pt[] = []
+    poly.forEach((cur, i) => {
+      const prev = poly[(i + poly.length - 1) % poly.length]
+      const cross = (): Pt => { const a = prev[0] * nx + prev[1] * ny - lim, b = cur[0] * nx + cur[1] * ny - lim, t = a / (a - b); return [prev[0] + t * (cur[0] - prev[0]), prev[1] + t * (cur[1] - prev[1])] }
+      if (inside(cur)) { if (!inside(prev)) next.push(cross()); next.push(cur) } else if (inside(prev)) next.push(cross())
+    })
+    poly = next
+  }
+  return poly
+}
+const pathOf = (poly: readonly Pt[]) => (poly.length ? `M${poly.map(v => `${f1(v[0])} ${f1(v[1])}`).join('L')}Z` : '')
+/** Zonas de toque: celdas de Voronoi de las regiones recortadas a un círculo (invisibles; la ficha más cercana gana). La tierra las recorta después (clip-path). */
 const cells = (() => {
   const out = {} as Record<RegionId, string>
   for (const id of regionIds) {
     const p = spot(id)
     const r = reach[id] ?? 60
-    let poly: Pt[] = Array.from({ length: 28 }, (_, i) => [p.x + Math.cos(i / 28 * 2 * Math.PI) * r, p.y + Math.sin(i / 28 * 2 * Math.PI) * r])
-    for (const other of regionIds) {
-      if (other === id || !poly.length) continue
-      const q = spot(other)
-      const nx = q.x - p.x, ny = q.y - p.y
-      const lim = (nx * (p.x + q.x) + ny * (p.y + q.y)) / 2
-      const inside = (v: Pt) => v[0] * nx + v[1] * ny <= lim
-      const next: Pt[] = []
-      poly.forEach((cur, i) => {
-        const prev = poly[(i + poly.length - 1) % poly.length]
-        const cross = (): Pt => { const a = prev[0] * nx + prev[1] * ny - lim, b = cur[0] * nx + cur[1] * ny - lim, t = a / (a - b); return [prev[0] + t * (cur[0] - prev[0]), prev[1] + t * (cur[1] - prev[1])] }
-        if (inside(cur)) { if (!inside(prev)) next.push(cross()); next.push(cur) } else if (inside(prev)) next.push(cross())
-      })
-      poly = next
-    }
-    out[id] = poly.length ? `M${poly.map(v => `${f1(v[0])} ${f1(v[1])}`).join('L')}Z` : ''
+    out[id] = pathOf(voronoi(id, Array.from({ length: 28 }, (_, i) => [p.x + Math.cos(i / 28 * 2 * Math.PI) * r, p.y + Math.sin(i / 28 * 2 * Math.PI) * r] as Pt)))
   }
   return out
 })()
+/** Radio del lavado de color de cada territorio (unidades del lienzo): se desvanece hacia el borde. */
+const tintRadius = (id: RegionId) => Math.min(reach[id] ?? 46, 66)
+const seed = (id: string) => [...id].reduce((a, ch) => (a * 31 + ch.charCodeAt(0)) % 997, 7)
+/** Círculo orgánico (ondulaciones fijas por región) alrededor de la ficha. */
+const blobPoly = (id: RegionId, r: number): Pt[] => {
+  const p = spot(id)
+  const h = seed(id)
+  const a = h % 6.28, b = (h * 7) % 6.28, c = (h * 13) % 6.28
+  return Array.from({ length: 44 }, (_, i) => {
+    const t = i / 44 * 2 * Math.PI
+    const k = 1 + 0.1 * Math.sin(2 * t + a) + 0.07 * Math.sin(3 * t + b) + 0.035 * Math.sin(5 * t + c)
+    return [p.x + Math.cos(t) * r * k, p.y + Math.sin(t) * r * k] as Pt
+  })
+}
+/** Lavado de color (blob entero, sin recortes rectos) y contorno de la región elegida (blob más ceñido, centrado en la ficha). */
+const washes = {} as Record<RegionId, string>
+const outlines = {} as Record<RegionId, string>
+for (const id of regionIds) {
+  washes[id] = pathOf(blobPoly(id, tintRadius(id) * 1.1))
+  outlines[id] = pathOf(blobPoly(id, tintRadius(id) * 0.4))
+}
 
 // Nombres en latín: mares (lon, lat, texto, giro°, tamaño), cordilleras y ríos.
 const seaLabels: readonly (readonly [number, number, string, number?, number?])[] = [
@@ -202,11 +229,24 @@ function markup(data: MapData) {
     const pts = [a.at, ...a.path].map(spot).map(p => `${f1(p.x)},${f1(p.y)}`).join(' ')
     return `<polyline class="map-route" points="${pts}" marker-end="url(#map-arrow)"/>`
   }).join('')
-  const territories = visible.map(id => {
+  // Lavado suave: un degradado radial del color del dueño por región (sin recortes rectos); los libres debajo, los de Roma encima.
+  const rank = (id: RegionId) => { const o = data.world.regions[id].owner; return o === 'free' ? 0 : o === 'rome' ? 2 : 1 }
+  const ordered = [...visible].sort((a, b) => rank(a) - rank(b))
+  const alpha = (o: Owner) => (o === 'rome' ? 0.26 : o === 'free' ? 0.1 : 0.24)
+  const tints = ordered.map(id => {
     const o = data.world.regions[id].owner
-    const cls = o === 'rome' ? 'own' : o === 'free' ? 'free' : 'foreign'
-    return `<path class="map-cell ${cls}${sel === id ? ' sel' : ''}" data-region="${id}" d="${cells[id]}" style="--c:${ownerColor(o)}"/>`
+    const p = spot(id)
+    const r = tintRadius(id) * 1.12
+    const a = alpha(o) * (sel === id ? 1.5 : 1)
+    const col = ownerColor(o)
+    return `<radialGradient id="map-g-${id}" gradientUnits="userSpaceOnUse" cx="${f1(p.x)}" cy="${f1(p.y)}" r="${f1(r)}">
+      <stop offset="0" stop-color="${col}" stop-opacity="${a.toFixed(2)}"/><stop offset=".55" stop-color="${col}" stop-opacity="${(a * 0.75).toFixed(2)}"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></radialGradient>
+      <path class="map-tint" d="${washes[id]}" fill="url(#map-g-${id})"/>`
   }).join('')
+  const outline = sel && show.has(sel) ? `<path class="map-outline-glow" d="${outlines[sel]}"/><path class="map-outline" d="${outlines[sel]}"/>` : ''
+  // Zonas de toque: celdas de Voronoi invisibles (la ficha más cercana gana).
+  const hits = visible.map(id => `<path class="map-cell" data-region="${id}" d="${cells[id]}"/>`).join('')
+  const territories = tints + hits
   const markers = visible.map(id => {
     const st = data.world.regions[id]
     const p = spot(id)
@@ -222,10 +262,12 @@ function markup(data: MapData) {
       ${foreign.length ? flag('foreign', 9, -9, foreign.length) : ''}${mine ? flag('mine', -9, -9, mine) : ''}${data.fleets?.includes(id) ? ship(13, 12) : ''}
       <text class="map-label" y="${rome ? 27 : 22}">${regions[id].name}</text></g>`
   }).join('')
-  return { links: sea + landLines, routes, territories, markers }
+  return { links: sea + landLines, routes, territories, outline, markers }
 }
 
 /** Pintura base del mapa (misma caja y proyección que el lienzo: 1000×H unidades, ver geo-proj.ts). Si no existe, se dibuja el vector. */
+/** Anchura en píxeles de la pintura base (public/art/map/world.webp). */
+const artPx = 2048
 const artUrl = `${import.meta.env?.BASE_URL ?? '/'}art/map/world.webp`
 const chrome = `
   <svg class="map-svg" role="img" aria-label="${wt.map.ariaMap}" xmlns="http://www.w3.org/2000/svg">
@@ -248,6 +290,7 @@ const chrome = `
         <path class="map-ranges" d="${geo.ranges}"/>
         <g class="map-cells"></g>
       </g>
+      <g class="map-outlines"></g>
       <path class="map-desertdots" d="${geo.desertDots}"/>
       <path class="map-lakes" fill-rule="evenodd" d="${geo.lakes}"/>
       <path class="map-river r0" d="${geo.rivers[0]}"/><path class="map-river r1" d="${geo.rivers[1]}"/><path class="map-river r2" d="${geo.rivers[2]}"/>
@@ -281,6 +324,7 @@ export function mountMap(container: HTMLElement, initial: MapData, onAction: (ac
   const routes = svg.querySelector<SVGGElement>('.map-routes')!
   const markers = svg.querySelector<SVGGElement>('.map-markers')!
   const cellLayer = svg.querySelector<SVGGElement>('.map-cells')!
+  const outlineLayer = svg.querySelector<SVGGElement>('.map-outlines')!
   const sheet = container.querySelector<HTMLElement>('.map-sheet')!
   let v: View = { s: 1, x: 0, y: 0 }
   let size = { w: 0, h: 0 }
@@ -288,7 +332,8 @@ export function mountMap(container: HTMLElement, initial: MapData, onAction: (ac
   const raf: (cb: () => void) => number = typeof requestAnimationFrame === 'function' ? cb => requestAnimationFrame(cb) : cb => setTimeout(cb, 16) as unknown as number
   /** El mapa siempre cubre el visor (sin bordes de agua vacía); se puede alejar hasta ver casi todo el Mediterráneo. */
   const minS = () => Math.max(size.w / mapSize.w, size.h / mapSize.h)
-  const maxS = () => Math.max(minS() * 6, 4.5)
+  /** Tope de zoom: la pintura (2048 px para 1000 unidades) se ve a lo sumo al doble de su resolución. */
+  const maxS = () => Math.max(minS() * 1.5, (2 * artPx) / mapSize.w)
 
   const clamp = (n: View): View => {
     const s = Math.max(minS(), Math.min(maxS(), n.s))
@@ -303,6 +348,7 @@ export function mountMap(container: HTMLElement, initial: MapData, onAction: (ac
     svg.style.setProperty('--inv', String(1 / v.s))
     container.classList.toggle('map-far', v.s < 1.15)
     container.classList.toggle('map-near', v.s >= 2.4)
+    if (v.s !== labelScale) layoutLabels()
   }
   const apply = () => { v = clamp(v); if (!pending) pending = raf(paint) }
   const zoomAt = (px: number, py: number, k: number) => {
@@ -355,16 +401,78 @@ export function mountMap(container: HTMLElement, initial: MapData, onAction: (ac
     const pts = [...set].map(spot)
     const x0 = Math.min(...pts.map(p => p.x)), x1 = Math.max(...pts.map(p => p.x)), y0 = Math.min(...pts.map(p => p.y)), y1 = Math.max(...pts.map(p => p.y))
     const fitS = Math.min((size.w - 70) / Math.max(1, x1 - x0), (size.h - 150) / Math.max(1, y1 - y0))
-    return viewOn({ x: (x0 + x1) / 2, y: (y0 + y1) / 2 }, Math.max(minS() * 1.5, Math.min(1.9, fitS)))
+    return viewOn({ x: (x0 + x1) / 2, y: (y0 + y1) / 2 }, Math.max(minS() * 1.5, Math.min(2.7, fitS)))
   }
   const focus = (id: RegionId, zoom = 4) => { stop(); v = clamp(viewOn(spot(id), Math.max(minS(), Math.min(maxS(), minS() * zoom)))); apply() }
+
+  // Rótulos: se colocan alrededor de la ficha (debajo, derecha, izquierda, encima y diagonales) en el primer hueco libre;
+  // si no cabe ninguno al zoom actual, se ocultan. Roma y la región elegida se muestran siempre. Se recalcula al cambiar el zoom.
+  type Slot = { el: SVGTextElement; id: RegionId; x: number; y: number; rt: number; w: number; prio: number; always: boolean; deco: readonly [number, number, number, number] }
+  let slots: Slot[] = []
+  let labelScale = 0
+  type Box = { l: number; t: number; r: number; b: number }
+  const overlap = (a: Box, b: Box) => a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t
+  const buildLabels = () => {
+    const sel = data.selected
+    slots = [...markers.querySelectorAll<SVGGElement>('.map-region')].map(g => {
+      const id = g.dataset.region as RegionId
+      const p = spot(id)
+      const owner = data.world.regions[id].owner
+      const rt = id === 'roma' ? 12 : 8
+      const foreign = armiesAt(data.world, id).length > 0
+      const mine = (data.armies ?? []).some(a => a.at === id)
+      const ship = !!data.fleets?.includes(id)
+      // Hueco que ocupan banderas y barco junto a la ficha (izq, arriba, der, abajo, en px de pantalla).
+      const deco = [rt + 2 + (mine ? 22 : 0), rt + 2 + (foreign || mine ? 18 : 0), rt + 2 + (foreign ? 24 : 0) + (ship ? 12 : 0), rt + 2 + (ship ? 14 : 0)] as const
+      const prio = id === sel ? 0 : id === 'roma' ? 1 : (owner === 'rome' ? 100 : 0) + regions[id].yield
+      return { el: g.querySelector<SVGTextElement>('.map-label')!, id, x: p.x, y: p.y, rt, w: 0, prio: id === sel ? 1e9 : id === 'roma' ? 1e8 : prio, always: id === sel || id === 'roma', deco }
+    }).filter(sl => sl.el).sort((a, b) => b.prio - a.prio)
+    labelScale = 0
+  }
+  const layoutLabels = () => {
+    labelScale = v.s
+    const placed: Box[] = slots.map(sl => ({ l: sl.x * v.s - sl.deco[0], t: sl.y * v.s - sl.deco[1], r: sl.x * v.s + sl.deco[2], b: sl.y * v.s + sl.deco[3] }))
+    const taken: Box[] = []
+    for (const sl of slots) {
+      if (!sl.w) {
+        sl.el.classList.remove('off')
+        const measured = typeof sl.el.getComputedTextLength === 'function' ? sl.el.getComputedTextLength() : 0
+        sl.w = (measured || sl.el.textContent!.length * 7.4) + 4
+      }
+      const cx = sl.x * v.s, cy = sl.y * v.s, r = sl.rt
+      const w = sl.w
+      const opts: readonly (readonly [anchor: string, dx: number, dy: number])[] = [
+        ['middle', 0, r + 14], ['start', r + 5, 4], ['end', -(r + 5), 4], ['middle', 0, -(r + 7)],
+        ['start', r - 1, r + 15], ['end', 1 - r, r + 15], ['start', r - 1, -(r + 8)], ['end', 1 - r, -(r + 8)],
+      ]
+      const boxOf = ([anchor, dx, dy]: (typeof opts)[number]): Box => {
+        const x0 = cx + dx - (anchor === 'middle' ? w / 2 : anchor === 'end' ? w : 0)
+        return { l: x0 - 2, t: cy + dy - 12, r: x0 + w + 2, b: cy + dy + 5 }
+      }
+      // Fichas (con sus banderas) y rótulos ya colocados ocupan sitio.
+      const free = (box: Box) => !placed.some(o => overlap(box, o)) && !taken.some(o => overlap(box, o))
+      let pick = opts.find(o => free(boxOf(o)))
+      if (!pick && sl.always) pick = opts[0]
+      sl.el.classList.toggle('off', !pick)
+      if (pick) {
+        sl.el.setAttribute('x', String(pick[1]))
+        sl.el.setAttribute('y', String(pick[2]))
+        sl.el.style.textAnchor = pick[0]
+        taken.push(boxOf(pick))
+      }
+    }
+  }
+  document.fonts?.ready.then(() => { slots.forEach(sl => { sl.w = 0 }); if (slots.length) layoutLabels() }).catch(() => {})
 
   const draw = () => {
     const m = markup(data)
     links.innerHTML = m.links
     routes.innerHTML = m.routes
     cellLayer.innerHTML = m.territories
+    outlineLayer.innerHTML = m.outline
     markers.innerHTML = m.markers
+    buildLabels()
+    layoutLabels()
     const id = data.selected
     sheet.hidden = !id
     sheet.innerHTML = id ? regionSheet(data, id) : ''

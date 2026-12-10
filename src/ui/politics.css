@@ -63,8 +63,10 @@
 /* Diplomacia */
 .diplo .actor header { display: flex; justify-content: space-between; align-items: center; gap: .5rem; }
 .diplo .chips { display: flex; flex-wrap: wrap; gap: .3rem; }
+.diplo .chips > * { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
 .diplo .chip { padding: .15rem .55rem; border-radius: 99px; background: var(--subtle); border: 1px solid var(--line); font-size: .85rem; }
 .diplo .chip.bad { color: var(--danger); border-color: var(--danger); }
+.diplo .chip.bloc { color: var(--muted); border-style: dashed; }
 
 /* Retratos de arte y pestañas */
 .heroes .ptw, .senate .ptw, .diplo .ptw { display: block; width: 56px; flex: 0 0 56px; }

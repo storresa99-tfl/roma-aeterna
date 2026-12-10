@@ -185,7 +185,7 @@ const laneMaterial = paint(new T.MeshLambertMaterial({ vertexColors: true, trans
 /** Painted lanes of the unlocked districts (a lane shows when every district it needs is open). */
 export function makeLanes(unlocked: readonly District[]) {
   const group = new T.Group()
-  const shown = laneCurves.filter(({ lane }) => lane.needs.every(id => unlocked.includes(id)))
+  const shown = laneCurves.filter(({ lane }) => !lane.bridge && lane.needs.every(id => unlocked.includes(id)))
   const ends = shown.flatMap(({ lane }) => [lane.points[0], lane.points[lane.points.length - 1]])
   const joined = (p: readonly [number, number]) => ends.filter(e => Math.hypot(e[0] - p[0], e[1] - p[1]) < 0.5).length > 1 ||
     shown.some(({ curve }) => curve.getSpacedPoints(80).some(q => Math.hypot(q.x - p[0], q.y - p[1]) < 0.5 && q.distanceTo(curve.getPoint(0)) > 1 && q.distanceTo(curve.getPoint(1)) > 1))

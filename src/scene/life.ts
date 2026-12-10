@@ -2,6 +2,8 @@ import * as T from 'three'
 import { animalParts, boatParts, cartParts, humanParts } from './models/actors'
 import { surfaces } from './models/materials'
 import type { District } from '../data/districts'
+import type { EraId } from './models/palette'
+import { bridgeHeight } from './bridge'
 import { localRandom, riverZ, surface, walkRoutes, waterLevel } from './terrain'
 
 type Source = { x: number; y: number; z: number; phase: number }
@@ -105,9 +107,15 @@ export function createLife(scene: T.Scene) {
   oarMesh.frustumCulled = false
   group.add(oarMesh)
   let era = 0
+  /** Ground height under walkers and carts: the deck on the bridge, the terrain elsewhere. */
+  const ground = (x: number, z: number) => {
+    const land = surface(x, z)
+    const deck = bridgeHeight(x, z, era as EraId)
+    return deck === undefined ? land : Math.max(land, deck)
+  }
 
   // People: walkers on the lanes, a shepherd with his flock, oxcarts. Each route is only active once its districts are open.
-  const routeIds = ['palatine-ns', 'palatine-east', 'forum-way', 'subura-way', 'aventine-way']
+  const routeIds = ['palatine-ns', 'palatine-east', 'forum-way', 'subura-way', 'aventine-way', 'trastevere-way', 'ostia-way']
   const paths = routeIds.map(id => makePath(walkRoutes.find(r => r.id === id)!.points))
   const active = routeIds.map(() => true)
   const zero = new T.Matrix4().makeScale(0, 0, 0)
@@ -137,6 +145,14 @@ export function createLife(scene: T.Scene) {
   for (const lane of [-1, 1]) person('soldier', 3, 0xb23a2a, lane)
   person('woman', 4, wool[2])
   person('farmer', 4, earth[0])
+  // across the bridge, in Trastevere and on the Ostian way
+  person('porter', 5, earth[2])
+  person('woman', 5, wool[1])
+  person('farmer', 5, earth[5])
+  person('toga', 5, wool[3])
+  person('porter', 6, earth[4])
+  person('woman', 6, wool[0])
+  person('farmer', 6, earth[1])
   // soldiers walk in pairs: share the start and the pace
   const soldiers = people.filter(p => p.role === 'soldier')
   for (let i = 0; i < soldiers.length; i += 2) { soldiers[i + 1].s = soldiers[i].s; soldiers[i + 1].speed = soldiers[i].speed; soldiers[i + 1].seed = soldiers[i].seed }
@@ -177,8 +193,8 @@ export function createLife(scene: T.Scene) {
   const sheep = make(ap.sheep, flock.length)
 
   // Oxcarts
-  const carts = [{ path: 1, s: 5, speed: 0.8, geo: cp.hay }, { path: 3, s: 20, speed: 0.7, geo: cp.stone }]
-  const cartBodies = [make(cp.hay, 1), make(cp.stone, 1)]
+  const carts = [{ path: 1, s: 5, speed: 0.8, geo: cp.hay }, { path: 3, s: 20, speed: 0.7, geo: cp.stone }, { path: 5, s: 12, speed: 0.75, geo: cp.hay }, { path: 6, s: 4, speed: 0.7, geo: cp.stone }]
+  const cartBodies = [make(cp.hay, 1), make(cp.stone, 1), make(cp.hay, 1), make(cp.stone, 1)]
   const cartWheels = make(cp.wheel, carts.length * 2)
   const oxen = make(ap.ox, carts.length * 2)
   const oxLegs = make(ap.oxLeg, carts.length * 8)
@@ -284,7 +300,7 @@ export function createLife(scene: T.Scene) {
         const lz = -Math.sin(Math.atan2(p.dx, p.dz)) * w.lane
         const px = p.x + lx
         const pz = p.z + lz
-        dummy.position.set(px, surface(px, pz) + 0.1 + Math.abs(swing) * 0.018, pz)
+        dummy.position.set(px, ground(px, pz) + 0.1 + Math.abs(swing) * 0.018, pz)
         dummy.rotation.set(0, Math.atan2(p.dx, p.dz), Math.sin(ph * 0.5) * 0.04)
         dummy.scale.setScalar(w.role === 'woman' ? 1.12 : 1.22)
         dummy.updateMatrix()
@@ -306,7 +322,7 @@ export function createLife(scene: T.Scene) {
           const swing = Math.sin(ph)
           const lx = Math.cos(Math.atan2(p.dx, p.dz)) * w.lane
           const lz = -Math.sin(Math.atan2(p.dx, p.dz)) * w.lane
-          dummy.position.set(p.x + lx, surface(p.x + lx, p.z + lz) + 0.1 + Math.abs(swing) * 0.018, p.z + lz)
+          dummy.position.set(p.x + lx, ground(p.x + lx, p.z + lz) + 0.1 + Math.abs(swing) * 0.018, p.z + lz)
           dummy.rotation.set(0, Math.atan2(p.dx, p.dz), Math.sin(ph * 0.5) * 0.04)
           dummy.scale.setScalar(w.role === 'woman' ? 1.12 : 1.22)
           dummy.updateMatrix()
@@ -325,7 +341,7 @@ export function createLife(scene: T.Scene) {
         const x = p.x + Math.cos(ang) * f.side
         const z = p.z - Math.sin(ang) * f.side
         const hop = Math.abs(Math.sin(time * 5 + f.seed)) * 0.025
-        dummy.position.set(x, surface(x, z) + 0.1 + hop, z)
+        dummy.position.set(x, ground(x, z) + 0.1 + hop, z)
         dummy.rotation.set(Math.sin(time * 2 + f.seed) * 0.05, ang + Math.sin(time * 0.7 + f.seed) * 0.15, 0)
         dummy.scale.setScalar(f.scale * 1.15)
         dummy.updateMatrix()
@@ -337,7 +353,7 @@ export function createLife(scene: T.Scene) {
       carts.forEach((c, i) => {
         const walked = c.s + time * c.speed
         const p = along(paths[c.path], walked)
-        dummy.position.set(p.x, surface(p.x, p.z) + 0.1, p.z)
+        dummy.position.set(p.x, ground(p.x, p.z) + 0.1, p.z)
         dummy.rotation.set(0, Math.atan2(p.dx, p.dz), 0)
         dummy.scale.setScalar(1.15)
         dummy.updateMatrix()

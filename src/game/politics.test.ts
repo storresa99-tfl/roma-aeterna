@@ -1,13 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { heroById, heroDefs, heroRules, rulerTitles, shiftYear, succession, talents } from '../data/heroes'
 import { laws } from '../data/laws'
-import { eraFactions, missions, rivals } from '../data/politics'
+import { dipRules, eraFactions, missions, rivals } from '../data/politics'
+import { chronicleNews, newsRank, normalizeNews, sortNews } from './news'
+import { seededRoll } from '../systems/registry'
 import { startGame } from './city'
 import type { Era, YearContext } from './contracts'
 import { factionList } from '../data/factions'
 import type { FactionId } from './contracts'
 import {
-  acceptChance, answerDemand, answerRequest, betrayChance, blocked, breakTreaty, chanceFor, clientTroops, dipAction, diplomacyMods, ensureActors, esteemOf,
+  acceptChance, answerArrear, answerDemand, answerOffer, answerRequest, betrayChance, blocsOf, kinOf, pairKey, tieOf, blocked, breakTreaty, chanceFor, clientTroops, dipAction, diplomacyMods, ensureActors, esteemOf,
   normalizeDiplomacy, registerBattle, resolveDiplomacyYear, stageOf, startDiplomacy, supportBonus, tributeBalance, traitsOf, validateDiplomacy,
   type DipCtx, type DiplomacyState, type TreatyKind, type World,
 } from './diplomacy'
@@ -612,5 +614,204 @@ describe('diplomacia', () => {
     expect(validateDiplomacy(bad).length).toBeGreaterThanOrEqual(4)
     expect(validateDiplomacy({ ...s, traits: { gauls: { loyalty: 9, temper: 1 } } as never }).length).toBe(1)
     expect(validateDiplomacy(s)).toEqual([])
+  })
+})
+
+describe('diplomacia: bloques, ofertas de paz e impagos', () => {
+  const E5 = 5 as Era
+  const Y = 270
+  const w: World = { ourPower: 1000, power: {} }
+  const noMoney = (roll: () => number, year = Y, coins = 0): YearContext =>
+    ({ ...ctxAt(year, 0.5), era: eraOf(year) as Era, year, roll, state: { ...base, stock: { ...base.stock, coins } } })
+  const withRel = (s: DiplomacyState, f: FactionId, patch: Partial<DiplomacyState['relations'][FactionId] & object>): DiplomacyState =>
+    ({ ...s, relations: { ...s.relations, [f]: { ...s.relations[f]!, ...patch } } })
+  const ally = (s: DiplomacyState, a: FactionId, b: FactionId, since = 250): DiplomacyState => ({ ...s, ties: { ...s.ties, [pairKey(a, b)]: { kind: 'ally', since } } })
+  const enemy = (s: DiplomacyState, a: FactionId, b: FactionId, since = 260): DiplomacyState => ({ ...s, ties: { ...s.ties, [pairKey(a, b)]: { kind: 'enemy', since } } })
+
+  it('bloques: un bloque nuevo al año como mucho, con noticia, y con tope de miembros y de bloques', () => {
+    const out = resolveDiplomacyYear(noMoney(constant(0)), startDiplomacy(E5), w)
+    const ties = Object.values(out.slice.ties)
+    expect(ties.filter(t => t.kind === 'ally').length).toBe(1)
+    expect(out.chronicle.some(c => c.text.startsWith('Nuevo bloque'))).toBe(true)
+    // muchos años con tirada sembrada: nunca más de 3 miembros ni de 3 bloques, y es determinista
+    const play = () => {
+      const rng = seededRoll(7)
+      let slice = startDiplomacy(E5)
+      for (let y = 240; y < 280; y++) {
+        slice = resolveDiplomacyYear(noMoney(rng.roll, y), slice, w).slice
+        const blocs = blocsOf(slice)
+        expect(blocs.length).toBeLessThanOrEqual(dipRules.blocs.maxBlocs)
+        for (const b of blocs) expect(b.members.length).toBeLessThanOrEqual(dipRules.blocs.maxMembers)
+      }
+      return slice
+    }
+    expect(play()).toEqual(play())
+  })
+
+  it('bloques: una alianza entre pueblos se rompe con noticia y un bloque se lee como grupo con cabeza', () => {
+    const s = ally(startDiplomacy(E5), 'goths', 'alamanni')
+    expect(blocsOf(s).map(b => [...b.members].sort())).toEqual([['alamanni', 'goths']])
+    expect(blocsOf(s)[0].head).toBeDefined()
+    expect(kinOf(s, 'goths').allies).toEqual(['alamanni'])
+    const out = resolveDiplomacyYear(noMoney(constant(0)), s, w)
+        expect(tieOf(out.slice, 'goths', 'alamanni')).toBeUndefined()
+    expect(out.chronicle.some(c => c.text.startsWith('Se rompe el bloque'))).toBe(true)
+    const kept = resolveDiplomacyYear(noMoney(constant(0.99)), s, w)
+    expect(tieOf(kept.slice, 'goths', 'alamanni')).toBeDefined()
+  })
+
+  it('enemigo común: +10 de estima si el pueblo es enemigo de alguien con quien Roma está en guerra', () => {
+    let s = startDiplomacy(E5)
+    const before = esteemOf(s, 'goths', Y, w).total
+    s = enemy(s, 'goths', 'huns')
+    expect(esteemOf(s, 'goths', Y, w).total).toBe(before) // Roma no está en guerra con los hunos
+    s = withRel(s, 'huns', { war: true })
+    const e = esteemOf(s, 'goths', Y, w)
+    expect(e.total).toBe(before + 10)
+    expect(e.reasons.find(r => r.key === 'commonEnemy')!.value).toBe(10)
+  })
+
+  it('un aliado en guerra con Roma arrastra a los pueblos sin pacto con ella; los que tienen pacto, no', () => {
+    let s = withRel(ally(ally(startDiplomacy(E5), 'goths', 'alamanni'), 'goths', 'sassanids'), 'goths', { war: true })
+    const out = resolveDiplomacyYear(noMoney(constant(0.2)), s, w)
+    expect(out.slice.relations.alamanni!.war).toBe(true)
+    expect(out.slice.relations.sassanids!.war).toBe(true)
+    expect(out.chronicle.some(c => c.text.includes('se une a la guerra de'))).toBe(true)
+    expect(out.signals).toContain('hostileArmy')
+    s = addTreatyFor(s, 'sassanids', 'nap', 265, 10)
+    const bound = resolveDiplomacyYear(noMoney(constant(0.2)), s, w)
+    expect(bound.slice.relations.sassanids!.war).toBe(false)
+    expect(bound.slice.relations.alamanni!.war).toBe(true)
+    expect(resolveDiplomacyYear(noMoney(constant(0.99)), s, w).slice.relations.alamanni!.war).toBe(false)
+  })
+
+  it('ofertas de paz: tras victorias romanas el pueblo pide la paz (decisión pendiente) y se acepta con su tributo', () => {
+    let s = withRel(startDiplomacy(E5), 'alamanni', { war: true })
+    s = registerBattle(registerBattle(s, 'alamanni', 'defend', true, 268), 'alamanni', 'defend', true, 269)
+    const out = resolveDiplomacyYear(noMoney(constant(0.01)), s, { ourPower: 2000, power: { alamanni: 700 } })
+    const offer = out.slice.offers.find(o => o.from === 'alamanni')!
+    expect(offer).toBeDefined()
+    expect(offer.hostages).toBe(true)
+    expect(offer.tribute).toBeGreaterThan(0) // el poder se ha hundido (≥1,6×)
+    expect(out.signals).toContain('choice')
+    expect(out.chronicle[0].text).toContain('pide la paz')
+    // no se repite mientras corre la espera
+    expect(resolveDiplomacyYear(noMoney(constant(0.01), Y + 1), out.slice, { ourPower: 2000, power: { alamanni: 700 } }).slice.offers.length).toBe(1)
+    const yes = answerOffer(out.slice, offer.id, true, { year: Y, era: E5 })
+    const r = yes.slice.relations.alamanni!
+    expect(r.war).toBe(false)
+    expect(r.treaties.find(t => t.kind === 'peace')!.hostages).toBe(true)
+    expect(r.treaties.find(t => t.kind === 'tributeIn')!.amount).toBe(offer.tribute)
+    expect(yes.slice.offers).toEqual([])
+    expect(validateDiplomacy(yes.slice)).toEqual([])
+    const no = answerOffer(out.slice, offer.id, false, { year: Y, era: E5 })
+    expect(no.slice.relations.alamanni!.war).toBe(true)
+    expect(no.slice.offers).toEqual([])
+    expect(answerOffer(no.slice, offer.id, true, { year: Y, era: E5 }).ok).toBe(false)
+  })
+
+  it('ofertas de paz: sin victorias ni hundimiento no hay oferta; un pacífico con una victoria pide paz simple; una derrota borra las victorias', () => {
+    const war = withRel(startDiplomacy(E5), 'alamanni', { war: true })
+    const even: World = { ourPower: 700, power: { alamanni: 700, gallicEmpire: 700 } }
+    expect(resolveDiplomacyYear(noMoney(constant(0.01)), war, even).slice.offers).toEqual([])
+    const peaceful = withRel(startDiplomacy(E5), 'gallicEmpire', { war: true }) // temperamento 2
+    const one = registerBattle(peaceful, 'gallicEmpire', 'defend', true, 269)
+    const o = resolveDiplomacyYear(noMoney(constant(0.01)), one, even).slice.offers[0]
+    expect(o).toMatchObject({ from: 'gallicEmpire', tribute: 0, hostages: false })
+    const lost = registerBattle(one, 'gallicEmpire', 'defend', false, 269)
+    expect(lost.wins.gallicEmpire).toEqual([])
+    expect(resolveDiplomacyYear(noMoney(constant(0.01)), lost, even).slice.offers).toEqual([])
+    // con una tirada alta no ofrece
+    expect(resolveDiplomacyYear(noMoney(constant(0.99)), one, even).slice.offers).toEqual([])
+    // la oferta caduca sin respuesta
+    const exp = resolveDiplomacyYear(noMoney(constant(0.99), Y + dipRules.offer.years), { ...one, offers: [{ id: 1, from: 'gallicEmpire', year: Y, deadline: Y + dipRules.offer.years, tribute: 0, hostages: false }] }, even)
+    expect(exp.slice.offers).toEqual([])
+    expect(exp.chronicle.some(c => c.text.includes('caduca sin respuesta'))).toBe(true)
+  })
+
+  it('tributo que Roma no puede pagar: Fides −8 y, a la segunda vez, guerra', () => {
+    let s = addTreatyFor(startDiplomacy(E5), 'goths', 'tributeOut', 265, 10)
+    s = { ...s, relations: { ...s.relations, goths: { ...s.relations.goths!, treaties: [{ kind: 'tributeOut', since: 265, until: 275, amount: 100 }] } } }
+    const f0 = s.fides
+    const y1 = resolveDiplomacyYear(noMoney(constant(0.99), Y, 50), s, w)
+    expect(y1.slice.fides).toBe(f0 - 8 + dipRules.fides.recoverPerYear + 0)
+    expect(y1.stock?.coins ?? 0).toBe(0) // no se cobra nada
+    expect(y1.slice.missed.goths).toBe(1)
+    expect(y1.chronicle[0].text).toContain('No puedes pagar el tributo')
+    expect(y1.slice.relations.goths!.war).toBe(false)
+    const y2 = resolveDiplomacyYear(noMoney(constant(0.99), Y + 1, 50), y1.slice, w)
+    expect(y2.slice.relations.goths!.war).toBe(true)
+    expect(y2.slice.relations.goths!.treaties.some(t => t.kind === 'tributeOut')).toBe(false)
+    expect(y2.signals).toContain('hostileArmy')
+    // con denarios suficientes paga y se borra el contador
+    const ok = resolveDiplomacyYear(noMoney(constant(0.99), Y + 1, 500), y1.slice, w)
+    expect(ok.stock?.coins).toBe(-100)
+    expect(ok.slice.missed.goths).toBeUndefined()
+    expect(ok.slice.relations.goths!.war).toBe(false)
+  })
+
+  it('tributo que la IA no paga: Roma decide entre reclamar, guerra o perdonar', () => {
+    const base0 = withRel(startDiplomacy(E5), 'goths', { treaties: [{ kind: 'tributeIn', since: 265, until: 275, amount: 80 }] })
+    const out = resolveDiplomacyYear(noMoney(constant(0.001)), base0, w)
+    expect(out.slice.arrears).toHaveLength(1)
+    expect(out.stock?.coins ?? 0).toBe(0) // este año no paga
+    expect(out.signals).toContain('choice')
+    expect(out.chronicle.some(c => c.text.includes('no paga su tributo'))).toBe(true)
+    const id = out.slice.arrears[0].id
+    // sin impago con tirada alta: cobra
+    expect(resolveDiplomacyYear(noMoney(constant(0.99)), base0, w).stock?.coins).toBe(80)
+    // no se duplica mientras Roma decide
+    expect(resolveDiplomacyYear(noMoney(constant(0.001), Y + 1), out.slice, w).slice.arrears).toHaveLength(1)
+    const demand = answerArrear(out.slice, id, 'demand', { year: Y, era: E5, roll: constant(0.01), world: w })
+    expect(demand.gain?.coins).toBe(80)
+    expect(demand.slice.arrears).toEqual([])
+    const refused = answerArrear(out.slice, id, 'demand', { year: Y, era: E5, roll: constant(0.99), world: w })
+    expect(refused.accepted).toBe(false)
+    expect(refused.slice.relations.goths!.treaties.some(t => t.kind === 'tributeIn')).toBe(false)
+    const war = answerArrear(out.slice, id, 'war', { year: Y, era: E5, roll: constant(0.5) })
+    expect(war.slice.relations.goths!.war).toBe(true)
+    expect(war.slice.fides).toBe(out.slice.fides) // el pueblo faltó: sin coste de Fides
+    const forgive = answerArrear(out.slice, id, 'forgive', { year: Y, era: E5, roll: constant(0.5) })
+    expect(forgive.slice.relations.goths!.treaties.some(t => t.kind === 'tributeIn')).toBe(true)
+    expect(esteemOf(forgive.slice, 'goths', Y, w).total).toBeGreaterThan(esteemOf(out.slice, 'goths', Y, w).total)
+    expect(validateDiplomacy(forgive.slice)).toEqual([])
+    // sin respuesta caduca
+    const lapsed = resolveDiplomacyYear(noMoney(constant(0.99), Y + dipRules.arrears.years), out.slice, w)
+    expect(lapsed.slice.arrears).toEqual([])
+  })
+
+  it('orden de las noticias (§7): peligro, aviso, decisión, éxito, mundo, información; y llega a las novedades', () => {
+    const s = {
+      ...withRel(ally(startDiplomacy(E5), 'goths', 'alamanni'), 'goths', { treaties: [{ kind: 'peace' as const, since: 260, until: Y + 1 }] }),
+      notes: [{ text: 'éxito', tone: 'good' as const }, { text: 'peligro', tone: 'bad' as const }],
+    }
+    const out = resolveDiplomacyYear(noMoney(constant(0.99)), s, w)
+    const ranks = out.chronicle.map(c => (c as { rank?: number }).rank!)
+    expect(ranks).toEqual([...ranks].sort((a, b) => a - b))
+    expect(out.chronicle[0].text).toBe('peligro')
+    expect(out.chronicle.at(-1)!.text).toContain('caduca en 1 año')
+    const items = out.chronicle.map(c => chronicleNews('diplomacy', c))
+    expect(items.map(i => i.rank)).toEqual(ranks)
+    expect(normalizeNews(items)[0].rank).toBe(0)
+    // mezcla con otras noticias: un peligro diplomático va junto al enemigo y la decisión antes que la obra
+    const mixed = sortNews([
+      { kind: 'construction', icon: 'build', tone: 'good', title: 'obra' },
+      { kind: 'diplomacy', icon: 'diplomacy', tone: 'neutral', title: 'info', rank: 5 },
+      { kind: 'diplomacy', icon: 'diplomacy', tone: 'neutral', title: 'decisión', rank: 2 },
+      { kind: 'diplomacy', icon: 'diplomacy', tone: 'bad', title: 'peligro', rank: 0 },
+      { kind: 'hunger', icon: 'wheat', tone: 'bad', title: 'hambre' },
+      { kind: 'diplomacy', icon: 'diplomacy', tone: 'good', title: 'éxito', rank: 3 },
+    ]).map(n => n.title)
+    expect(mixed).toEqual(['peligro', 'decisión', 'hambre', 'éxito', 'obra', 'info'])
+    expect(newsRank({ kind: 'diplomacy', icon: 'diplomacy', tone: 'neutral', title: 'x' })).toBe(2) // sin rango: como antes
+  })
+
+  it('un guardado antiguo no trae bloques, ofertas ni impagos y se lee con valores por defecto', () => {
+    const n = normalizeDiplomacy({ relations: {}, demands: [], nextDemand: 1 } as unknown as DiplomacyState)
+    expect(n.ties).toEqual({}); expect(n.offers).toEqual([]); expect(n.arrears).toEqual([]); expect(n.wins).toEqual({}); expect(n.missed).toEqual({}); expect(n.offered).toEqual({})
+    expect(validateDiplomacy(n)).toEqual([])
+    expect(normalizeDiplomacy(n)).toEqual(n)
+    const bad = { ...startDiplomacy(E5), ties: { 'goths|goths': { kind: 'ally' as const, since: 1 } }, offers: [{ id: 1, from: 'carthage' as FactionId, year: 1, deadline: 2, tribute: 0, hostages: false }] }
+    expect(validateDiplomacy(bad).length).toBe(2)
   })
 })

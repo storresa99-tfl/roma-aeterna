@@ -12,7 +12,10 @@
 //  - Aventino: casas a ambos lados del camino hacia el río; huertas al sur.
 //  - Subura: casas apretadas junto a la calle mayor; talleres y canteras en los bordes.
 //  - Campo de Marte: campos de cultivo y un granero junto al río.
-//  - Trastevere y Ostia: sin solares todavía (reservados para ampliaciones futuras).
+//  - Trastevere (otra orilla del Tíber): casas a los lados de la calle mayor, huertas hacia el exterior y
+//    aserraderos junto al muelle. Ostia (desembocadura): casas y graneros del puerto.
+//    Los solares de estos dos barrios van al FINAL de la lista de cada tipo, para que los índices de las
+//    partidas guardadas (copia n = layout[kind][n]) no cambien.
 import type { BuildingKind } from './buildings'
 import type { District } from './districts'
 import { districtOf } from './districts'
@@ -51,12 +54,15 @@ export const layout: Record<BuildingKind, Slot[]> = {
     ...at('palatine', [-8.6, 2.6, 0.1], [8.6, 3.6, -0.12], [-8.8, -4.8, 0.2], [9.0, -3.4, -0.08], [-5.4, 15.0, 0.12], [5.8, 15.6, -0.15]),
     ...at('aventine', [-10.6, 29.6, 0.1], [-4.8, 35.8, -0.1], [-9.6, 39.0, 0.15], [-17.2, 33.0, 0.05]),
     ...at('subura', [26.6, -17.8, 0.08], [33.4, -18.6, -0.1], [26.2, -8.6, 0.12], [33.2, -9.6, -0.06]),
+    ...at('trastevere', [-56.8, 5.2, 0.1], [-56.4, 9.9, -0.1], [-56.2, -4.8, 0.12], [-47.2, -8.8, -0.08], [-52.0, 8.4, 0.1]),
+    ...at('ostia', [-49.0, 44.8, 0.1], [-54.0, 46.2, -0.1], [-56.8, 49.6, 0.12], [-48.0, 54.2, -0.08]),
   ],
   farm: [
     ...at('palatine', [-7.4, 10.4, 0.15], [-13.0, 6.4, 0.2]),
     ...at('forum', [6.6, -25.2, 0.1], [-8.8, -31.6, -0.1]),
     ...at('aventine', [3.8, 36.6, 0.1], [0.6, 42.2, -0.1], [-6.0, 44.2, 0.1]),
     ...at('field', [-9.6, -57.4, 0.1], [-4.4, -49.2, -0.1]),
+    ...at('trastevere', [-58.0, -0.2, 0.1], [-44.8, 8.4, -0.1]),
   ],
   sawmill: [
     ...at('palatine', [7.6, 10.2, -0.1]),
@@ -65,6 +71,7 @@ export const layout: Record<BuildingKind, Slot[]> = {
     ...at('aventine', [-18.4, 40.4, 0.1]),
     ...at('subura', [36.0, -22.0, 0.1], [38.4, -8.6, -0.1]),
     ...at('field', [-22.0, -50.0, 0.1]),
+    ...at('trastevere', [-43.0, -4.0, 0.1], [-43.8, 4.0, -0.1]),
   ],
   quarry: [
     ...at('palatine', [13.0, -6.6, -0.1]),
@@ -80,6 +87,7 @@ export const layout: Record<BuildingKind, Slot[]> = {
     ...at('aventine', [3.4, 26.6, -0.1]),
     ...at('subura', [30.0, -3.6, 0.1]),
     ...at('field', [-17.6, -45.4, 0.1]),
+    ...at('ostia', [-47.0, 50.2, 0.1], [-54.6, 56.0, -0.1], [-61.0, 49.4, 0.1]),
   ],
   // La muralla no ocupa un solar: es un perímetro que rodea el núcleo (scene/perimeter.ts). Este punto es solo su
   // ancla (junto a la puerta principal) para el registro del edificio.

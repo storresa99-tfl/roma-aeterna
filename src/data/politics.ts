@@ -187,13 +187,13 @@ export const dipRules = {
   /** Estima (−100…100): suma de motivos que se recalcula cada año. */
   esteem: {
     temper: [10, 5, 0, -5, -10] as number[], nap: 5, peace: 5, alliance: 15, marriage: 25, hostages: 5,
-    power: 10, powerSlope: 20, border: -10, fides: 10, stages: [-60, -20, 20, 60] as number[],
+    power: 10, powerSlope: 20, border: -10, fides: 10, commonEnemy: 10, stages: [-60, -20, 20, 60] as number[],
   },
   /** Hechos recientes: efecto sobre la estima, que se diluye linealmente en `years`. */
   events: {
     embassy: { delta: 3, years: 5 }, signed: { delta: 8, years: 5 }, paid: { delta: 5, years: 5 }, helped: { delta: 10, years: 10 },
     attack: { delta: -15, years: 10 }, broke: { delta: -20, years: 10 }, ignored: { delta: -10, years: 10 },
-    refused: { delta: -3, years: 3 }, demanded: { delta: -10, years: 5 },
+    refused: { delta: -3, years: 3 }, demanded: { delta: -10, years: 5 }, forgave: { delta: 6, years: 5 },
   },
   /** Fides de Roma (0–100). */
   fides: { start: 60, keepPerYear: 2, recoverPerYear: 1, helpAlly: 5, payDemand: 2, breakPact: 15, breakEarly: 25, earlyYears: 10, ignoreAlly: 10,
@@ -212,6 +212,24 @@ export const dipRules = {
     { faction: 'carthage', year: -221, temper: 1 }, { faction: 'numidians', year: -112, loyalty: -1 },
     { faction: 'dacians', year: 87, temper: 1 }, { faction: 'goths', year: 376, temper: 1 }, { faction: 'huns', year: 434, temper: 1 },
   ] as { faction: FactionId; year: number; temper?: 1 | -1; loyalty?: 1 | -1 }[],
+  /** Bloques entre pueblos (§5): pocos, pequeños y deterministas con la tirada del juego. */
+  blocs: {
+    maxMembers: 3, maxBlocs: 3, maxRivalries: 4,
+    /** Probabilidad anual de alianza = formChance × puntos (enemigo común +3, afinidad +1). */
+    formChance: 0.05, sharedEnemy: 3, kinship: 1,
+    /** Probabilidad anual de que una alianza entre pueblos se rompa, por la menor lealtad (1…5). */
+    breakBase: [0.12, 0.08, 0.04, 0.02, 0.01] as number[],
+    /** Enemistad: región de origen compartida, o uno pactado con Roma y el otro en guerra con ella. */
+    rivalChance: 0.05, rivalYears: 15,
+    /** Un aliado en guerra con Roma arrastra al pueblo sin pacto con Roma (probabilidad anual según temperamento 1…5). */
+    joinWar: [0, 0.05, 0.12, 0.2, 0.3] as number[],
+  },
+  /** Ofertas de paz de la IA cuando pierde. */
+  offer: { years: 2, cooldown: 4, winWindow: 6, wins: 2, collapseRatio: 1.6, chance: 0.5, hostagesWins: 2, pacifistFactor: 1.4, ferociousFactor: 0.4 },
+  /** Tributos: impago de la IA (por lealtad 1…5) y respuesta de Roma. */
+  arrears: { base: [0.12, 0.08, 0.04, 0.02, 0.005] as number[], weak: 2, years: 2, demandBase: 0.35, demandSlope: 0.4 },
+  /** Impagos seguidos de Roma que acaban en guerra. */
+  missedWar: 2,
   maxNews: 6,
   /** Pueblos que solo aceptan paz y rescate (sin pactos, aliados ni clientes). */
   paceOnly: ['pirates'] as FactionId[],

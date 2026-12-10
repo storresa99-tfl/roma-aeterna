@@ -6,7 +6,7 @@ import { factions } from '../data/factions'
 import { heroById, succession, type Named } from '../data/heroes'
 import { senateRules } from '../data/politics'
 import { curveAt, regions } from '../data/regions'
-import { uiText } from '../data/text-politics'
+import { dipText, uiText } from '../data/text-politics'
 import { allUnits, armyPower, countUnits, legacyTroops, type ArmyState, type Force } from '../game/army'
 import { storageCaps } from '../game/city'
 import type { Era, FactionId, Mods, RegionId } from '../game/contracts'
@@ -158,6 +158,8 @@ registerSystem({
     return [
       ...d.demands.filter(x => x.year === y).map(x => ({ page: 'diplomacy', value: x.from, label: `${uiText.diplo.demands}: ${x.amount}` })),
       ...d.requests.filter(x => x.year === y).map(x => ({ page: 'diplomacy', value: x.from, label: uiText.diplo.requests })),
+      ...d.offers.filter(x => x.year === y).map(x => ({ page: 'diplomacy', value: x.from, label: `${uiText.diplo.offer}: ${dipText.actor[x.from]}` })),
+      ...d.arrears.filter(x => x.year === y).map(x => ({ page: 'diplomacy', value: x.from, label: `${uiText.diplo.arrears}: ${dipText.actor[x.from]}` })),
     ]
   },
 })
@@ -336,7 +338,7 @@ registerPage({
     const slice = ensureActors(sliceOf<DiplomacyState>(state, 'diplomacy'), eraIndex(state.year))
     const r = handleDiploAction(slice, command, val, dipEnv(state, ui, v))
     if (!r.ok) return toast(r.message, false)
-    let next = addCoins(withSlice(state, 'diplomacy', r.slice), -(r.cost?.coins ?? 0))
+    let next = addCoins(withSlice(state, 'diplomacy', r.slice), (r.gain?.coins ?? 0) - (r.cost?.coins ?? 0))
     // Anexionar un cliente: sus regiones pasan a ser provincias romanas.
     if (r.annexed) {
       const owned = Object.entries((next.systems.world as { regions?: Record<string, { owner?: string }> } | undefined)?.regions ?? {})

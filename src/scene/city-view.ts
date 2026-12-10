@@ -2,7 +2,7 @@ import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { BuildingKind } from '../data/buildings'
 import { districtOf, districts, type District } from '../data/districts'
-import { lanes, nearestLanePoint } from '../data/lanes'
+import { nearestLanePoint, openLanes } from '../data/lanes'
 import { footprintOf, layout, slotAt } from '../data/layout'
 import { t } from '../data/text'
 import type { Plot, State } from '../game/types'
@@ -10,6 +10,7 @@ import { eraAt, model, setModelEra } from './models'
 import { makeOutline, outlineUniforms, paint, smoothHull } from './models/materials'
 import { yardProps, yardSeeds } from './models/yard'
 import { createAtmosphere } from './atmosphere'
+import { bridgeLane, makeBridge } from './bridge'
 import { createLife } from './life'
 import { makeBackdrop, makeDriveways, makeLanes, makeTerrain, surface } from './terrain'
 import { makeWater } from './water'
@@ -363,9 +364,10 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
       city.traverse(object => { if (object instanceof T.Mesh && object.geometry !== padGeometry) object.geometry.dispose() })
       buildingHits = []
       const open = districts.filter(d => state.districts.includes(d.id))
-      // Camera limits follow the open districts.
-      const xs = open.flatMap(d => d.area.map(p => p[0]))
-      const zs = open.flatMap(d => d.area.map(p => p[1]))
+      // Camera limits follow the open districts and the roads (and the bridge) that join them.
+      const roads = openLanes(state.districts).flatMap(l => l.points)
+      const xs = [...open.flatMap(d => d.area.map(p => p[0])), ...roads.map(p => p[0])]
+      const zs = [...open.flatMap(d => d.area.map(p => p[1])), ...roads.map(p => p[1])]
       bounds.minX = Math.min(...xs) - 6
       bounds.maxX = Math.max(...xs) + 6
       bounds.minZ = Math.min(...zs) - 6
@@ -378,7 +380,7 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
       const terraces: T.BufferGeometry[] = []
       const pegs: T.BufferGeometry[] = []
       const driveways: [number, number][][] = []
-      const shownLanes = lanes.filter(l => l.needs.every(id => state.districts.includes(id)))
+      const shownLanes = openLanes(state.districts).filter(l => !l.bridge)
       for (const b of state.buildings) {
         // The wall is a perimeter, drawn below; only its building site is placed (at the main gate).
         if (b.kind === 'wall' && b.level > 0) continue
@@ -451,6 +453,8 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
         }
       }
       // The wall: a ring around the open core, with its ditch, gates and towers (a faint ditch if nothing is built).
+      // The Pons Sublicius, once Trastevere is open.
+      if (bridgeLane.needs.every(id => state.districts.includes(id))) objects.add(makeBridge(era))
       const ring = wallRing(state, era)
       if (ring) {
         objects.add(ring.pieces)

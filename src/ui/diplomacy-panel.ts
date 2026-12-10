@@ -3,9 +3,9 @@ import { dipRules } from '../data/politics'
 import { dipText, uiText } from '../data/text-politics'
 import { factionIds, type Era, type FactionId, type Mods } from '../game/contracts'
 import {
-  actionCost, actorsOf, annexable, answerDemand, answerRequest, blocked, breakCost, breakTreaty, chanceFor, dipAction, esteemOf, fidesLevel, helpCost,
+  actionCost, actorsOf, annexable, answerArrear, answerDemand, answerOffer, answerRequest, blocked, blocsOf, kinOf, breakCost, breakTreaty, chanceFor, dipAction, esteemOf, fidesLevel, helpCost,
   pactKinds, powerRatio, relationOf, stageOf, traitsOf, treatyOf,
-  type DipAction, type DiplomacyState, type DipResult, type PeaceCondition, type TreatyKind, type World,
+  type ArrearChoice, type DipAction, type DiplomacyState, type DipResult, type PeaceCondition, type TreatyKind, type World,
 } from '../game/diplomacy'
 import { portrait as artPortrait } from './art'
 import { traitBadges } from './diplo-traits'
@@ -32,7 +32,7 @@ const signed = (n: number) => n > 0 ? `+${n}` : `${n}`
 /** Pueblos visibles: los activos de la epoca y los que tengan guerra o tratados. Los avisos y las guerras, primero. */
 export function shownFactions(s: DiplomacyState, era: Era): FactionId[] {
   const list = factionIds.filter(f => actorsOf(era).includes(f) || (s.relations[f] && (s.relations[f]!.war || s.relations[f]!.treaties.length)))
-  const rank = (f: FactionId) => s.warnings[f] !== undefined ? 0 : relationOf(s, f).war ? 1 : s.demands.some(d => d.from === f) || s.requests.some(q => q.from === f) ? 2 : 3
+  const rank = (f: FactionId) => s.warnings[f] !== undefined ? 0 : relationOf(s, f).war ? 1 : s.demands.some(d => d.from === f) || s.requests.some(q => q.from === f) || s.offers.some(o => o.from === f) || s.arrears.some(a => a.from === f) ? 2 : 3
   return list.map((f, i) => ({ f, i })).sort((a, b) => rank(a.f) - rank(b.f) || a.i - b.i).map(x => x.f)
 }
 
@@ -48,7 +48,9 @@ const treatyChip = (f: FactionId, s: DiplomacyState, kind: TreatyKind) => {
 }
 const chips = (s: DiplomacyState, f: FactionId) => {
   const r = relationOf(s, f)
-  return `<span class="chips">${r.war ? `<span class="chip bad">${T.war}</span>` : ''}${s.warnings[f] !== undefined ? `<span class="chip bad">${T.rumor}</span>` : ''}${r.treaties.map(t => treatyChip(f, s, t.kind)).join('')}</span>`
+  const bloc = blocsOf(s).find(b => b.members.includes(f))
+  const blocChip = bloc ? `<span class="chip bloc" title="${T.blocHint}">${T.bloc(bloc.members.filter(m => m !== f).map(m => dipText.actor[m]).join(', '))}</span>` : ''
+  return `<span class="chips">${r.war ? `<span class="chip bad">${T.war}</span>` : ''}${blocChip}${s.warnings[f] !== undefined ? `<span class="chip bad">${T.rumor}</span>` : ''}${r.treaties.map(t => treatyChip(f, s, t.kind)).join('')}</span>`
 }
 
 /** Sello de la Fides de Roma: toca para ver que es. */
@@ -124,6 +126,8 @@ function sheet(s: DiplomacyState, f: FactionId, env: DipEnv) {
   const moreBtn = act(`${T.more} ${env.more ? '▴' : '▸'}`, 'diplo-more', '', 'quiet')
   const main = r.war ? `<div class="button-row">${moreBtn}</div>`
     : `<div class="button-row">${actionButton(s, f, 'embassy', env)}${actionButton(s, f, 'nap', env)}${actionButton(s, f, 'alliance', env)}${moreBtn}</div>`
+  const rivals = kinOf(s, f).rivals
+  const rivalNote = rivals.length ? `<p class="muted">${T.rivals(rivals.map(g => dipText.actor[g]).join(', '))}</p>` : ''
   const rumor = s.warnings[f] !== undefined ? `<p class="blocked rumor-note">${T.rumorNote}</p>` : ''
   return `<article class="card actor sheet-card ${r.war ? 'war' : ''} ${s.warnings[f] !== undefined ? 'rumor' : ''}" data-faction="${f}">
     <header class="sheet-head"><span class="ptw big">${artPortrait(f)}</span><span class="who"><h3>${dipText.actor[f]}</h3>${traitBadges(f, traitsOf(s, f))}</span></header>
@@ -131,7 +135,7 @@ function sheet(s: DiplomacyState, f: FactionId, env: DipEnv) {
     <div class="row"><span>${T.attitude}: ${T.stage[stageOf(total)]}</span><span class="end"><strong>${signed(total)}</strong>${act(env.why ? T.hideWhy : T.why, 'diplo-why', '', 'quiet why-btn')}</span></div>
     ${why}
     <p class="muted">${T.strength}: ${strengthLabel(ratio)}</p>
-    ${chips(s, f)}${rumor}
+    ${chips(s, f)}${rivalNote}${rumor}
     ${peace}${main}${env.more ? moreBlock(s, f, env) : ''}</article>`
 }
 
@@ -143,8 +147,14 @@ export function diplomacyPanel(s: DiplomacyState, env: DipEnv): string {
     <div class="button-row">${act(T.accept, 'diplo-answer', `${d.id}/yes`, 'primary')}${act(T.refuse, 'diplo-answer', `${d.id}/no`, 'quiet danger')}</div></article>`).join('')
   const requests = s.requests.map(q => `<article class="card demand alert"><p>${T.helpText(dipText.actor[q.from], q.against ? dipText.actor[q.against] : undefined)}</p>
     <div class="button-row">${act(T.helpBtn(helpCost(env.era)), 'diplo-help', `${q.id}/yes`, 'primary', env.coins < helpCost(env.era))}${act(T.ignoreBtn, 'diplo-help', `${q.id}/no`, 'quiet danger')}</div></article>`).join('')
+  const offers = s.offers.map(o => `<article class="card demand alert"><p>${T.offerText(dipText.actor[o.from], o.tribute, o.hostages)}</p>
+    <div class="button-row">${act(T.accept, 'diplo-offer', `${o.id}/yes`, 'primary')}${act(T.refuse, 'diplo-offer', `${o.id}/no`, 'quiet danger')}</div></article>`).join('')
+  const arrears = s.arrears.map(a => `<article class="card demand alert"><p>${T.arrearText(dipText.actor[a.from], a.amount)}</p>
+    <div class="button-row">${act(T.demandArrear, 'diplo-arrear', `${a.id}/demand`, 'primary')}${act(T.forgive, 'diplo-arrear', `${a.id}/forgive`, 'quiet')}${act(T.warArrear, 'diplo-arrear', `${a.id}/war`, 'quiet danger')}</div></article>`).join('')
   const shown = shownFactions(s, env.era)
   return `<div class="diplo">${head}
+    ${offers ? `<section><h2>${T.offers}</h2>${offers}</section>` : ''}
+    ${arrears ? `<section><h2>${T.arrears}</h2>${arrears}</section>` : ''}
     ${demands ? `<section><h2>${T.demands}</h2>${demands}</section>` : ''}
     ${requests ? `<section><h2>${T.requests}</h2>${requests}</section>` : ''}
     <section>${shown.map(f => listCard(s, f, env)).join('') || `<p class="muted">${T.empty}</p>`}</section></div>`
@@ -156,6 +166,8 @@ export function handleDiploAction(s: DiplomacyState, command: string, value: str
   switch (command) {
     case 'diplo-act': return dipAction(s, a as FactionId, b as DipAction, env, (c as PeaceCondition) ?? 'none')
     case 'diplo-answer': return answerDemand(s, Number(a), b === 'yes', env)
+    case 'diplo-offer': return answerOffer(s, Number(a), b === 'yes', env)
+    case 'diplo-arrear': return answerArrear(s, Number(a), b as ArrearChoice, env)
     case 'diplo-help': return answerRequest(s, Number(a), b === 'yes', env)
     case 'diplo-break': return breakTreaty(s, a as FactionId, b as TreatyKind, env)
     default: return { ok: false, accepted: false, slice: s, message: '' }

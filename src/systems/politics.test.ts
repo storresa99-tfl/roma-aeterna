@@ -8,7 +8,7 @@ import type { HeroesState } from '../game/heroes'
 import type { SenateState } from '../game/senate'
 import type { State } from '../game/types'
 import { advanceYear } from '../game/year'
-import { applyBattle, initSystems, pageById, pageForAction, sliceOf, validateSystems, type PageResult, type UiContext } from './registry'
+import { applyBattle, initSystems, pageById, pageForAction, pendingDecisions, sliceOf, validateSystems, withSlice, type PageResult, type UiContext } from './registry'
 
 const ui = (): UiContext => ({ view: {}, year: -753, era: 0, roll: () => 0.5 })
 const node = null as unknown as HTMLElement
@@ -144,5 +144,29 @@ describe('sistema politics', () => {
     const s = { ...startGame(1), stock: { ...startGame(1).stock, coins: 500 } }
     const out = click(s, 'diplo-act', 'latins/embassy')
     expect(out.state!.stock.coins).toBeLessThan(500)
+  })
+
+  it('una oferta de paz sale como decisión pendiente en las novedades y se acepta desde la página', () => {
+    const s = startGame(1)
+    const slice = sliceOf<DiplomacyState>(s, 'diplomacy')
+    const year = s.journal.at(-1)?.year ?? s.year
+    const withOffer = {
+      ...slice,
+      relations: { ...slice.relations, sabines: { ...slice.relations.sabines!, war: true } },
+      offers: [{ id: 7, from: 'sabines' as const, year, deadline: year + 2, tribute: 30, hostages: false }],
+      arrears: [{ id: 8, from: 'latins' as const, amount: 40, year, deadline: year + 2 }],
+    }
+    const state = { ...withSlice(s, 'diplomacy', withOffer), journal: s.journal.length ? s.journal : [{ year } as never] }
+    const pending = pendingDecisions(state).filter(d => d.page === 'diplomacy')
+    expect(pending.map(d => d.label)).toEqual(expect.arrayContaining(['Oferta de paz: Sabinos', 'Tributo impagado: Latinos']))
+    expect(pageById('diplomacy')!.render(state, '', ui())).toContain('data-action="diplo-offer"')
+    const out = click(state, 'diplo-offer', '7/yes')
+    const next = sliceOf<DiplomacyState>(out.state!, 'diplomacy')
+    expect(next.offers).toEqual([])
+    expect(next.relations.sabines!.war).toBe(false)
+    expect(next.relations.sabines!.treaties.some(t => t.kind === 'tributeIn')).toBe(true)
+    // reclamar un impago con tirada favorable cobra los denarios
+    const claimed = click({ ...state, stock: { ...state.stock, coins: 10 } }, 'diplo-arrear', '8/demand', { ...ui(), roll: () => 0.01 })
+    expect(claimed.state!.stock.coins).toBeGreaterThan(10)
   })
 })

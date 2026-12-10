@@ -20,6 +20,8 @@ export type NewsItem = {
   detail?: string
   /** Página que se abre al tocar la tarjeta. */
   action?: { page: string; value?: string }
+  /** Orden interno de las noticias de diplomacia (DIPLOMACIA.md §7): 0 peligro · 1 aviso · 2 decisión · 3 éxito · 4 mundo · 5 información. */
+  rank?: number
 }
 
 const kindOk = new Set<string>(['construction', 'soon', 'unit', 'army', 'research', 'district', 'population', 'hunger', 'storage',
@@ -37,6 +39,7 @@ export function normalizeNews(value: unknown): NewsItem[] {
       icon: typeof v.icon === 'string' ? v.icon : 'journal',
       tone: v.tone === 'good' || v.tone === 'bad' ? v.tone : 'neutral',
       title: v.title,
+      ...(typeof v.rank === 'number' && v.rank >= 0 && v.rank <= 5 ? { rank: v.rank } : {}),
       ...(typeof v.detail === 'string' ? { detail: v.detail } : {}),
       ...(action && typeof action.page === 'string' ? { action: { page: action.page, ...(typeof action.value === 'string' ? { value: action.value } : {}) } } : {}),
     })
@@ -45,7 +48,10 @@ export function normalizeNews(value: unknown): NewsItem[] {
 }
 
 /** Prioridad de aparición: 0 = lo más importante. */
+/** Rango global de las noticias de diplomacia según su orden interno (el orden relativo se conserva). */
+const diplomacyRank = [0, 1, 1, 2, 2, 5]
 export function newsRank(item: NewsItem) {
+  if (item.kind === 'diplomacy' && item.rank !== undefined) return diplomacyRank[item.rank] ?? 2
   if (item.kind === 'revolt' || item.kind === 'enemy' || item.kind === 'battle') return 0
   if (item.tone === 'bad') return 1
   if (item.kind === 'senate' || item.kind === 'diplomacy' || item.kind === 'hero' || item.kind === 'era' || item.kind === 'district' || item.kind === 'research') return 2
@@ -84,6 +90,7 @@ export function chronicleNews(source: string, line: Chronicle): NewsItem {
   return {
     kind: tone === 'good' && def.goodKind ? def.goodKind : def.kind,
     icon: def.icon, tone, title, ...(detail ? { detail } : {}),
+    ...(source === 'diplomacy' && typeof (line as { rank?: unknown }).rank === 'number' ? { rank: (line as unknown as { rank: number }).rank } : {}),
     ...(def.page ? { action: { page: def.page, ...(source === 'diplomacy' && line.faction ? { value: line.faction } : {}) } } : {}),
   }
 }

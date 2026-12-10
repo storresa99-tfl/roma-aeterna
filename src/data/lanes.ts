@@ -4,7 +4,8 @@
 // salen hacia otro acaban en un ramal más allá de la muralla; el tramo siguiente (`*-link`) las une al desbloquear.
 import type { District, Point } from './districts'
 
-export type Lane = { id: string; needs: readonly District[]; width: number; points: readonly Point[] }
+/** `bridge`: el camino cruza el río sobre un puente (scene/bridge.ts); no se pinta sobre el terreno. */
+export type Lane = { id: string; needs: readonly District[]; width: number; points: readonly Point[]; bridge?: boolean }
 
 export const lanes: readonly Lane[] = [
   // Palatino: la plaza del Foro, una senda al sur (puerta principal), otra al norte y otra al este.
@@ -30,6 +31,16 @@ export const lanes: readonly Lane[] = [
   // Campo de Marte.
   { id: 'field-main', needs: ['forum', 'field'], width: 2.0, points: [[-11.2, -45.0], [-13.0, -49.0], [-15.0, -52.4], [-19.0, -55.6]] },
   { id: 'field-east', needs: ['field'], width: 1.6, points: [[-13.0, -49.0], [-8.4, -51.6], [-3.8, -54.6]] },
+  // Puente (Pons Sublicius): del final del camino del Aventino a la otra orilla del Tíber; solo existe con Trastevere abierto.
+  { id: 'pons-sublicius', needs: ['aventine', 'trastevere'], width: 2.4, bridge: true, points: [[-26.0, 39.8], [-29.6, 40.3], [-33.2, 40.5], [-36.8, 40.0], [-40.3, 39.2]] },
+  // Trastevere: la senda de la orilla que sube desde el puente, la calle mayor y el muelle del río.
+  { id: 'tra-link', needs: ['trastevere'], width: 2.0, points: [[-40.3, 39.2], [-41.6, 34.2], [-42.2, 28.0], [-43.8, 21.4], [-45.6, 15.8], [-46.8, 11.8]] },
+  { id: 'tra-main', needs: ['trastevere'], width: 2.0, points: [[-46.8, 11.8], [-49.4, 6.0], [-51.0, 0.4], [-52.2, -5.8], [-51.4, -11.0], [-49.2, -14.0]] },
+  { id: 'tra-quay', needs: ['trastevere'], width: 1.6, points: [[-51.0, 0.4], [-46.2, 1.4], [-41.6, 1.4]] },
+  // Ostia: la Vía Ostiense sigue la orilla desde el puente hasta el puerto, y una calle y un muelle dentro.
+  { id: 'via-ostiensis', needs: ['trastevere', 'ostia'], width: 2.0, points: [[-40.3, 39.2], [-41.0, 42.4], [-43.2, 45.0], [-46.0, 46.6]] },
+  { id: 'ost-main', needs: ['ostia'], width: 2.0, points: [[-46.0, 46.6], [-50.2, 49.4], [-54.6, 51.8], [-58.8, 54.0]] },
+  { id: 'ost-quay', needs: ['ostia'], width: 1.6, points: [[-50.2, 49.4], [-51.0, 54.0], [-52.4, 57.4]] },
 ]
 
 /** Recorridos de paseantes y carros: tramos de caminos encadenados. Se activan con sus barrios. */
@@ -39,7 +50,13 @@ export const walks: readonly { id: string; needs: readonly District[]; lanes: re
   { id: 'forum-way', needs: ['palatine', 'forum'], lanes: ['pal-west', 'for-link', 'for-main'] },
   { id: 'subura-way', needs: ['palatine', 'subura'], lanes: ['pal-east', 'sub-link', 'sub-main'] },
   { id: 'aventine-way', needs: ['palatine', 'aventine'], lanes: ['pal-south', 'ave-link', 'ave-main'] },
+  // Con Trastevere abierto, la gente y los carros cruzan el puente; con Ostia, siguen por la Vía Ostiense.
+  { id: 'trastevere-way', needs: ['palatine', 'aventine', 'trastevere'], lanes: ['ave-main', 'pons-sublicius', 'tra-link', 'tra-main'] },
+  { id: 'ostia-way', needs: ['aventine', 'trastevere', 'ostia'], lanes: ['pons-sublicius', 'via-ostiensis', 'ost-main'] },
 ]
+
+/** Caminos que se ven con esos barrios abiertos. */
+export const openLanes = (open: readonly District[]) => lanes.filter(l => l.needs.every(id => open.includes(id)))
 
 /** Punto más cercano de cualquier camino al punto dado. */
 export function nearestLanePoint(x: number, z: number, only?: readonly Lane[]) {
