@@ -36,7 +36,7 @@ export type BattleRequest = {
   region: RegionId
   enemy: { faction?: FactionId; strength: number; name?: string }
   /** Ejército propio (id del sistema army). Sin él, defiende la guarnición. */
-  force?: number
+  force?: string | number
   naval?: boolean
   /** Id del ejército extranjero en el mapa, si lo hay. */
   foreignArmy?: number

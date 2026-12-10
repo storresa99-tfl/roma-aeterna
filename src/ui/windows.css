@@ -285,3 +285,6 @@
 .catalog .chip { padding: .15rem .4rem .15rem .2rem; gap: .2rem; }
 .catalog .chip-icon { width: 1.2rem; height: 1.2rem; }
 .catalog .chip b { font-size: .8rem; }
+
+/* Ilustraciones pintadas */
+.window .hero > img.art, .catalog .thumb img.art { object-fit: cover; object-position: center 60%; }

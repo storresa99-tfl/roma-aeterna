@@ -121,8 +121,14 @@ const scenes: Record<BuildingKind, (t: Tier) => string> = { forum, house, farm, 
 let counter = 0
 
 /** Full illustration with sky, hills and ground. `scale` only affects the sun/clouds detail. */
+/** Ilustraciones pintadas (Gemini) en public/art; de momento solo la época arcaica. */
+const painted: Partial<Record<BuildingKind, string>> = {
+  forum: 'forum-0', house: 'house-0', farm: 'farm-0', sawmill: 'sawmill-0', quarry: 'quarry-0', granary: 'granary-0', wall: 'wall-0',
+}
 export function buildingArt(kind: BuildingKind, level: number, label = ''): string {
   const tier = tierOf(level)
+  const image = painted[kind]
+  if (image) return `<img class="art art-${kind} tier-${tier} painted" src="${import.meta.env.BASE_URL}art/${image}.webp" alt="${label}" loading="lazy" decoding="async">`
   const id = `ba${++counter}`
   const body = scenes[kind](tier).replace(/url\(#(\w+)\)/g, `url(#${id}$1)`)
   return `<svg class="art art-${kind} tier-${tier}" viewBox="0 0 360 200" preserveAspectRatio="xMidYMid slice" role="img" aria-label="${label}" xmlns="http://www.w3.org/2000/svg">
