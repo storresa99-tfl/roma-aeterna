@@ -57,7 +57,11 @@ export const goodIds = ['wine', 'oil', 'garum', 'marble', 'silk', 'spices', 'tin
 export type GoodId = typeof goodIds[number]
 
 /** Línea del diario producida por un sistema al resolver el año (texto ya en castellano). */
-export type Chronicle = { text: string; tone?: 'good' | 'bad' | 'neutral' }
+export type Chronicle = {
+  text: string; tone?: 'good' | 'bad' | 'neutral'
+  /** Pueblo al que se refiere la línea (diplomacia): la noticia abre su ficha. */
+  faction?: FactionId
+}
 
 /** Señales que paran el avance rápido (ya definidas en types.ts → Signal). */
 export type { Signal } from './types'

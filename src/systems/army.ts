@@ -67,6 +67,7 @@ function capsOf(state: State, era: Era): Caps {
 }
 const armyEnv = (state: State, ui: UiContext): ArmyEnv => ({
   era: ui.era, caps: capsOf(state, ui.era), stock: state.stock, mods: globalMods(state), generals: generalsOf(state),
+  militia: { warriors: state.warriors, cavalry: state.cavalry, garrison: state.garrison },
 })
 
 const payStock = (stock: Stock, spend: Partial<Stock> = {}, gain: Partial<Stock> = {}, caps?: Stock): Stock => {

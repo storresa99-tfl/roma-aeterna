@@ -2,6 +2,7 @@
 import { factionIds, type FactionId } from '../../game/contracts'
 import type { Era } from '../../game/contracts'
 import { P, Svg, f } from './ornaments'
+import { painted } from './painted'
 
 export type HairStyle = 'crop' | 'curly' | 'bald' | 'receding' | 'long' | 'bun' | 'braids' | 'topknot' | 'wavy' | 'fringe'
 export type Beard = 'none' | 'stubble' | 'short' | 'full' | 'long' | 'pointed' | 'forked' | 'moustache' | 'drooping'
@@ -421,6 +422,9 @@ const portraitTitle = (id: PortraitId, role?: PortraitRole) => {
 
 /** Retrato (busto) en viewBox 120×150. Héroes de §12, roles romanos genéricos y líderes/senadores/rivales por pueblo. */
 export const portrait = (id: PortraitId, o: PortraitOpts = {}) => {
+  const own = (factionIds as readonly string[]).includes(id) ? (o.role ?? 'leader') === 'leader' : !o.role && !o.variant
+  const img = own && painted(`${(factionIds as readonly string[]).includes(id) ? 'factions' : 'heroes'}/${id}`, portraitTitle(id, o.role))
+  if (img) return img
   const sp = varySpec(specFor(id, o), o.variant ?? 0)
   const s = new Svg('pt', 120, 150, portraitTitle(id, o.role))
   const [ca, cb] = frameBy[sp.branch ?? 'foreign']

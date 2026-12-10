@@ -1,6 +1,7 @@
 // Ilustraciones de eventos: aleatorios (§14.3) y grandes momentos históricos (§14.2). viewBox 300×200.
 import { P, Svg, aquila, birds, cloud, columns, cypress, f, flame, galley, hut, moon, person, pine, ridge, rng, rays, shadow, smoke, stars, sun, temple, tower, vexillum, vignette, wall, waves } from './ornaments'
 import { sprite } from './units'
+import { painted } from './painted'
 
 export type EventArtKind =
   | 'plague' | 'fire' | 'flood' | 'harvest' | 'drought' | 'omen' | 'embassy' | 'scandal' | 'pirates' | 'mine' | 'secession' | 'vestal' | 'philosopher'
@@ -305,6 +306,8 @@ const scene = (kind: EventArtKind, s: Svg) => {
 /** Ilustración de evento (viewBox 300×200). Admite también alias frecuentes (ver `eventArtAliases`). */
 export const eventArt = (kind: EventArtKind | string): string => {
   const k = resolveEventArt(kind) ?? 'omen'
+  const img = painted(`events/${k}`, names[k])
+  if (img) return img
   const s = new Svg('ev', W, H, names[k])
   scene(k, s)
   s.add(vignette(s, k === 'fire' || k === 'sack410' || k === 'gallicSack' ? 0.6 : 0.42))

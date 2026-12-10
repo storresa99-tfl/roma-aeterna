@@ -2,6 +2,7 @@
 // Cada sistema se conecta desde su propio fichero en src/systems/ y llama a `registerSystem` / `registerPage`.
 import { eras, type Stock } from '../data/rules'
 import { sumMods, type Chronicle, type Era, type FactionId, type Mods, type RegionId, type YearContext } from '../game/contracts'
+import { chronicleNews, type NewsItem } from '../game/news'
 import type { Signal, State } from '../game/types'
 
 /* ───────────── Motor ───────────── */
@@ -93,8 +94,9 @@ export function seededRoll(seed: number) {
 }
 
 /** Resuelve todos los sistemas del año. Lo llama advanceYear. */
-export function resolveSystems(state: State, year: number): SystemYear & { chronicle: Chronicle[]; signals: Signal[] } {
+export function resolveSystems(state: State, year: number): SystemYear & { chronicle: Chronicle[]; signals: Signal[]; news: NewsItem[] } {
   const chronicle: Chronicle[] = []
+  const news: NewsItem[] = []
   const signals: Signal[] = []
   const rng = seededRoll(state.seed ^ 0x9e3779b9)
   let current = state
@@ -104,9 +106,10 @@ export function resolveSystems(state: State, year: number): SystemYear & { chron
     const out = s.year(current, ctx)
     current = out.state
     chronicle.push(...(out.chronicle ?? []))
+    news.push(...(out.chronicle ?? []).map(line => chronicleNews(s.key, line)))
     signals.push(...(out.signals ?? []))
   }
-  return { state: current, chronicle, signals }
+  return { state: current, chronicle, signals, news }
 }
 
 export const pendingDecisions = (state: State) =>

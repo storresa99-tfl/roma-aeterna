@@ -23,8 +23,13 @@ export type FactionData = {
   nomad: boolean
   /** Regiones por año por tierra: 2 si son jinetes. */
   speed: 1 | 2
+  /** Lealtad base (1 traidor … 5 leal): ¿cumplirá su palabra? Juicio de diseño [VALIDAR] (DIPLOMACIA.md §2). */
+  loyalty: Trait
+  /** Temperamento base (1 pacífico … 5 belicoso): ¿ataca por iniciativa propia? */
+  temper: Trait
 }
-type Raw = Omit<FactionData, 'id'>
+export type Trait = 1 | 2 | 3 | 4 | 5
+type Raw = Omit<FactionData, 'id' | 'loyalty' | 'temper'>
 const mix = (infantry: number, cavalry: number, ranged: number) => ({ infantry, cavalry, ranged })
 const st = (charge: number, ambush: number, phalanx: number): Record<Stance, number> => ({ charge, ambush, phalanx })
 
@@ -93,7 +98,14 @@ const raw: Record<FactionId, Raw> = {
     strength: [[-133, 100], [-67, 500], [-27, 200]], navy: true, nomad: true, speed: 1 },
 }
 
-export const factions = Object.fromEntries(factionIds.map(id => [id, { id, ...raw[id] }])) as Record<FactionId, FactionData>
+/** [lealtad, temperamento] base de cada pueblo (DIPLOMACIA.md §2). Valores de diseño con base histórica: [VALIDAR]. */
+const traits: Record<FactionId, [Trait, Trait]> = {
+  etruscans: [3, 2], latins: [4, 2], sabines: [3, 4], volsci: [2, 4], samnites: [3, 5], gauls: [2, 5], italiots: [2, 2], epirus: [2, 5],
+  carthage: [2, 4], macedon: [3, 4], seleucids: [3, 3], ptolemies: [4, 2], numidians: [2, 4], iberians: [2, 3], lusitanians: [1, 4],
+  illyrians: [1, 4], pontus: [2, 5], parthia: [3, 4], germans: [2, 5], britons: [3, 3], dacians: [3, 4], sassanids: [3, 5], goths: [3, 4],
+  alamanni: [2, 5], franks: [4, 4], vandals: [1, 5], huns: [2, 5], palmyra: [3, 3], gallicEmpire: [3, 2], eastRome: [4, 2], pirates: [1, 5],
+}
+export const factions = Object.fromEntries(factionIds.map(id => [id, { id, ...raw[id], loyalty: traits[id][0], temper: traits[id][1] }])) as Record<FactionId, FactionData>
 export const factionList: readonly FactionData[] = factionIds.map(id => factions[id])
 export const isActive = (id: FactionId, year: number) => year >= factions[id].active[0] && year <= factions[id].active[1]
 export const factionStrength = (id: FactionId, year: number) => Math.round(curveAt(factions[id].strength, year))

@@ -1,7 +1,7 @@
 import * as T from 'three'
 import { buildings } from '../data/buildings'
 import type { Building } from '../game/types'
-import { construction, forum, wall } from './models/civic'
+import { construction, forum } from './models/civic'
 import { Kit } from './models/kit'
 import { shadowGeometry, shadowMaterial } from './models/materials'
 import { eraAt, paletteFor, type EraId } from './models/palette'
@@ -37,13 +37,13 @@ function build(b: Building, era: EraId, tier: Tier) {
     case 'farm': farm(c); break
     case 'sawmill': sawmill(c); break
     case 'quarry': quarry(c); break
-    case 'wall': wall(c); break
+    case 'wall': break // the wall is a perimeter, drawn by wall-ring.ts; only its building site is a model
   }
   const group = k.build()
   const contact = new T.Mesh(shadowGeometry, shadowMaterial)
   contact.rotation.x = -Math.PI / 2
   contact.position.y = 0.018
-  contact.scale.set(size === 2 ? 3.4 : b.kind === 'wall' ? 0.95 : 1.75, size === 2 ? 3.4 : b.kind === 'wall' ? 1.9 : 1.75, 1)
+  contact.scale.set(size === 2 ? 3.4 : 1.75, size === 2 ? 3.4 : 1.75, 1)
   group.add(contact)
   return { group, smoke: c.smoke, triangles: k.triangles() }
 }

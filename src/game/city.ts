@@ -1,5 +1,5 @@
 import { buildings, forumPrerequisites, startingBuildings, type BuildingKind } from '../data/buildings'
-import { districts } from '../data/districts'
+import { layout, slotAt, slotFor, type Slot as LayoutSlot } from '../data/layout'
 import { initialStock, resources, rules, storage, taxBands, zeroStock } from '../data/rules'
 import type { Action, Building, Plot, State, Variant } from './types'
 import type { errors } from '../data/text'
@@ -16,9 +16,10 @@ export function startGame(seed: number): State {
     warriors: rules.initialArmy.warriors, cavalry: rules.initialArmy.cavalry, garrison: 0,
     influence: rules.startingInfluence, glory: 0, relief: { value: 0, years: 0 }, foodDeficit: false,
     revolt: false, tax: rules.startingTax, fastLimit: rules.fastYears, districts: [rules.firstDistrict],
-    buildings: startingBuildings.map(([kind, x, z], index) => ({
-      id: index + 1, kind, x, z, district: rules.firstDistrict, level: 1, variant: index % 3 as Variant,
-    })),
+    buildings: startingBuildings.map((kind, index) => {
+      const n = startingBuildings.slice(0, index).filter(k => k === kind).length
+      return { id: index + 1, kind, ...plotOf(slotFor(kind, n)!), level: 1, variant: index % 3 as Variant }
+    }),
     works: [], nextId: startingBuildings.length + 1, journal: [], systems: {},
   })
 }
@@ -39,23 +40,17 @@ export function copyLimit(state: State, kind: BuildingKind) {
   return base + (divisor ? Math.floor(forumLevel(state) / divisor) : 0)
 }
 
+/** Posición de un solar tal como se guarda en el edificio (sin la orientación ni la huella, que salen del plano). */
+export const plotOf = (slot: LayoutSlot): Plot => ({ district: slot.district, x: slot.x, z: slot.z })
+
+/** Un edificio cabe si la posición es uno de los solares reservados de su tipo, el barrio está abierto y nadie la ocupa. */
 export function fits(state: State, kind: BuildingKind, plot: Plot, ignore?: number) {
-  const district = districts.find(d => d.id === plot.district)
-  if (!district || !state.districts.includes(district.id)) return false
-  const size = buildings[kind].size
-  const { x, z } = plot
-  return Number.isInteger(x) && Number.isInteger(z) && x >= 0 && z >= 0 &&
-    x + size <= district.columns && z + size <= district.rows &&
-    state.buildings.every(b => {
-      if (b.id === ignore || b.district !== plot.district) return true
-      const other = buildings[b.kind].size
-      return x + size <= b.x || b.x + other <= x || z + size <= b.z || b.z + other <= z
-    })
+  if (!state.districts.includes(plot.district) || !slotAt(kind, plot)) return false
+  return state.buildings.every(b => b.id === ignore || b.district !== plot.district || b.x !== plot.x || b.z !== plot.z)
 }
-export function anyPlot(state: State, kind: BuildingKind) {
-  return districts.some(d => state.districts.includes(d.id) &&
-    Array.from({ length: d.columns * d.rows }, (_, i) =>
-      fits(state, kind, { district: d.id, x: i % d.columns, z: Math.floor(i / d.columns) })).some(Boolean))
+/** Primer solar reservado de ese tipo que no está ocupado (copia n -> layout[kind][n] si no se ha derribado nada). */
+export function nextSlot(state: State, kind: BuildingKind): LayoutSlot | undefined {
+  return layout[kind].find(slot => !state.buildings.some(b => b.kind === kind && b.district === slot.district && b.x === slot.x && b.z === slot.z))
 }
 export function storageCaps(state: State) {
   const caps = { ...storage }
@@ -81,6 +76,11 @@ export function workError(state: State, kind: BuildingKind, level: number, build
   if (level > rules.buildingLevelLimit) return 'level'
   if (kind !== 'forum' && level > forumLevel(state)) return 'forum'
   if (!building && state.buildings.filter(b => b.kind === kind).length >= copyLimit(state, kind)) return 'copies'
+  if (!building) {
+    const slot = nextSlot(state, kind)
+    if (!slot) return 'plot'
+    if (!state.districts.includes(slot.district)) return 'districtLocked'
+  }
   if (kind === 'forum') {
     const need = requirements(state, level)
     if (state.people < need.people || need.buildings.some(b => !b.met)) return 'prerequisites'
@@ -133,24 +133,20 @@ export function dispatch(previous: State, action: Action): State {
     case 'build': {
       const problem = workError(state, action.building, 1)
       if (problem) throw new GameError(problem)
-      if (!fits(state, action.building, action.plot)) throw new GameError('plot')
-      const building: Building = { ...action.plot, id: state.nextId++, kind: action.building, level: 0, variant: action.variant }
+      const slot = nextSlot(state, action.building)
+      if (!slot || !fits(state, action.building, slot)) throw new GameError('plot')
+      const building: Building = { ...plotOf(slot), id: state.nextId++, kind: action.building, level: 0, variant: (state.nextId % 3) as Variant }
       state.buildings.push(building)
       queue(state, building)
       return state
     }
     default: {
+      // Solo existen mejorar y derribar: cualquier otra acción (p. ej. mover) se rechaza.
+      if (action.kind !== 'upgrade' && action.kind !== 'demolish') throw new GameError('building')
       const building = state.buildings.find(b => b.id === action.id)
       if (!building) throw new GameError('building')
-      if (action.kind === 'variant') {
-        building.variant = action.variant
-        return state
-      }
       if (state.works.some(w => w.building === action.id)) throw new GameError('work')
-      if (action.kind === 'move') {
-        if (!fits(state, building.kind, action.plot, building.id)) throw new GameError('plot')
-        Object.assign(building, action.plot)
-      } else if (action.kind === 'demolish') {
+      if (action.kind === 'demolish') {
         if (building.kind === 'forum') throw new GameError('protected')
         state.buildings = state.buildings.filter(b => b.id !== building.id)
         const caps = storageCaps(state)

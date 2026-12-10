@@ -1,0 +1,94 @@
+/* Tutorial guiado (capa con foco recortado + globo de Rómulo) y consejos de primera visita.
+   Móvil vertical primero: 360–430 px, objetivos táctiles de 44 px. Respeta prefers-reduced-motion. */
+
+.tut { position: fixed; inset: 0; z-index: 60; touch-action: none; }
+/* Sin foco (bienvenida, cierre): la capa atenúa toda la pantalla. */
+.tut.no-target { background: #1c120baa; }
+/* Foco: el recorte es la sombra gigante del propio rectángulo, que deja ver el elemento real. */
+.tut-spot {
+  position: absolute;
+  border-radius: var(--r-md);
+  border: 2px solid var(--gold);
+  box-shadow: 0 0 0 100vmax #1c120baa, 0 0 18px 2px #cba44c99;
+  pointer-events: none;
+  transition: top .3s var(--ease), left .3s var(--ease), width .3s var(--ease), height .3s var(--ease);
+  animation: tut-glow 1.8s ease-in-out infinite;
+}
+@keyframes tut-glow { 50% { border-color: var(--gold-hi); } }
+
+.tut-bubble {
+  position: absolute;
+  box-sizing: border-box;
+  color: var(--ink);
+  background: var(--surface-hi);
+  border: 1px solid var(--line-gold);
+  border-radius: var(--r-lg);
+  box-shadow: 0 12px 36px #1c120b66;
+  padding: var(--s-3) var(--s-4) var(--s-3);
+  transition: top .3s var(--ease);
+  animation: tut-in .28s var(--ease);
+}
+@keyframes tut-in { from { opacity: 0; transform: translateY(6px); } }
+.tut-body { display: grid; gap: var(--s-2); max-height: calc(100dvh - 1.5rem - 2 * var(--s-3)); overflow-y: auto; overscroll-behavior: contain; }
+/* Flecha hacia el foco */
+.tut-bubble::before {
+  content: ''; position: absolute; left: var(--tail, 50%); width: 14px; height: 14px; margin-left: -7px;
+  background: var(--surface-hi); border: 1px solid var(--line-gold); transform: rotate(45deg);
+}
+.tut-bubble[data-side="below"]::before { top: -8px; border-right: 0; border-bottom: 0; }
+.tut-bubble[data-side="above"]::before { bottom: -8px; border-left: 0; border-top: 0; }
+.tut-bubble[data-side="center"]::before { display: none; }
+
+.tut-head { display: flex; align-items: center; gap: var(--s-3); }
+.tut-portrait {
+  flex: none; width: 3.5rem; height: 3.5rem; object-fit: cover; border-radius: 50%;
+  border: 2px solid var(--gold); background: var(--subtle); box-shadow: 0 2px 8px #3a24102e;
+}
+.tut-who { display: grid; line-height: 1.2; }
+.tut-who strong { font: 700 var(--fs-2)/1.2 var(--font-title); letter-spacing: .06em; color: var(--red); text-transform: uppercase; }
+.tut-who small { color: var(--muted); }
+.tut-bubble h3 { margin: 0; font: 700 1.0625rem/1.25 var(--font-title); letter-spacing: .03em; color: var(--ink); }
+.tut-bubble p { margin: 0; font-size: var(--fs-2); line-height: 1.45; }
+.tut-bubble ul { margin: 0; padding-left: 1.1rem; display: grid; gap: .15rem; font-size: .9375rem; line-height: 1.35; }
+.tut-bubble li::marker { color: var(--gold-deep); }
+.tut-dots { display: flex; justify-content: center; gap: .35rem; }
+.tut-dots i { width: .45rem; height: .45rem; border-radius: 50%; background: var(--line); }
+.tut-dots i.on { background: var(--red); }
+.tut-actions { display: flex; gap: var(--s-2); }
+.tut-actions button { min-height: 48px; flex: 1 1 0; font-size: var(--fs-2); border-radius: var(--r-md); }
+.tut-actions .tut-next { flex-grow: 1.6; }
+.tut-actions button[hidden] { display: none; }
+.tut-skip {
+  min-height: 44px; justify-self: center; padding: 0 var(--s-3);
+  color: var(--muted); font-size: var(--fs-1); font-weight: 600; text-decoration: underline;
+  background: none; border: 0; box-shadow: none;
+}
+
+/* Consejo de primera visita, arriba de la hoja */
+.sheet-tip { flex: none; padding: var(--s-3) var(--s-4) 0; }
+.sheet-tip[hidden] { display: none; }
+.tip-card {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s-1) var(--s-3); align-items: center;
+  padding: var(--s-3);
+  color: var(--ink);
+  background: color-mix(in srgb, var(--gold-hi) 35%, var(--surface-hi));
+  border: 1px solid var(--line-gold);
+  border-radius: var(--r-md);
+  animation: tut-in .28s var(--ease);
+}
+.tip-card img { width: 2.5rem; height: 2.5rem; object-fit: cover; border-radius: 50%; border: 1.5px solid var(--gold); grid-row: span 2; }
+.tip-card strong { font: 700 var(--fs-1)/1.2 var(--font-title); letter-spacing: .08em; text-transform: uppercase; color: var(--accent-ink); }
+.tip-card p { margin: 0; grid-column: 2; font-size: .9375rem; line-height: 1.4; }
+.tip-card button { grid-column: 2; justify-self: start; min-height: 44px; padding: 0 var(--s-4); font-size: var(--fs-1); }
+
+/* Botón «Avanzar» con subtítulo */
+.dock-turns .fast-turn > span { display: flex; flex-direction: column; align-items: center; gap: .1rem; line-height: 1.15; text-align: center; }
+.dock-turns .fast-turn small { color: var(--muted); font-size: .6875rem; font-weight: 500; line-height: 1.15; }
+.dock-turns > button { padding-inline: var(--s-2); }
+.dock-turns > button.fast-turn { flex-grow: 1.3; }
+.dock-turns > button.fast-turn > svg { display: none; }
+.dock-turns > button.end-turn { flex-grow: 1; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tut-spot, .tut-bubble, .tip-card { animation: none !important; transition: none !important; }
+}

@@ -4,7 +4,13 @@ import { laws } from '../data/laws'
 import { eraFactions, missions, rivals } from '../data/politics'
 import { startGame } from './city'
 import type { Era, YearContext } from './contracts'
-import { acceptChance, answerDemand, blocked, chanceFor, dipAction, diplomacyMods, resolveDiplomacyYear, startDiplomacy, tributeBalance, validateDiplomacy, type DipCtx, type World } from './diplomacy'
+import { factionList } from '../data/factions'
+import type { FactionId } from './contracts'
+import {
+  acceptChance, answerDemand, answerRequest, betrayChance, blocked, breakTreaty, chanceFor, clientTroops, dipAction, diplomacyMods, ensureActors, esteemOf,
+  normalizeDiplomacy, registerBattle, resolveDiplomacyYear, stageOf, startDiplomacy, supportBonus, tributeBalance, traitsOf, validateDiplomacy,
+  type DipCtx, type DiplomacyState, type TreatyKind, type World,
+} from './diplomacy'
 import {
   assign, emptyHeroes, gainXp, generalBonus, heroFell, heroMods, learnTalent, recordOf, recruit, resolveHeroesYear, startHeroes, useAbility, validateHeroes, xpFor,
   type HeroesState,
@@ -18,6 +24,8 @@ import { eraOf } from './year'
 const constant = (n: number) => () => n
 const base = startGame(1)
 const ctxAt = (year: number, roll = 0.5): YearContext => ({ state: base, era: eraOf(year) as Era, year, mods: {}, roll: constant(roll) })
+const addTreatyFor = (s: DiplomacyState, f: FactionId, kind: TreatyKind, since = -600, years = 20): DiplomacyState =>
+  ({ ...s, relations: { ...s.relations, [f]: { ...s.relations[f]!, treaties: [...s.relations[f]!.treaties, { kind, since, ...(kind === 'marriage' ? {} : { until: since + years }) }] } } })
 const facts = (p: Partial<Facts> = {}): Facts => ({ owned: [], buildingLevels: {}, troopsSent: {}, treaties: [], ...p })
 /** Avanza héroes año a año. */
 const runHeroes = (s: HeroesState, from: number, to: number, roll = 0.5) => {
@@ -318,40 +326,89 @@ describe('Senado: facciones, votaciones y misiones', () => {
 describe('diplomacia', () => {
   const world: World = { ourPower: 60 }
   const dctx = (over: Partial<DipCtx> = {}): DipCtx => ({ year: -600, era: 0, coins: 1000, world, roll: constant(0.5), ...over })
+  const withRel = (s: DiplomacyState, f: FactionId, patch: Partial<DiplomacyState['relations'][FactionId] & object>): DiplomacyState =>
+    ({ ...s, relations: { ...s.relations, [f]: { ...s.relations[f]!, ...patch } } })
+  const run = (s: DiplomacyState, from: number, to: number, roll: () => number, w: World = world, era: Era = 0) => {
+    let slice = s
+    const lines: string[] = []
+    for (let y = from; y <= to; y++) {
+      const out = resolveDiplomacyYear({ ...ctxAt(y, 0.5), era, roll }, slice, w)
+      slice = out.slice
+      lines.push(...out.chronicle.map(c => c.text))
+    }
+    return { slice, lines }
+  }
 
-  it('la probabilidad de aceptación es determinista y depende de actitud y fuerza', () => {
-    expect(acceptChance('allyMilitary', 50, 1, 'defensive')).toBe(acceptChance('allyMilitary', 50, 1, 'defensive'))
-    expect(acceptChance('allyMilitary', 80, 1, 'defensive')).toBeGreaterThan(acceptChance('allyMilitary', 30, 1, 'defensive'))
-    expect(acceptChance('peace', 0, 2, 'aggressive')).toBeGreaterThan(acceptChance('peace', 0, 0.5, 'aggressive'))
-    expect(acceptChance('peace', 0, 1, 'aggressive', 'theyTribute')).toBeLessThan(acceptChance('peace', 0, 1, 'aggressive', 'weTribute'))
-    expect(acceptChance('embassy', -90, 0.5, 'aggressive')).toBe(1)
+  it('los 31 pueblos tienen lealtad y temperamento de 1 a 5', () => {
+    for (const f of factionList) { expect(f.loyalty).toBeGreaterThanOrEqual(1); expect(f.loyalty).toBeLessThanOrEqual(5); expect(f.temper).toBeGreaterThanOrEqual(1); expect(f.temper).toBeLessThanOrEqual(5) }
+    expect(factionList.length).toBe(31)
   })
 
-  it('la embajada cuesta denarios y mejora la actitud; el resultado depende solo de la tirada', () => {
+  it('la probabilidad de aceptación es determinista y depende de estima, fuerza y carácter', () => {
+    const calm = { loyalty: 3, temper: 2 } as const, wild = { loyalty: 3, temper: 5 } as const
+    expect(acceptChance('alliance', 60, 1, calm)).toBe(acceptChance('alliance', 60, 1, calm))
+    expect(acceptChance('alliance', 80, 1, calm)).toBeGreaterThan(acceptChance('alliance', 50, 1, calm))
+    expect(acceptChance('alliance', 60, 1, calm)).toBeGreaterThan(acceptChance('alliance', 60, 1, wild))
+    expect(acceptChance('peace', 0, 2, wild)).toBeGreaterThan(acceptChance('peace', 0, 0.5, wild))
+    expect(acceptChance('peace', 0, 1, wild, { condition: 'theyTribute' })).toBeLessThan(acceptChance('peace', 0, 1, wild, { condition: 'weTribute' }))
+    expect(acceptChance('alliance', 60, 1, calm, { fides: 90 })).toBeGreaterThan(acceptChance('alliance', 60, 1, calm, { fides: 20 }))
+    expect(acceptChance('embassy', -90, 0.5, wild)).toBe(1)
+  })
+
+  it('la estima es una suma de motivos con lista, y cada motivo cuenta', () => {
+    const s = startDiplomacy(0)
+    const e = esteemOf(s, 'sabines', -600, world)
+    expect(e.total).toBe(e.reasons.reduce((n, r) => n + r.value, 0))
+    expect(e.reasons.find(r => r.key === 'character')!.value).toBe(-5) // temperamento 4
+    expect(esteemOf(addTreatyFor(s, 'latins', 'alliance'), 'latins', -600, world).reasons.find(r => r.key === 'pact')!.value).toBe(15)
+    expect(esteemOf(s, 'latins', -600, { ...world, border: { latins: true } }).reasons.find(r => r.key === 'border')!.value).toBe(-10)
+    expect(esteemOf({ ...s, fides: 100 }, 'latins', -600, world).reasons.find(r => r.key === 'fides')!.value).toBe(10)
+    expect(esteemOf({ ...s, fides: 0 }, 'latins', -600, world).reasons.find(r => r.key === 'fides')!.value).toBe(-10)
+    expect(esteemOf(s, 'latins', -600, { ourPower: 400 }).reasons.find(r => r.key === 'power')!.value).toBe(10)
+    const after = dipAction(s, 'latins', 'embassy', dctx()).slice
+    expect(esteemOf(after, 'latins', -600, world).reasons.find(r => r.key === 'embassy')!.value).toBe(3)
+    expect(esteemOf(after, 'latins', -590, world).reasons.find(r => r.key === 'embassy')).toBeUndefined()
+    expect(stageOf(-70)).toBe('hostile'); expect(stageOf(0)).toBe('neutral'); expect(stageOf(70)).toBe('allied')
+  })
+
+  it('la embajada cuesta denarios, mejora la estima y se limita a una al año', () => {
     const s = startDiplomacy(0)
     expect(Object.keys(s.relations).sort()).toEqual(['etruscans', 'latins', 'sabines'])
     const a = dipAction(s, 'etruscans', 'embassy', dctx())
-    const b = dipAction(s, 'etruscans', 'embassy', dctx())
-    expect(a).toEqual(b)
+    expect(a).toEqual(dipAction(s, 'etruscans', 'embassy', dctx()))
     expect(a.cost).toEqual({ coins: 40 })
-    expect(a.slice.relations.etruscans!.attitude).toBeGreaterThan(s.relations.etruscans!.attitude)
-    expect(dipAction(a.slice, 'etruscans', 'embassy', dctx({ year: -599 })).ok).toBe(false)
+    expect(esteemOf(a.slice, 'etruscans', -600, world).total).toBeGreaterThan(esteemOf(s, 'etruscans', -600, world).total)
+    expect(dipAction(a.slice, 'etruscans', 'embassy', dctx()).ok).toBe(false)
+    expect(dipAction(a.slice, 'etruscans', 'embassy', dctx({ year: -599 })).ok).toBe(true)
     expect(dipAction(s, 'etruscans', 'embassy', dctx({ coins: 5 })).message).toContain('40')
   })
 
-  it('la alianza exige actitud y se acepta o rechaza según la tirada', () => {
+  it('la alianza exige estima 40, dura 20 años y se acepta según la tirada', () => {
     let s = startDiplomacy(0)
-    expect(blocked(s, 'latins', 'allyMilitary', dctx())).not.toBe('')
-    s = { ...s, relations: { ...s.relations, latins: { ...s.relations.latins!, attitude: 60 } } }
-    const p = chanceFor(s, 'latins', 'allyMilitary', world)
-    const yes = dipAction(s, 'latins', 'allyMilitary', dctx({ roll: constant(p - 0.01) }))
-    const no = dipAction(s, 'latins', 'allyMilitary', dctx({ roll: constant(Math.min(0.999, p + 0.01)) }))
+    expect(blocked(s, 'latins', 'alliance', dctx())).not.toBe('')
+    s = withRel(s, 'latins', { events: [{ kind: 'helped', year: -600 }, { kind: 'helped', year: -600 }, { kind: 'signed', year: -600 }] })
+    expect(blocked(s, 'latins', 'alliance', dctx())).toBe('')
+    const p = chanceFor(s, 'latins', 'alliance', world, 'none', -600)
+    const yes = dipAction(s, 'latins', 'alliance', dctx({ roll: constant(p - 0.01) }))
+    const no = dipAction(s, 'latins', 'alliance', dctx({ roll: constant(Math.min(0.999, p + 0.01)) }))
     expect(yes.accepted).toBe(true)
-    expect(yes.slice.relations.latins!.treaties.map(t => t.kind)).toEqual(['allianceMilitary'])
+    expect(yes.slice.relations.latins!.treaties.map(t => t.kind)).toEqual(['alliance'])
+    expect(yes.slice.relations.latins!.treaties[0].until).toBe(-580)
     expect(yes.cost).toEqual({ coins: 100 })
     expect(no.accepted).toBe(false)
     expect(no.cost).toBeUndefined()
     expect(diplomacyMods(yes.slice).diplomacy).toBeGreaterThan(0)
+    expect(supportBonus(yes.slice)).toBeGreaterThan(0)
+  })
+
+  it('el pacto de no agresión pide estima 0; los comerciantes dan comercio con la alianza', () => {
+    let s = startDiplomacy(0)
+    expect(blocked(withRel(s, 'sabines', { events: [{ kind: 'attack', year: -600 }, { kind: 'broke', year: -600 }] }), 'sabines', 'nap', dctx())).not.toBe('')
+    const n = dipAction(s, 'latins', 'nap', dctx({ roll: constant(0) }))
+    expect(n.slice.relations.latins!.treaties[0]).toMatchObject({ kind: 'nap', until: -590 })
+    s = addTreatyFor(s, 'etruscans', 'alliance')
+    expect(diplomacyMods(s).tradeIncome).toBeGreaterThan(0)
+    expect(diplomacyMods(addTreatyFor(startDiplomacy(0), 'latins', 'alliance')).tradeIncome).toBeUndefined()
   })
 
   it('guerra y paz con condiciones, con tributo', () => {
@@ -362,43 +419,198 @@ describe('diplomacia', () => {
     const peace = dipAction(s, 'samnites', 'peace', dctx({ era: 1, roll: constant(0) }), 'theyTribute')
     expect(peace.accepted).toBe(true)
     expect(peace.slice.relations.samnites!.war).toBe(false)
-    const kinds = peace.slice.relations.samnites!.treaties.map(t => t.kind).sort()
-    expect(kinds).toEqual(['peace', 'tributeIn'])
+    expect(peace.slice.relations.samnites!.treaties.map(t => t.kind).sort()).toEqual(['peace', 'tributeIn'])
     expect(tributeBalance(peace.slice)).toBeGreaterThan(0)
     expect(validateDiplomacy(peace.slice)).toEqual([])
+    const hostages = dipAction(s, 'samnites', 'peace', dctx({ era: 1, roll: constant(0) }), 'hostages')
+    expect(hostages.cost).toEqual({ coins: 30 })
+    expect(hostages.slice.relations.samnites!.treaties[0].hostages).toBe(true)
   })
 
-  it('el año diplomático cobra tributos, caduca tratados y la IA exige tributo (señal choice)', () => {
+  it('Fides: romper un pacto cuesta 15 (25 si llevaba menos de 10 años) y más con pueblos leales', () => {
+    const s0 = startDiplomacy(0)
+    const old = addTreatyFor(s0, 'etruscans', 'nap', -700)
+    const brk = breakTreaty(old, 'etruscans', 'nap', { year: -600, world })
+    expect(brk.slice.fides).toBe(60 - 15)
+    expect(brk.slice.relations.etruscans!.treaties).toEqual([])
+    expect(brk.slice.relations.etruscans!.events.map(e => e.kind)).toContain('broke')
+    const young = addTreatyFor(s0, 'etruscans', 'nap', -603)
+    expect(breakTreaty(young, 'etruscans', 'nap', { year: -600, world }).slice.fides).toBe(60 - 25)
+    const loyal = addTreatyFor(s0, 'latins', 'nap', -700) // lealtad 4: ×1,5
+    expect(breakTreaty(loyal, 'latins', 'nap', { year: -600, world }).slice.fides).toBe(60 - 23)
+    // atacar a un pueblo con pacto también rompe y cuesta Fides
+    expect(dipAction(old, 'etruscans', 'declareWar', dctx()).slice.fides).toBeLessThan(60)
+    expect(dipAction(s0, 'sabines', 'declareWar', dctx()).slice.fides).toBe(60)
+  })
+
+  it('Fides: sube cumpliendo pactos, se recupera sin ellos y ayudar a un aliado suma', () => {
+    const none = run(startDiplomacy(0), -600, -599, constant(0.99))
+    expect(none.slice.fides).toBe(62)
+    const pact = run(addTreatyFor(startDiplomacy(0), 'latins', 'alliance', -600, 40), -600, -599, constant(0.99))
+    expect(pact.slice.fides).toBe(64)
+    const s = { ...startDiplomacy(0), requests: [{ id: 5, from: 'latins' as const, year: -600, deadline: -597 }] }
+    const helped = answerRequest(s, 5, true, { year: -600, era: 0, roll: constant(0.5), coins: 500 })
+    expect(helped.slice.fides).toBe(65)
+    expect(helped.cost!.coins).toBeGreaterThan(0)
+    const ignored = answerRequest(addTreatyFor(s, 'latins', 'alliance'), 5, false, { year: -600, era: 0, roll: constant(0.9) })
+    expect(ignored.slice.fides).toBe(50)
+  })
+
+  it('traición: la probabilidad crece con la deslealtad y la debilidad, y es 0 con Roma fuerte', () => {
+    const strong: World = { ourPower: 500 }, weak: World = { ourPower: 10 }
+    const mk = (f: FactionId) => addTreatyFor(startDiplomacy(0), f, 'nap', -600, 40)
+    expect(betrayChance(mk('etruscans'), 'etruscans', -595, strong)).toBe(0)
+    const l3 = betrayChance(mk('etruscans'), 'etruscans', -595, weak)
+    expect(l3).toBeCloseTo(0.015 * 2)
+    expect(betrayChance(mk('latins'), 'latins', -595, weak)).toBeLessThan(l3) // lealtad 4
+    const traitor = addTreatyFor(startDiplomacy(1), 'volsci', 'nap', -600, 40) // lealtad 2
+    expect(betrayChance(traitor, 'volsci', -595, weak)).toBeGreaterThan(l3)
+    expect(betrayChance({ ...mk('etruscans'), fides: 10 }, 'etruscans', -595, weak)).toBeCloseTo(0.04 * 2 * 1.5) // lealtad 2 por Fides baja
+    expect(betrayChance(addTreatyFor(mk('etruscans'), 'etruscans', 'marriage', -596), 'etruscans', -595, weak)).toBe(0)
+    const hostages = withRel(mk('etruscans'), 'etruscans', { treaties: [{ kind: 'peace', since: -600, until: -590, hostages: true }] })
+    expect(betrayChance(hostages, 'etruscans', -595, weak)).toBe(0)
+  })
+
+  it('traición: primero un aviso («Rumores…») y un año después la guerra; una embajada la evita', () => {
+    const weak: World = { ourPower: 10 }
+    const s = addTreatyFor(startDiplomacy(0), 'etruscans', 'nap', -600, 40)
+    const y1 = resolveDiplomacyYear({ ...ctxAt(-595, 0), era: 0, roll: constant(0) }, s, weak)
+    expect(y1.chronicle.some(c => c.text.startsWith('Rumores'))).toBe(true)
+    expect(y1.slice.warnings.etruscans).toBe(-595)
+    expect(y1.slice.relations.etruscans!.war).toBe(false)
+    const y2 = resolveDiplomacyYear({ ...ctxAt(-594, 0), era: 0, roll: constant(0) }, y1.slice, weak)
+    expect(y2.slice.relations.etruscans!.war).toBe(true)
+    expect(y2.slice.relations.etruscans!.treaties).toEqual([])
+    expect(y2.signals).toContain('hostileArmy')
+    expect(y2.chronicle[0].text).toContain('traiciona')
+    // una embajada tras el aviso retira el aviso y reduce el riesgo a la mitad
+    const calm = dipAction(y1.slice, 'etruscans', 'embassy', dctx({ year: -595, world: weak })).slice
+    expect(calm.warnings.etruscans).toBeUndefined()
+    expect(betrayChance(calm, 'etruscans', -595, weak)).toBeCloseTo(betrayChance(y1.slice, 'etruscans', -595, weak) / 2)
+    const y2b = resolveDiplomacyYear({ ...ctxAt(-594, 0.99), era: 0, roll: constant(0.99) }, calm, weak)
+    expect(y2b.slice.relations.etruscans!.war).toBe(false)
+  })
+
+  it('guerra por temperamento: los feroces declaran más que los pacíficos', () => {
+    const hostile = (f: FactionId, era: Era) => withRel(startDiplomacy(era), f, { attitude: -90, events: [{ kind: 'attack', year: -300 }, { kind: 'broke', year: -300 }, { kind: 'attack', year: -300 }] })
+    const w: World = { ourPower: 100 }
+    const t5 = run(hostile('samnites', 1), -299, -299, constant(0.05), w, 1) // temperamento 5: 10 %
+    expect(t5.slice.relations.samnites!.war).toBe(true)
+    const t2 = run(hostile('etruscans', 1), -299, -299, constant(0.05), w, 1) // temperamento 2: 1 %
+    expect(t2.slice.relations.etruscans!.war).toBe(false)
+    const t5weak = run(startDiplomacy(1), -299, -299, constant(0.15), { ourPower: 20 }, 1) // débil ×2 = 20 %
+    expect(t5weak.slice.relations.samnites!.war).toBe(true)
+  })
+
+  it('el año diplomático cobra tributos, caduca tratados, avisa de la caducidad y la IA exige tributo (señal choice)', () => {
     let s = startDiplomacy(1)
     const peace = dipAction(dipAction(s, 'samnites', 'declareWar', dctx({ era: 1 })).slice, 'samnites', 'peace', dctx({ era: 1, year: -400, roll: constant(0) }), 'theyTribute')
     const out = resolveDiplomacyYear(ctxAt(-399, 0.99), peace.slice, { ourPower: 100 })
     expect(out.stock?.coins).toBe(tributeBalance(peace.slice))
-    const expired = resolveDiplomacyYear(ctxAt(-390, 0.99), out.slice, { ourPower: 100 })
+    const warn = resolveDiplomacyYear(ctxAt(-391, 0.99), out.slice, { ourPower: 100 })
+    expect(warn.chronicle.some(c => c.text.includes('caduca en 1 año'))).toBe(true)
+    const expired = resolveDiplomacyYear(ctxAt(-390, 0.99), warn.slice, { ourPower: 100 })
     expect(expired.slice.relations.samnites!.treaties.some(t => t.kind === 'peace')).toBe(false)
-    expect(expired.chronicle.length).toBeGreaterThan(0)
     s = startDiplomacy(1)
-    const weak = resolveDiplomacyYear(ctxAt(-300, 0), s, { ourPower: 20 })
-    expect(weak.signals).toContain('choice')
-    expect(weak.slice.demands.length).toBeGreaterThan(0)
-    const id = weak.slice.demands[0].id
-    const paid = answerDemand(weak.slice, id, true, ctxAt(-300))
+    const e2 = withRel(startDiplomacy(2), 'seleucids', { events: [{ kind: 'demanded', year: -300 }] })
+    const demanded = resolveDiplomacyYear({ ...ctxAt(-300, 0.05), era: 2, roll: constant(0.05) }, e2, { ourPower: 20 })
+    expect(demanded.slice.demands.some(d => d.from === 'seleucids')).toBe(true)
+    expect(demanded.signals).toContain('choice')
+    const id = demanded.slice.demands.find(d => d.from === 'seleucids')!.id
+    const paid = answerDemand(demanded.slice, id, true, ctxAt(-300))
     expect(paid.slice.demands.some(d => d.id === id)).toBe(false)
+    expect(paid.slice.fides).toBeGreaterThan(demanded.slice.fides)
     expect(tributeBalance(paid.slice)).toBeLessThan(0)
-    expect(answerDemand(weak.slice, id, false, ctxAt(-300, 0.99)).accepted).toBe(false)
+    expect(answerDemand(demanded.slice, id, false, ctxAt(-300, 0.99)).accepted).toBe(false)
   })
 
-  it('el matrimonio político llega con la República tardía y los federados solo en la época 7', () => {
+  it('cliente: exige fuerza 1,5×, paga tributo y la lealtad se mueve; <25 es revuelta', () => {
+    const s = startDiplomacy(1)
+    expect(blocked(s, 'etruscans', 'client', dctx({ era: 1 }))).not.toBe('')
+    const strong: World = { ourPower: 500 }
+    const c = dipAction(s, 'volsci', 'client', dctx({ era: 1, world: strong, roll: constant(0) }))
+    expect(c.accepted).toBe(true)
+    const t = c.slice.relations.volsci!.treaties.find(x => x.kind === 'client')!
+    expect(t.loyalty).toBe(60)
+    expect(tributeBalance(c.slice)).toBeGreaterThan(0)
+    expect(clientTroops(c.slice)).toBe(400)
+    const up = run(c.slice, -500, -497, constant(0.99), strong, 1)
+    expect(up.slice.relations.volsci!.treaties.find(x => x.kind === 'client')!.loyalty).toBeGreaterThan(60)
+    const down = run(c.slice, -500, -478, constant(0.99), { ourPower: 5 }, 1)
+    expect(down.slice.relations.volsci!.war).toBe(true)
+    expect(down.lines.some(l => l.includes('se rebela'))).toBe(true)
+    const ripe = withRel(c.slice, 'volsci', { treaties: [{ ...t, loyalty: 95 }] })
+    expect(blocked(ripe, 'volsci', 'annex', dctx())).toBe('')
+    expect(dipAction(ripe, 'volsci', 'annex', dctx()).annexed).toBe('volsci')
+  })
+
+  it('matrimonio: época 4, estima 30; da inmunidad contra la traición 15 años', () => {
+    expect(blocked(startDiplomacy(3), 'parthia', 'marriage', dctx({ era: 3 }))).not.toBe('')
+    expect(blocked(startDiplomacy(4), 'parthia', 'marriage', dctx({ era: 4 }))).toContain('estima')
+  })
+
+  it('los piratas solo aceptan paz o rescate', () => {
     const s = startDiplomacy(3)
-    expect(blocked(s, 'parthia', 'marriage', dctx({ era: 2 }))).not.toBe('')
-    const late = startDiplomacy(6)
-    expect(blocked(late, 'goths', 'federate', dctx({ era: 6 }))).toContain('actitud')
-    expect(blocked(startDiplomacy(5), 'goths', 'federate', dctx({ era: 5 }))).not.toBe('')
+    for (const a of ['nap', 'alliance', 'client', 'marriage'] as const) expect(blocked(s, 'pirates', a, dctx({ era: 3, world: { ourPower: 1000 } }))).not.toBe('')
+    expect(blocked(s, 'pirates', 'payTribute', dctx({ era: 3 }))).toBe('')
+  })
+
+  it('el carácter vivo cambia ±1 con batallas y cabecillas, sin pasar de ±1 de la base', () => {
+    let s = startDiplomacy(1)
+    s = registerBattle(s, 'samnites', 'defend', true, -300) // gana Roma: menos temperamento
+    expect(traitsOf(s, 'samnites').temper).toBe(4)
+    s = registerBattle(s, 'samnites', 'defend', true, -299)
+    expect(traitsOf(s, 'samnites').temper).toBe(4) // tope ±1
+    s = registerBattle(s, 'volsci', 'defend', false, -300)
+    expect(traitsOf(s, 'volsci').temper).toBe(5)
+    expect(s.notes.length).toBe(2)
+    const out = resolveDiplomacyYear(ctxAt(-298, 0.99), s, world)
+    expect(out.chronicle.some(c => c.text.includes('escarmentado'))).toBe(true)
+    expect(out.slice.notes).toEqual([])
+    // Fides baja: un punto menos de lealtad hacia ti
+    expect(traitsOf({ ...s, fides: 10 }, 'volsci').loyalty).toBe(1)
+    // un ataque romano en el mapa rompe pactos
+    const pact = addTreatyFor(startDiplomacy(0), 'latins', 'nap', -700)
+    const hit = registerBattle(pact, 'latins', 'attack', true, -600)
+    expect(hit.relations.latins!.war).toBe(true)
+    expect(hit.fides).toBeLessThan(60)
+  })
+
+  it('hay un máximo de 6 noticias de diplomacia al año; el resto se agrupa', () => {
+    const many = { ...startDiplomacy(0), notes: Array.from({ length: 9 }, (_, i) => ({ text: `n${i}`, tone: 'bad' as const })) }
+    const out = resolveDiplomacyYear(ctxAt(-600, 0.99), many, world)
+    expect(out.chronicle.length).toBe(7)
+    expect(out.chronicle.at(-1)!.text).toContain('+3')
+  })
+
+  it('un guardado antiguo (tratados y campos de antes) se lee con valores por defecto', () => {
+    const old = {
+      relations: {
+        latins: { attitude: 30, war: false, lastEmbassy: -700, treaties: [{ kind: 'allianceMilitary', since: -710, until: -690 }, { kind: 'allianceCommercial', since: -710 }, { kind: 'hostages', since: -710 }] },
+        etruscans: { attitude: -5, war: false, lastEmbassy: null, treaties: [{ kind: 'foederati', since: -700, amount: 400 }] },
+      },
+      demands: [], nextDemand: 4,
+    } as unknown as DiplomacyState
+    expect(validateDiplomacy(old)).toEqual([])
+    const n = normalizeDiplomacy(old)
+    expect(n.fides).toBe(60)
+    expect(n.traits).toEqual({}); expect(n.warnings).toEqual({}); expect(n.requests).toEqual([])
+    expect(n.relations.latins!.events).toEqual([])
+    expect(n.relations.latins!.treaties.map(t => t.kind).sort()).toEqual(['alliance', 'peace'])
+    expect(n.relations.latins!.treaties.find(t => t.kind === 'peace')!.hostages).toBe(true)
+    expect(n.relations.etruscans!.treaties[0]).toMatchObject({ kind: 'client', loyalty: 60 })
+    expect(validateDiplomacy(n)).toEqual([])
+    expect(normalizeDiplomacy(n)).toEqual(n)
+    expect(normalizeDiplomacy(undefined).fides).toBe(60)
+    // y la IA anual funciona con él
+    expect(() => resolveDiplomacyYear(ctxAt(-600, 0.99), ensureActors(old, 0), world)).not.toThrow()
   })
 
   it('valida estados rotos', () => {
     const s = startDiplomacy(2)
-    const bad = { ...s, relations: { ...s.relations, carthage: { attitude: 400, war: true, lastEmbassy: 0, treaties: [{ kind: 'peace' as const, since: 5 }, { kind: 'peace' as const, since: 5 }] } } }
-    expect(validateDiplomacy(bad).length).toBeGreaterThanOrEqual(3)
+    const bad = { ...s, fides: 400, relations: { ...s.relations, carthage: { attitude: 400, war: true, lastEmbassy: 0, events: [], treaties: [{ kind: 'peace' as const, since: 5 }, { kind: 'peace' as const, since: 5 }] } } }
+    expect(validateDiplomacy(bad).length).toBeGreaterThanOrEqual(4)
+    expect(validateDiplomacy({ ...s, traits: { gauls: { loyalty: 9, temper: 1 } } as never }).length).toBe(1)
     expect(validateDiplomacy(s)).toEqual([])
   })
 })

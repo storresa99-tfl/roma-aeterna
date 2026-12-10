@@ -512,7 +512,7 @@ describe('paneles', () => {
     expect(flow.result).toMatchObject({ fit: 'good', outcome: 'crushing' })
     const html = battlePanel(flow, benv)
     expect(html).toContain('Victoria aplastante')
-    expect(html).toContain('<svg')
+    expect(html).toMatch(/<svg|class="art painted"/)
     expect([...html.matchAll(/data-action="([^"]+)"/g)].every(m => m[1].startsWith('battle-'))).toBe(true)
     expect(handleBattleAction(flow, 'battle-close', '', benv)).toMatchObject({ done: true })
     expect(handleBattleAction(flow, 'army-tab', '', benv)).toBeUndefined()

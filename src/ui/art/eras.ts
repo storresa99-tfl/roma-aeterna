@@ -1,6 +1,7 @@
 // Banners panorámicos por época (transiciones) y fichas de paleta por época.
 import type { Era } from '../../game/contracts'
 import { P, Svg, arches, aquila, birds, cloud, columns, cypress, flame, hut, person, pine, ridge, smoke, stars, sun, temple, tower, vexillum, vignette, wall, waves, galley, f } from './ornaments'
+import { painted } from './painted'
 
 export type EraPalette = {
   era: Era
@@ -168,5 +169,5 @@ const banner = (era: Era): string => {
 }
 
 /** Banner panorámico (360×120) para la transición a la época indicada (0–6). */
-export const eraBanner = (era: Era): string => banner(era)
+export const eraBanner = (era: Era): string => painted(`eras/${era}`, `Época ${era + 1}: ${eraPalettes[era].name} (${eraPalettes[era].years})`) ?? banner(era)
 export const eraIds: Era[] = [0, 1, 2, 3, 4, 5, 6]

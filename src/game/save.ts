@@ -1,12 +1,13 @@
 import { buildings } from '../data/buildings'
 import { districts } from '../data/districts'
+import { layout } from '../data/layout'
 import { resources, rules, taxBands } from '../data/rules'
 import { stopText } from '../data/text'
 import { duration, fits, GameError, storageCaps } from './city'
 import type { Slot, State } from './types'
 import { initSystems, validateSystems } from '../systems/registry'
 
-const version = 3
+const version = 5
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 const int = (value: unknown, min = 0, max = Number.MAX_SAFE_INTEGER): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max
@@ -34,6 +35,43 @@ function report(value: unknown) {
       return true
     })
 }
+/**
+ * Solares de la v4: casillas de la cuadrícula de cada barrio, en el mismo orden que layout[kind] actual
+ * (el índice de cada lista es el número de copia). v4 -> v5 cambia cada casilla por el solar del mismo índice.
+ */
+const gridSlots: Record<string, readonly (readonly [district: string, x: number, z: number])[]> = {
+  forum: [['palatine', 1, 1]],
+  house: [['palatine', 0, 0], ['palatine', 0, 1], ['palatine', 0, 2], ['palatine', 0, 3], ['palatine', 1, 0], ['palatine', 2, 0],
+    ['aventine', 0, 0], ['aventine', 1, 0], ['aventine', 2, 0], ['aventine', 3, 0], ['subura', 0, 0], ['subura', 1, 0], ['subura', 2, 0], ['subura', 3, 0]],
+  farm: [['palatine', 3, 0], ['palatine', 3, 3], ['forum', 0, 2], ['forum', 3, 2], ['aventine', 0, 2], ['aventine', 1, 2], ['aventine', 2, 2], ['field', 0, 0], ['field', 1, 0]],
+  sawmill: [['palatine', 3, 2], ['forum', 0, 0], ['capitoline', 2, 3], ['aventine', 3, 2], ['subura', 0, 3], ['subura', 1, 3], ['field', 0, 3]],
+  quarry: [['palatine', 3, 1], ['forum', 1, 0], ['capitoline', 0, 3], ['capitoline', 1, 3], ['aventine', 3, 1], ['subura', 2, 3], ['subura', 3, 3]],
+  granary: [['palatine', 2, 3], ['forum', 2, 0], ['capitoline', 0, 2], ['aventine', 0, 1], ['subura', 3, 1], ['field', 3, 0]],
+  wall: [['palatine', 1, 3]],
+}
+/** v4 -> v5: cada edificio pasa de su casilla de la cuadrícula al solar del mismo número del plano orgánico. */
+function toWorld(s: Record<string, unknown>) {
+  if (!Array.isArray(s.buildings)) return
+  for (const b of s.buildings) {
+    if (!object(b) || !buildingKind(b.kind)) continue
+    const index = gridSlots[b.kind as string].findIndex(([d, x, z]) => d === b.district && x === b.x && z === b.z)
+    const slot = index < 0 ? undefined : layout[b.kind as keyof typeof layout][index]
+    if (slot) Object.assign(b, { district: slot.district, x: slot.x, z: slot.z })
+  }
+}
+/** v3 -> v4: recoloca cada edificio en los solares fijos de su tipo, por orden de id (conserva ids, niveles y obras). */
+function reseat(s: Record<string, unknown>) {
+  if (!Array.isArray(s.buildings) || !Array.isArray(s.districts)) return
+  const list = s.buildings.filter((b): b is Record<string, unknown> => object(b) && buildingKind(b.kind) && int(b.id))
+  const taken = new Set<unknown>()
+  for (const b of [...list].sort((a, c) => (a.id as number) - (c.id as number))) {
+    const slots = layout[b.kind as keyof typeof layout]
+    const free = slots.find(p => !taken.has(p) && (s.districts as unknown[]).includes(p.district))
+    if (!free) continue
+    taken.add(free)
+    Object.assign(b, { district: free.district, x: free.x, z: free.z })
+  }
+}
 export function decode(text: string): State {
   let save: unknown
   try { save = JSON.parse(text) } catch { throw new GameError('invalidSave') }
@@ -48,6 +86,8 @@ export function decode(text: string): State {
     s.glory ??= 0
     s.systems ??= {}
   }
+  if (save.version < 4) reseat(s)
+  else if (save.version < 5) toWorld(s)
   if (!year(s.year) || !int(s.seed, 0, 0xffffffff) || !stock(s.stock) ||
     !['people', 'warriors', 'cavalry', 'garrison', 'influence', 'glory'].every(k => int(s[k])) || !object(s.systems) ||
     !flag(s.foodDeficit) || !flag(s.revolt) || !int(s.tax, 0, taxBands.length - 1) ||
@@ -58,9 +98,9 @@ export function decode(text: string): State {
     !Array.isArray(s.buildings) || !Array.isArray(s.works) || !Array.isArray(s.journal) ||
     s.journal.length > rules.lastYear - rules.firstYear || !s.journal.every(report)) throw new GameError('invalidSave')
   const state = s as State
-  if (state.buildings.length > districts.reduce((n, d) => n + d.columns * d.rows, 0) ||
+  if (state.buildings.length > Object.values(layout).reduce((n, list) => n + list.length, 0) ||
     !state.buildings.every(b => object(b) && buildingKind(b.kind) && int(b.id, 1, state.nextId - 1) &&
-      int(b.level, 0, rules.buildingLevelLimit) && int(b.variant, 0, 2) && int(b.x) && int(b.z)) ||
+      int(b.level, 0, rules.buildingLevelLimit) && int(b.variant, 0, 2) && typeof b.x === 'number' && typeof b.z === 'number') ||
     new Set(state.buildings.map(b => b.id)).size !== state.buildings.length ||
     state.buildings.filter(b => b.kind === 'forum' && b.level > 0).length !== 1 ||
     state.buildings.filter(b => b.kind === 'forum').length !== 1 ||

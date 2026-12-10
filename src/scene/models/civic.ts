@@ -97,66 +97,6 @@ export function forum(c: Ctx) {
   if (level % 8 > 3) P.sack(k, 0.5, 0.1, 2.9, 1.1)
 }
 
-/** City wall segment. It runs along Z so the default camera sees it broadside. */
-export function wall(c: Ctx) {
-  c.k.at(0, 0, 0, Math.PI / 2, () => wallRun(c))
-}
-function wallRun(c: Ctx) {
-  const { k, p, v, tier } = c
-  const half = 1.78
-  if (p.palisade) {
-    const h = 1.3 + tier * 0.2
-    const lift = tier ? 0.35 + (tier - 1) * 0.2 : 0
-    if (lift) k.box(0, 0, 0.0, half * 2, lift, 0.6, p.stone, { mat: 'stone', ao: 0.3, jit: 0.06 })
-    k.at(0, 0, 0, Math.PI / 2, () => k.prism(0, 0, 0, 1.15, 0.3 + lift * 0.4, half * 2, 0x8e7048, { ao: 0.2, jit: 0.06 }))
-    const runs = tier ? [[-half, half]] : [[-half, -0.5], [0.5, half]]
-    for (const [a, b] of runs) {
-      stakes(c, a, b, 0.14, h, 0.26, lift)
-      stakes(c, a + 0.13, b - 0.13, -0.1, h * 0.94, 0.26, lift)
-      stakes(c, a, b, -0.32, h * 0.86, 0.3, lift)
-    }
-    if (!tier) {
-      for (const sx of [-1, 1]) k.box(sx * 0.5, 0, 0, 0.17, 2.0, 0.17, p.timber, { ao: 0.15 })
-      k.box(0, 1.85, 0, 1.3, 0.14, 0.2, p.timber, { ao: 0.1 })
-      k.poly([[-0.4, 1.85, 0.12], [0.4, 1.85, 0.12], [0.4, 1.2, 0.12], [0, 1.0, 0.12], [-0.4, 1.2, 0.12]], p.accent, [0, 0, 1], 1, 'cloth')
-      for (const sx of [-1, 1]) k.ball(sx * 0.5, 2.0, 0, 0.07, 0.07, 0.07, p.gold, { ao: 0 })
-    }
-    for (const [a, b] of runs) for (const f of [0.35, 0.72]) k.box((a + b) / 2, lift + h * f, 0.26, b - a, 0.09, 0.07, p.timber, { ao: 0 })
-    if (tier) {
-      k.box(0, lift + 0.8, -0.5, half * 2, 0.08, 0.6, p.plank, { ao: 0.2 })
-      for (const x of [-1.2, -0.4, 0.4, 1.2]) k.box(x, lift, -0.7, 0.08, 0.8, 0.08, p.timber, { ao: 0 })
-    }
-    if (tier >= 1) {
-      // watchtower
-      for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.box(sx * 0.42, lift, sz * 0.42 - 0.1, 0.12, 2.1, 0.12, p.timber)
-      k.box(0, lift + 1.45, -0.1, 1.1, 0.09, 1.1, p.plank, { ao: 0.2 })
-      for (const s of [-1, 1]) {
-        k.box(0, lift + 1.54, s * 0.52 - 0.1, 1.1, 0.4, 0.06, p.plank, { ao: 0.3 })
-        k.box(s * 0.52, lift + 1.54, -0.1, 0.06, 0.4, 1.0, p.plank, { ao: 0.3 })
-      }
-      k.cone(0, lift + 2.15, -0.1, 0.85, 0.7, tier === 2 ? p.tiles[v] : p.thatch[v], { sides: 4, ry: Math.PI / 4, jit: 0.06 })
-      P.ladder(k, 0.3, lift, 0.5, 0, 1.5)
-      P.banner(k, 0.5, lift + 2.15, -0.45, 0.8, p.accent, p.gold)
-    }
-    return
-  }
-  // masonry wall
-  const h = 1.35 + tier * 0.3
-  k.box(0, 0, 0, half * 2, h, 0.78, p.stone, { mat: 'stone', ao: 0.3, jit: 0.04 })
-  for (let i = 0; i < 4; i++) k.box(0, 0.1 + i * h / 4.5, 0.4, half * 2, 0.025, 0.02, mix(p.stone, 0.8), { mat: 'stone', ao: 0 })
-  k.box(0, h, 0, half * 2 + 0.04, 0.1, 0.9, p.stoneLight, { mat: 'stone', ao: 0.1 })
-  for (let i = 0; i < 7; i++) k.box(-1.5 + i * 0.5, h + 0.1, 0.34, 0.3, 0.26, 0.2, p.stoneLight, { mat: 'stone', ao: 0.2 })
-  if (tier >= 1) {
-    const th = h + 0.9 + tier * 0.2
-    k.box(0, 0, 0.05, 1.3, th, 1.1, mix(p.stone, 1.04), { mat: 'stone', ao: 0.3, jit: 0.03 })
-    k.box(0, 0.0, 0.62, 0.62, 0.95, 0.06, 0x241e1a, { ao: 0 })
-    k.cylZ(0, 0.95, 0.62, 0.31, 0.06, 0x241e1a, { sides: 8, ao: 0 })
-    k.box(0, th, 0.05, 1.5, 0.12, 1.3, p.stoneLight, { mat: 'stone', ao: 0.1 })
-    for (const sx of [-1, 0, 1]) for (const sz of [-1, 1]) k.box(sx * 0.6, th + 0.12, sz * 0.55 + 0.05, 0.3, 0.26, 0.2, p.stoneLight, { mat: 'stone', ao: 0.2 })
-    P.banner(k, 0.0, th + 0.12, 0.05, 1.1, p.accent, p.gold)
-  }
-}
-
 /** Under construction: foundation, scaffold, stacked materials. `size` is the plot width in tiles. */
 export function construction(c: Ctx, kind: BuildingKind, size: number) {
   const { k, p } = c

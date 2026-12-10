@@ -1,8 +1,9 @@
 // Regiones del mapa (§14.1). Datos puros: nombre, época, terreno, bien, pasivo, fuerza por año, dueños por periodo,
-// vecinos y coordenadas en un Mediterráneo estilizado (x, y normalizados 0–1; lon/lat solo para colocarlas).
+// vecinos y coordenadas reales (lon/lat) proyectadas al lienzo del mapa (x, y normalizados 0–1).
 import type { Era, GoodId, FactionId, Mods, RegionId, Terrain } from '../game/contracts'
 import { regionIds } from '../game/contracts'
 import type { Resource } from './rules'
+import { mapSize, projectUnits } from './geo-proj'
 
 /** Dueño de una región: una potencia, el jugador ('rome') o nadie en concreto ('free': tribus, ciudades sueltas). */
 export type Owner = FactionId | 'rome' | 'free'
@@ -43,11 +44,12 @@ export const curveAt = (curve: Curve, year: number) => {
   return v0 + (v1 - v0) * (y - ord(y0)) / (ord(y1) - ord(y0))
 }
 
-/** Lienzo del mapa en unidades SVG; la proyección comprime la longitud (~cos 40°) para que Italia no se estire. */
-export const mapSize = { w: 1000, h: 663 } as const
-const lonRange = 58
-const latRange = 30
-export const project = (lon: number, lat: number) => ({ x: (lon + 10) / lonRange, y: (57 - lat) / latRange })
+/** Proyección del mapa (cónica conforme de Lambert, generada por scripts/build-geo.mjs): lon/lat → x, y normalizados 0–1 del lienzo. */
+export { mapSize }
+export const project = (lon: number, lat: number) => {
+  const [x, y] = projectUnits(lon, lat)
+  return { x: x / mapSize.w, y: y / mapSize.h }
+}
 
 // Pares «a-b» de regiones contiguas por tierra y de enlaces marítimos. Se expanden a listas simétricas.
 const landEdges = `roma-latium roma-sabina roma-veii veii-etruria veii-sabina sabina-umbria sabina-latium sabina-samnium
@@ -78,7 +80,7 @@ export const seaLinks = links(pairs(seaEdges))
 type Raw = Omit<RegionData, 'id' | 'x' | 'y' | 'land' | 'sea' | 'coast'> & { lon: number; lat: number }
 const F = 'free' as const
 const raw: Record<RegionId, Raw> = {
-  roma: { name: 'Roma', era: 0, terrain: 'city', good: 'wine', resource: 'coins', yield: 0, passive: {}, lon: 12.6, lat: 41.9,
+  roma: { name: 'Roma', era: 0, terrain: 'city', good: 'wine', resource: 'coins', yield: 0, passive: {}, lon: 12.5, lat: 41.9,
     strength: [[-753, 60], [-264, 800], [235, 3000]], owners: [[-753, 'rome']] },
   latium: { name: 'Lacio', era: 0, terrain: 'plain', good: 'wine', resource: 'wheat', yield: 18, passive: { 'production.wheat': 0.04 }, lon: 13.5, lat: 41.2,
     strength: [[-753, 45], [-509, 80], [-264, 120]], owners: [[-753, 'latins'], [-509, F]] },
@@ -120,7 +122,7 @@ const raw: Record<RegionId, Raw> = {
     strength: [[-264, 200], [-202, 300], [-133, 260]], owners: [[-753, F], [-264, 'carthage'], [-202, 'iberians'], [-133, F]] },
   lusitania: { name: 'Lusitania', era: 2, terrain: 'hills', good: 'garum', resource: 'iron', yield: 12, passive: { 'production.iron': 0.06 }, lon: -8.0, lat: 39.6,
     strength: [[-264, 120], [-133, 240]], owners: [[-753, F], [-264, 'lusitanians'], [-133, F]] },
-  africa: { name: 'África (Cartago)', era: 2, terrain: 'coast', good: 'oil', resource: 'wheat', yield: 34, passive: { 'production.wheat': 0.15 }, lon: 10.0, lat: 36.0,
+  africa: { name: 'África (Cartago)', era: 2, terrain: 'coast', good: 'oil', resource: 'wheat', yield: 34, passive: { 'production.wheat': 0.15 }, lon: 10.3, lat: 36.8,
     strength: [[-264, 600], [-218, 900], [-146, 1000]], owners: [[-753, 'carthage'], [-146, F]] },
   numidia: { name: 'Numidia', era: 2, terrain: 'plain', good: 'marble', resource: 'wheat', yield: 18, passive: { 'attack.cavalry': 0.08 }, lon: 6.0, lat: 35.2,
     strength: [[-264, 200], [-133, 420], [-27, 300]], owners: [[-753, F], [-264, 'numidians'], [-27, F]] },
@@ -144,7 +146,7 @@ const raw: Record<RegionId, Raw> = {
     strength: [[-133, 550], [-27, 330], [235, 500]], owners: [[-753, F], [-264, 'seleucids'], [-133, F], [270, 'palmyra'], [274, F], [395, 'eastRome']] },
   judaea: { name: 'Judea', era: 3, terrain: 'hills', good: 'spices', resource: 'coins', yield: 14, passive: { taxes: 0.04 }, lon: 35.3, lat: 31.8,
     strength: [[-133, 140], [-27, 260]], owners: [[-753, F], [395, 'eastRome']] },
-  aegyptus: { name: 'Egipto', era: 3, terrain: 'river', good: 'spices', resource: 'wheat', yield: 40, passive: { 'production.wheat': 0.25 }, lon: 30.8, lat: 29.8,
+  aegyptus: { name: 'Egipto', era: 3, terrain: 'river', good: 'spices', resource: 'wheat', yield: 40, passive: { 'production.wheat': 0.25 }, lon: 31.2, lat: 30.0,
     strength: [[-264, 700], [-133, 600], [-27, 350]], owners: [[-753, F], [-264, 'ptolemies'], [-27, F], [395, 'eastRome']] },
   cyrenaica: { name: 'Cirenaica', era: 3, terrain: 'desert', good: 'spices', resource: 'wheat', yield: 12, passive: { research: 0.03 }, lon: 21.2, lat: 32.2,
     strength: [[-133, 150], [-27, 200]], owners: [[-753, F], [-264, 'ptolemies'], [-27, F], [395, 'eastRome']] },
@@ -154,7 +156,7 @@ const raw: Record<RegionId, Raw> = {
     strength: [[-133, 350], [-27, 500]], owners: [[-753, F], [-509, 'gauls'], [-27, F], [260, 'gallicEmpire'], [274, F]] },
   germania: { name: 'Germania', era: 3, terrain: 'forest', good: 'silver', resource: 'wood', yield: 14, passive: { armySize: 0.05 }, lon: 9.0, lat: 51.4,
     strength: [[-133, 350], [-27, 600], [235, 800], [400, 1000]], owners: [[-753, F], [-133, 'germans'], [235, 'alamanni'], [284, 'franks']] },
-  britannia: { name: 'Britania', era: 4, terrain: 'forest', good: 'tin', resource: 'iron', yield: 12, passive: { 'production.iron': 0.05, tradeIncome: 0.04 }, lon: -1.5, lat: 52.6,
+  britannia: { name: 'Britania', era: 4, terrain: 'forest', good: 'tin', resource: 'iron', yield: 12, passive: { 'production.iron': 0.05, tradeIncome: 0.04 }, lon: -0.2, lat: 51.6,
     strength: [[-27, 200], [235, 260]], owners: [[-753, F], [-27, 'britons']] },
   raetia: { name: 'Recia', era: 4, terrain: 'mountain', good: 'wine', resource: 'wood', yield: 10, passive: { armySize: 0.04 }, lon: 11.0, lat: 47.2,
     strength: [[-27, 150], [235, 300]], owners: [[-753, F], [235, 'alamanni']] },

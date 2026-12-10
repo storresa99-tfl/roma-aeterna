@@ -44,29 +44,33 @@ const fragmentShader = /* glsl */ `
 
   void main() {
     vec2 p = vWorld.xz;
-    vec3 N = normalize(vec3(-waveGradient(p, uTime).x, 1.0, -waveGradient(p, uTime).y));
+    vec2 wg = waveGradient(p, uTime);
+    vec3 N = normalize(vec3(-wg.x, 1.0, -wg.y));
     vec3 V = normalize(cameraPosition - vWorld);
     vec3 L = normalize(uSun);
     float depth = clamp(vDepth, 0.0, 3.0);
-    vec3 col = mix(uShallow, uDeep, smoothstep(0.05, 1.5, depth));
-    // Lazy bands that drift downstream and soft light caustics.
+    // Gouache wash: shallow to deep in a few soft steps, never a gradient you could mistake for a render.
+    float d = smoothstep(0.05, 1.5, depth) * 3.0;
+    float wash = (floor(d) + smoothstep(0.3, 0.7, fract(d))) / 3.0;
+    vec3 col = mix(uShallow, uDeep, wash);
     float flow = sin(p.y * 0.55 - uTime * 0.5 + sin(p.x * 0.9) * 1.4) * 0.5 + 0.5;
-    col *= 0.94 + 0.08 * flow;
-    float c = sin(p.x * 1.7 + uTime * 0.45 + sin(p.y * 1.3)) * sin(p.y * 2.1 - uTime * 0.7 + sin(p.x * 1.1));
-    col += vec3(0.05, 0.07, 0.06) * smoothstep(0.55, 1.0, c) * (1.0 - smoothstep(0.4, 1.4, depth));
-    // Sky reflection (fresnel) and sun sparkle.
+    col *= 0.95 + 0.07 * flow;
+    // Pale brush strokes drifting downstream.
+    float stroke = sin(p.y * 0.8 - uTime * 0.35 + sin(p.x * 1.6) * 1.4) * sin(p.x * 2.4 + sin(p.y * 0.45) * 2.2 + uTime * 0.1);
+    col = mix(col, uSky, smoothstep(0.55, 0.75, stroke) * 0.42 * (1.0 - smoothstep(0.5, 1.5, depth)));
+    // Sky reflection (soft) and a warm, broad glint instead of a hard sparkle.
     float fres = pow(1.0 - max(dot(N, V), 0.0), 3.0);
-    col = mix(col, uSky, clamp(fres * 0.75 + 0.06, 0.0, 0.8));
+    col = mix(col, uSky, clamp(fres * 0.5 + 0.04, 0.0, 0.5));
     vec3 H = normalize(L + V);
     float nh = max(dot(N, H), 0.0);
-    col += vec3(1.0, 0.9, 0.65) * (pow(nh, 220.0) * 0.9 + pow(nh, 30.0) * 0.10);
-    // Foam where the water meets the bank, pulsing gently.
+    col += vec3(1.0, 0.86, 0.55) * (smoothstep(0.93, 0.99, nh) * 0.38 + pow(nh, 18.0) * 0.08);
+    // Cream foam along the banks.
     float edge = depth + (sin(p.x * 3.1 + p.y * 2.3 + uTime * 0.9) * 0.5 + 0.5) * 0.10;
-    float foam = smoothstep(0.34, 0.06, edge);
-    foam *= 0.65 + 0.35 * sin(depth * 22.0 - uTime * 1.6);
-    foam += smoothstep(0.62, 0.40, edge) * 0.14 * flow;
-    col = mix(col, uFoam, clamp(foam, 0.0, 0.85));
-    float alpha = mix(0.62, 1.0, smoothstep(0.0, 0.5, depth));
+    float foam = smoothstep(0.34, 0.08, edge);
+    foam *= 0.7 + 0.3 * sin(depth * 18.0 - uTime * 1.4);
+    foam += smoothstep(0.6, 0.38, edge) * 0.14 * flow;
+    col = mix(col, uFoam, clamp(foam, 0.0, 0.8));
+    float alpha = mix(0.6, 1.0, smoothstep(0.0, 0.5, depth));
     gl_FragColor = vec4(col, alpha);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -106,10 +110,10 @@ export function makeWater() {
   const uniforms = T.UniformsUtils.merge([T.UniformsLib.fog, {
     uTime: { value: 0 },
     uSun: { value: new T.Vector3(-0.6, 0.6, 0.3) },
-    uShallow: { value: new T.Color(0x6fb3a8) },
-    uDeep: { value: new T.Color(0x2f6f86) },
-    uSky: { value: new T.Color(0xcfe0e6) },
-    uFoam: { value: new T.Color(0xf3f1e2) },
+    uShallow: { value: new T.Color(0x93c4b2) },
+    uDeep: { value: new T.Color(0x5a97a0) },
+    uSky: { value: new T.Color(0xd9e6e2) },
+    uFoam: { value: new T.Color(0xf6efd8) },
   }])
   const material = new T.ShaderMaterial({ uniforms, vertexShader, fragmentShader, fog: true, transparent: true, depthWrite: false })
   const mesh = new T.Mesh(geometry, material)

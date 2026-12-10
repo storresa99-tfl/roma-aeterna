@@ -35,12 +35,12 @@ const skyFragment = /* glsl */ `
     vec3 col = mix(uHorizon, uMid, smoothstep(0.0, 0.2, h));
     col = mix(col, uTop, smoothstep(0.16, 0.8, h));
     float sd = max(dot(d, normalize(uSunDir)), 0.0);
-    col += uSunColor * (pow(sd, 700.0) * 1.6 + pow(sd, 24.0) * 0.30 + pow(sd, 4.0) * 0.10);
+    col += uSunColor * (smoothstep(0.9985, 0.9995, sd) * 0.9 + pow(sd, 18.0) * 0.30 + pow(sd, 3.0) * 0.12);
     vec2 cp = d.xz / (h + 0.25) * 1.5 + vec2(uTime * 0.012, uTime * 0.005);
     float cl = vnoise(cp) * 0.55 + vnoise(cp * 2.1 + 5.0) * 0.30 + vnoise(cp * 4.3 + 9.0) * 0.15;
-    cl = smoothstep(0.52, 0.86, cl) * smoothstep(0.02, 0.22, h);
+    cl = smoothstep(0.54, 0.7, cl) * smoothstep(0.02, 0.22, h);
     vec3 cloudCol = mix(vec3(1.0, 0.96, 0.88), uHorizon, 0.25) + uSunColor * pow(sd, 6.0) * 0.18;
-    col = mix(col, cloudCol, cl * 0.8);
+    col = mix(col, cloudCol, cl * 0.72);
     gl_FragColor = vec4(col, 1.0);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
@@ -55,38 +55,39 @@ const seasons = [
 ]
 
 export function createAtmosphere(scene: T.Scene, renderer: T.WebGLRenderer) {
-  renderer.toneMapping = T.ACESFilmicToneMapping
-  renderer.toneMappingExposure = 1.12
+  // No tone mapping: the paintings are flat, light and low contrast, so the palette goes to the screen as it is.
+  renderer.toneMapping = T.NoToneMapping
   renderer.outputColorSpace = T.SRGBColorSpace
   renderer.shadowMap.enabled = true
   // PCFSoftShadowMap is deprecated in r183: PCFShadowMap is already filtered and honours shadow.radius.
   renderer.shadowMap.type = T.PCFShadowMap
 
-  const fog = new T.Fog(0xdcd0ab, 70, 280)
+  const fog = new T.Fog(0xecdcb0, 80, 300)
   const fogColor = fog.color
   scene.fog = fog
   scene.background = fogColor
 
   // Warm golden-hour key light with a soft sky/ground fill.
-  const hemi = new T.HemisphereLight(0xfff0d8, 0x77805a, 1.7)
-  const sun = new T.DirectionalLight(0xffd9a6, 3.1)
-  const sunDir = new T.Vector3(-0.62, 0.62, 0.3).normalize()
+  // (Intensities are tuned for the `paint()` ramp in models/materials.ts: a lit top face lands near 1.0.)
+  const hemi = new T.HemisphereLight(0xfff1d6, 0xc2ae72, 1.95)
+  const sun = new T.DirectionalLight(0xffd29a, 2.2)
+  const sunDir = new T.Vector3(-0.66, 0.52, 0.32).normalize()
   sun.castShadow = true
   sun.shadow.mapSize.set(2048, 2048)
   sun.shadow.bias = -0.0005
   sun.shadow.normalBias = 0.035
-  sun.shadow.radius = 2.6
+  sun.shadow.radius = 3.2
   sun.shadow.camera.near = 10
   sun.shadow.camera.far = 220
   scene.add(hemi, sun, sun.target)
 
   const sky = new T.Mesh(new T.SphereGeometry(100, 32, 16), new T.ShaderMaterial({
     uniforms: {
-      uTop: { value: new T.Color(0x5f9ac8) },
-      uMid: { value: new T.Color(0xa8cbd6) },
+      uTop: { value: new T.Color(0x86b4d2) },
+      uMid: { value: new T.Color(0xc4d8d6) },
       uHorizon: { value: fogColor.clone() },
       uSunDir: { value: sunDir },
-      uSunColor: { value: new T.Color(0xffc78a) },
+      uSunColor: { value: new T.Color(0xffcf94) },
       uTime: { value: 0 },
     },
     vertexShader: skyVertex,
@@ -104,8 +105,8 @@ export function createAtmosphere(scene: T.Scene, renderer: T.WebGLRenderer) {
   const random = localRandom(2024)
   const puffsPer = 5
   const cloudCount = 12
-  const puffMaterial = new T.MeshLambertMaterial({ color: 0xfff4e2, emissive: 0x6b6558, flatShading: true, transparent: true, opacity: 0.88 })
-  const puffs = new T.InstancedMesh(new T.IcosahedronGeometry(1, 1), puffMaterial, cloudCount * puffsPer)
+  const puffMaterial = new T.MeshLambertMaterial({ color: 0xfff1dc, emissive: 0x8a7e66, transparent: true, opacity: 0.8 })
+  const puffs = new T.InstancedMesh(new T.IcosahedronGeometry(1, 2), puffMaterial, cloudCount * puffsPer)
   puffs.frustumCulled = false
   puffs.castShadow = false
   scene.add(puffs)
@@ -115,23 +116,44 @@ export function createAtmosphere(scene: T.Scene, renderer: T.WebGLRenderer) {
   }))
   const dummy = new T.Object3D()
   const tmpColor = new T.Color()
-  let baseSun = 3.1
-  let baseHemi = 1.7
+  let baseSun = 2.2
+  let baseHemi = 1.95
   let ambientOn = true
 
-  // Cheap full-screen vignette with a warm tint, drawn after the scene.
+  // Last pass: warm paper (cream wash, mottling, fine grain) plus an uneven sepia vignette like the edge of a gouache sheet.
   const vignetteScene = new T.Scene()
   const vignetteCamera = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1)
+  const paperUniforms = { uPR: { value: 1 } }
   const vignette = new T.Mesh(new T.PlaneGeometry(2, 2), new T.ShaderMaterial({
+    uniforms: paperUniforms,
     transparent: true,
     depthTest: false,
     depthWrite: false,
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
-    fragmentShader: `varying vec2 vUv; void main() {
-      vec2 q = (vUv - 0.5) * vec2(0.86, 1.0);
-      float v = smoothstep(0.30, 0.78, length(q));
-      gl_FragColor = vec4(0.12, 0.07, 0.02, v * 0.42);
-    }`,
+    fragmentShader: `
+      uniform float uPR;
+      varying vec2 vUv;
+      float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float vnoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
+      }
+      void main() {
+        vec2 px = gl_FragCoord.xy / uPR;
+        float grain = hash(floor(px / 1.3)) - 0.5;
+        float fibre = vnoise(px * vec2(0.9, 0.12)) + vnoise(px * vec2(0.11, 0.8)) - 1.0;
+        float mottle = vnoise(px / 46.0) * 0.6 + vnoise(px / 13.0) * 0.4 - 0.5;
+        vec2 q = (vUv - 0.5) * vec2(0.9, 1.0);
+        float ragged = length(q) + (vnoise(px / 28.0) - 0.5) * 0.07;
+        float v = smoothstep(0.34, 0.8, ragged);
+        vec3 paper = vec3(0.99, 0.94, 0.82);
+        vec3 edge = vec3(0.50, 0.33, 0.16);
+        float wash = 0.02 + mottle * 0.06 + grain * 0.045 + fibre * 0.03;
+        float a = clamp(wash + v * 0.36, 0.0, 0.7);
+        gl_FragColor = vec4(mix(paper, edge, clamp(v * 1.5, 0.0, 1.0)), a);
+      }`,
   }))
   vignette.frustumCulled = false
   vignetteScene.add(vignette)
@@ -149,11 +171,11 @@ export function createAtmosphere(scene: T.Scene, renderer: T.WebGLRenderer) {
       const s = seasons[season]
       const muted = smooth(235, 476, year) * 0.35
       sun.color.setHex(s.sun).lerp(tmpColor.setHex(0xe2dccf), muted)
-      baseSun = 3.1 * s.sunK * (1 - muted * 0.25)
-      baseHemi = 1.7 * s.hemiK
+      baseSun = 2.2 * s.sunK * (1 - muted * 0.25)
+      baseHemi = 1.95 * s.hemiK
       sun.intensity = baseSun
       hemi.intensity = baseHemi
-      fogColor.setHex(0xdcd0ab).lerp(tmpColor.setHex(0xc9c4b4), muted)
+      fogColor.setHex(0xecdcb0).lerp(tmpColor.setHex(0xd6cfbc), muted)
       ;(skyUniforms.uHorizon.value as T.Color).copy(fogColor)
     },
     /** Called every rendered frame: moves the shadow frustum with the view and drifts the clouds. */
@@ -192,6 +214,7 @@ export function createAtmosphere(scene: T.Scene, renderer: T.WebGLRenderer) {
       renderer.autoClear = false
       renderer.clear()
       renderer.render(scene, camera)
+      paperUniforms.uPR.value = renderer.getPixelRatio()
       renderer.render(vignetteScene, vignetteCamera)
     },
   }

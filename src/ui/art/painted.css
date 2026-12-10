@@ -1,0 +1,8 @@
+/* Ilustraciones pintadas (webp) que sustituyen a los SVG: ocupan la misma caja que el SVG. */
+img.art.painted {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+}

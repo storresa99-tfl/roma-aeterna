@@ -2,6 +2,7 @@
 import type { Era, FactionId, UnitCategory } from '../../game/contracts'
 import { P, Svg, f, flame, ridge, shadow, smoke, vignette, waves, cloud, sun } from './ornaments'
 import { eraPalettes } from './eras'
+import { painted, unitPaintedKey } from './painted'
 
 export type Culture = 'rome' | 'gauls' | 'carthage' | 'greek' | 'germanic' | 'parthian' | 'steppe' | 'italic' | 'iberian' | 'pirate'
 
@@ -330,6 +331,8 @@ export type UnitArtOpts = { faction?: FactionId; culture?: Culture }
 export const unitArt = (category: UnitCategory, era: Era, o: UnitArtOpts = {}): string => {
   const culture: Culture = o.culture ?? (o.faction ? cultureOfFaction(o.faction) : 'rome')
   const title = `${catName[category]} ${cultureName[culture]} (época ${era + 1})`
+  const key = unitPaintedKey(category, era, culture), img = key && painted(key, title)
+  if (img) return img
   const s = new Svg('un', 200, 150, title)
   const pal = eraPalettes[era]
   const enemy = culture !== 'rome'

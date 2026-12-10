@@ -1,14 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { districts } from '../data/districts'
+import { areaDistance, districts } from '../data/districts'
+import { buildings as buildingData, type BuildingKind } from '../data/buildings'
+import { lanes, nearestLanePoint } from '../data/lanes'
+import { footprintOf, layout, slotAt } from '../data/layout'
 import { initialStock, resources, rules, zeroStock } from '../data/rules'
-import { copyLimit, cost, dispatch, duration, fits, forumLevel, requirements, salvage, startGame, storageCaps, workError } from './city'
+import { copyLimit, cost, dispatch, duration, fits, forumLevel, nextSlot, plotOf, requirements, salvage, startGame, storageCaps, workError } from './city'
 import { decode, encode, Saves } from './save'
-import type { Plot, Signal } from './types'
+import type { Plot, Signal, State } from './types'
 import { advanceYear, economy, eraOf, fastStop, morale, populationForecast } from './year'
 
-const palatine = (x: number, z: number): Plot => ({ district: 'palatine', x, z })
+const quarryPlot = (): Plot => plotOf(layout.quarry[0])
 const addQuarry = (seed = 42) =>
-  dispatch(startGame(seed), { kind: 'build', building: 'quarry', plot: palatine(0, 2), variant: 1 })
+  dispatch(startGame(seed), { kind: 'build', building: 'quarry' })
 
 describe('fundación y obras', () => {
   it('parte del 753 a. C. con el inventario, población y ciudad previstos', () => {
@@ -26,13 +29,12 @@ describe('fundación y obras', () => {
     const before = startGame(42)
     const pending = addQuarry()
     const quarry = pending.buildings.at(-1)!
-    expect(quarry).toMatchObject({ kind: 'quarry', level: 0, variant: 1 })
+    expect(quarry).toMatchObject({ kind: 'quarry', level: 0, ...quarryPlot() })
     expect(pending.works).toEqual([{ building: quarry.id, target: 1, years: 1 }])
     expect(before.stock).toEqual(initialStock)
     for (const resource of resources) expect(before.stock[resource] - pending.stock[resource]).toBe(cost('quarry', 1)[resource])
     expect(economy(pending).gross.stone).toBe(0)
-    expect(fits(pending, 'quarry', palatine(0, 2))).toBe(false)
-    expect(() => dispatch(pending, { kind: 'move', id: quarry.id, plot: palatine(0, 3) })).toThrow('work')
+    expect(fits(pending, 'quarry', quarryPlot())).toBe(false)
     const after = advanceYear(pending)
     expect(after.works).toEqual([])
     expect(after.buildings.at(-1)?.level).toBe(1)
@@ -42,9 +44,10 @@ describe('fundación y obras', () => {
 
   it('aplica huellas, límites de copias, niveles, costes y plazas de constructor', () => {
     const state = addQuarry()
-    expect(fits(state, 'house', palatine(2, 2))).toBe(false)
-    expect(fits(state, 'forum', palatine(3, 3))).toBe(false)
-    expect(fits(state, 'house', { district: 'forum', x: 0, z: 0 })).toBe(false)
+    expect(fits(state, 'house', plotOf(layout.house[2]))).toBe(true)
+    expect(fits(state, 'house', { district: 'palatine', x: 1, z: 1 })).toBe(false)
+    expect(fits(state, 'forum', plotOf(layout.house[2]))).toBe(false)
+    expect(fits(state, 'farm', plotOf(layout.farm[2]))).toBe(false)
     expect(copyLimit(state, 'house')).toBe(2)
     expect(workError(state, 'house', 1)).toBe('copies')
     expect(workError(state, 'farm', 2, state.buildings.find(b => b.kind === 'farm'))).toBe('forum')
@@ -54,18 +57,16 @@ describe('fundación y obras', () => {
     expect(cost('quarry', 2).wood).toBe(Math.round(cost('quarry', 1).wood * rules.costGrowth))
     const higherForum = structuredClone(state)
     higherForum.buildings[0].level = 2
-    const noBuilders = dispatch(higherForum, { kind: 'build', building: 'granary', plot: palatine(2, 3), variant: 2 })
+    const noBuilders = dispatch(higherForum, { kind: 'build', building: 'granary' })
     expect(noBuilders.works).toHaveLength(rules.builders)
     expect(workError(noBuilders, 'house', 1)).toBe('builders')
     expect(workError({ ...higherForum, stock: zeroStock() }, 'house', 1)).toBe('resources')
   })
 
-  it('mueve gratis, protege el Foro y recupera el 50 % de lo invertido al derribar', () => {
+  it('protege el Foro y recupera el 50 % de lo invertido al derribar', () => {
     const state = advanceYear(addQuarry())
     const quarry = state.buildings.at(-1)!
-    const moved = dispatch(state, { kind: 'move', id: quarry.id, plot: palatine(0, 3) })
-    expect(moved.buildings.at(-1)).toMatchObject(palatine(0, 3))
-    expect(moved.stock).toEqual(state.stock)
+    const moved = state
     expect(() => dispatch(moved, { kind: 'demolish', id: moved.buildings[0].id })).toThrow('protected')
     const demolished = dispatch(moved, { kind: 'demolish', id: quarry.id })
     expect(demolished.buildings.some(b => b.id === quarry.id)).toBe(false)
@@ -135,7 +136,7 @@ describe('población, economía y felicidad', () => {
     state.people = threshold - 1
     const first = advanceYear(state)
     expect(first.journal.at(-1)?.unlocked).toEqual(['forum'])
-    expect(fits(first, 'house', { district: 'forum', x: 0, z: 0 })).toBe(true)
+    expect(fits(first, 'farm', plotOf(layout.farm[2]))).toBe(true)
     const second = advanceYear(first)
     expect(second.people).toBeLessThanOrEqual(economy(second).housing)
     expect(second.journal.at(-1)?.unlocked).toEqual([])
@@ -224,7 +225,7 @@ describe('guardado e importación', () => {
 
   it('conserva semilla, variantes, obras, recursos y diario tras exportar', () => {
     const played = advanceYear(addQuarry())
-    const withWork = dispatch(played, { kind: 'build', building: 'granary', plot: palatine(2, 3), variant: 2 })
+    const withWork = dispatch(played, { kind: 'build', building: 'granary' })
     expect(decode(encode(withWork))).toEqual(withWork)
   })
 
@@ -251,5 +252,161 @@ describe('guardado e importación', () => {
     const reloaded = new Saves()
     expect(reloaded.selected).toBe(2)
     for (const slot of rules.slots) expect(await reloaded.read(slot)).toEqual(startGame(slot))
+  })
+})
+
+describe('edificios con posiciones fijas', () => {
+  const kinds = Object.keys(buildingData) as BuildingKind[]
+  const rich = (state: State, level = 1): State => {
+    const next = structuredClone(state)
+    next.buildings[0].level = level
+    next.stock = { ...next.stock, wood: 9999, stone: 9999, coins: 9999 }
+    next.districts = districts.map(d => d.id)
+    return next
+  }
+  const finish = (state: State) => ({ ...state, works: [], buildings: state.buildings.map(b => ({ ...b, level: Math.max(1, b.level) })) })
+
+  it('el plano tiene solares suficientes, dentro de su barrio, fuera de los caminos y sin solaparse', () => {
+    const state = startGame(1)
+    const placed: { kind: BuildingKind; x: number; z: number; r: number }[] = []
+    for (const kind of kinds) {
+      state.buildings[0].level = rules.buildingLevelLimit
+      expect(layout[kind].length, kind).toBeGreaterThanOrEqual(copyLimit(state, kind))
+      for (const slot of layout[kind]) {
+        const d = districts.find(d => d.id === slot.district)!
+        const r = footprintOf(kind, slot)
+        expect(areaDistance(d.area, slot.x, slot.z), `${kind} ${slot.district} ${slot.x},${slot.z} fuera del barrio`).toBeLessThan(-0.4)
+        expect(Number.isFinite(slot.rot), `${kind} giro`).toBe(true)
+        if (kind !== 'wall') {
+          expect(nearestLanePoint(slot.x, slot.z).d, `${kind} ${slot.x},${slot.z} pisa un camino`).toBeGreaterThan(r * 0.6 + 0.9)
+          placed.push({ kind, x: slot.x, z: slot.z, r })
+        }
+      }
+    }
+    placed.forEach((a, i) => placed.slice(i + 1).forEach(b =>
+      expect(Math.hypot(a.x - b.x, a.z - b.z), `solape ${a.kind} ${a.x},${a.z} con ${b.kind} ${b.x},${b.z}`).toBeGreaterThanOrEqual(a.r + b.r)))
+    expect(layout.forum[0]).toMatchObject({ district: 'palatine', x: 0, z: 0 })
+    // La muralla no ocupa un solar: solo tiene un ancla sin huella junto a la puerta principal.
+    expect(layout.wall).toHaveLength(1)
+    expect(footprintOf('wall', layout.wall[0])).toBe(0)
+  })
+
+  it('los caminos unen los barrios y solo se dibujan con sus barrios abiertos', () => {
+    expect(new Set(lanes.map(l => l.id)).size).toBe(lanes.length)
+    for (const lane of lanes) {
+      expect(lane.points.length, lane.id).toBeGreaterThanOrEqual(2)
+      expect(lane.needs.length, lane.id).toBeGreaterThan(0)
+    }
+    // Los caminos del Palatino, el primer barrio, ya existen en la fundación.
+    expect(lanes.filter(l => l.needs.every(id => id === 'palatine')).length).toBeGreaterThanOrEqual(3)
+    for (const d of districts.slice(1, 6)) expect(lanes.some(l => l.needs.includes(d.id)), d.id).toBe(true)
+  })
+
+  it('la fundación coincide con el plano', () => {
+    const state = startGame(42)
+    const seen: Partial<Record<BuildingKind, number>> = {}
+    for (const b of state.buildings) {
+      const n = seen[b.kind] ?? 0
+      seen[b.kind] = n + 1
+      expect(b).toMatchObject(plotOf(layout[b.kind][n]))
+      expect(slotAt(b.kind, b)).toBe(layout[b.kind][n])
+    }
+  })
+
+  it('cada copia nueva va a su solar reservado, en orden', () => {
+    let state = rich(startGame(7), 4)
+    const expected = layout.house.slice(2, 4)
+    for (const slot of expected) {
+      state = finish(dispatch(state, { kind: 'build', building: 'house' }))
+      expect(state.buildings.at(-1)).toMatchObject({ kind: 'house', ...plotOf(slot) })
+    }
+    expect(workError(state, 'house', 1)).toBe('copies')
+  })
+
+  it('reutiliza el solar libre más temprano tras derribar', () => {
+    let state = rich(startGame(7), 4)
+    state = finish(dispatch(state, { kind: 'build', building: 'house' }))
+    const first = state.buildings.find(b => b.kind === 'house')!
+    state = dispatch(state, { kind: 'demolish', id: first.id })
+    expect(nextSlot(state, 'house')).toMatchObject({ x: first.x, z: first.z })
+    state = dispatch(state, { kind: 'build', building: 'house' })
+    expect(state.buildings.at(-1)).toMatchObject({ x: first.x, z: first.z })
+  })
+
+  it('rechaza construir si el solar reservado está en un barrio bloqueado', () => {
+    // Granero 2.ª copia: barrio del Foro (se desbloquea con 350 habitantes).
+    let state = rich(startGame(7), 5)
+    state.districts = ['palatine']
+    expect(workError(state, 'granary', 1)).toBeUndefined()
+    state = finish(dispatch(state, { kind: 'build', building: 'granary' }))
+    expect(layout.granary[1].district).toBe('forum')
+    expect(workError(state, 'granary', 1)).toBe('districtLocked')
+    expect(() => dispatch(state, { kind: 'build', building: 'granary' })).toThrow('districtLocked')
+    state.districts = ['palatine', 'forum']
+    state = dispatch(state, { kind: 'build', building: 'granary' })
+    expect(state.buildings.at(-1)).toMatchObject({ kind: 'granary', ...plotOf(layout.granary[1]) })
+  })
+
+  it('no existe ninguna acción para mover edificios', () => {
+    const state = advanceYear(addQuarry())
+    const quarry = state.buildings.at(-1)!
+    const attempts = [
+      { kind: 'move', id: quarry.id, plot: plotOf(layout.house[2]) },
+      { kind: 'variant', id: quarry.id, variant: 2 },
+      { kind: 'build', building: 'quarry', plot: plotOf(layout.house[2]), variant: 1 },
+    ]
+    for (const action of attempts.slice(0, 2)) expect(() => dispatch(state, action as never)).toThrow('building')
+    const richer = rich(state, 8)
+    const built = dispatch(richer, attempts[2] as never)
+    expect(built.buildings.at(-1)).toMatchObject(plotOf(layout.quarry[1]))
+  })
+
+  it('migra una partida v3 recolocando los edificios en su plano, conservando ids, niveles y obras', () => {
+    const base = advanceYear(addQuarry())
+    const old = structuredClone(base)
+    // Posiciones libres de la v3: se elegían a mano.
+    old.buildings.find(b => b.kind === 'quarry')!.x = 0
+    old.buildings.find(b => b.kind === 'quarry')!.z = 2
+    old.buildings.find(b => b.kind === 'house')!.z = 2
+    old.buildings.find(b => b.kind === 'house')!.x = 2
+    old.buildings[0].level = 2
+    const withWork = dispatch(old, { kind: 'upgrade', id: old.buildings.find(b => b.kind === 'farm')!.id })
+    const migrated = decode(JSON.stringify({ version: 3, state: withWork }))
+    expect(migrated.buildings.map(b => [b.id, b.kind, b.level, b.variant])).toEqual(withWork.buildings.map(b => [b.id, b.kind, b.level, b.variant]))
+    expect(migrated.works).toEqual(withWork.works)
+    expect(migrated.buildings.find(b => b.kind === 'quarry')).toMatchObject(plotOf(layout.quarry[0]))
+    const houses = migrated.buildings.filter(b => b.kind === 'house')
+    expect(houses).toMatchObject([plotOf(layout.house[0]), plotOf(layout.house[1])])
+    expect(JSON.parse(encode(migrated)).version).toBe(5)
+  })
+
+  it('migra una partida v4 llevando cada casilla de la cuadrícula al solar del mismo número', () => {
+    let state = startGame(7)
+    state.buildings[0].level = 5
+    state.districts = ['palatine', 'forum']
+    for (const kind of ['house', 'house', 'farm', 'quarry', 'granary', 'sawmill'] as const) state = finish(dispatch(state, { kind: 'build', building: kind }))
+    // Así guardaba la v4 cada edificio: distrito y casilla de la cuadrícula, en el orden de construcción de su tipo.
+    const grid: Record<string, [string, number, number][]> = {
+      forum: [['palatine', 1, 1]], wall: [['palatine', 1, 3]],
+      house: [['palatine', 0, 0], ['palatine', 0, 1], ['palatine', 0, 2], ['palatine', 0, 3]],
+      farm: [['palatine', 3, 0], ['palatine', 3, 3]], sawmill: [['palatine', 3, 2], ['forum', 0, 0]],
+      quarry: [['palatine', 3, 1]], granary: [['palatine', 2, 3], ['forum', 2, 0]],
+    }
+    const seen: Record<string, number> = {}
+    const v4 = structuredClone(state)
+    for (const b of v4.buildings) {
+      const n = seen[b.kind] = (seen[b.kind] ?? -1) + 1
+      const [district, x, z] = grid[b.kind][n]
+      Object.assign(b, { district, x, z })
+    }
+    v4.districts = ['palatine', 'forum']
+    const migrated = decode(JSON.stringify({ version: 4, state: v4 }))
+    const count: Record<string, number> = {}
+    for (const b of migrated.buildings) {
+      const n = count[b.kind] = (count[b.kind] ?? -1) + 1
+      expect(b, `${b.kind} #${n}`).toMatchObject(plotOf(layout[b.kind][n]))
+    }
+    expect(migrated.buildings.map(b => [b.id, b.kind, b.level])).toEqual(v4.buildings.map(b => [b.id, b.kind, b.level]))
+    expect(() => decode(JSON.stringify({ version: 5, state: v4 }))).toThrow('invalidSave')
   })
 })

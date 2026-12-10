@@ -1,5 +1,8 @@
 import * as T from 'three'
-import { localRandom, riverZ, routes, surface, waterLevel } from './terrain'
+import { animalParts, boatParts, cartParts, humanParts } from './models/actors'
+import { surfaces } from './models/materials'
+import type { District } from '../data/districts'
+import { localRandom, riverZ, surface, walkRoutes, waterLevel } from './terrain'
 
 type Source = { x: number; y: number; z: number; phase: number }
 export type SmokeSource = { x: number; y: number; z: number; kind: string }
@@ -9,7 +12,6 @@ const smooth = (a: number, b: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)))
   return t * t * (3 - 2 * t)
 }
-const smokes = /^(house|sawmill)$|forge|smith|bak|kiln|oven|bath|pottery|furnace/
 
 function makePath(points: T.Vector2[]): Path {
   const lengths = [0]
@@ -77,61 +79,134 @@ export function createLife(scene: T.Scene) {
   group.add(smokeMesh)
   let sources: Source[] = []
 
-  // Boats on the Tiber.
-  const hullGeo = new T.BoxGeometry(0.9, 0.34, 2.8)
-  const hp = hullGeo.attributes.position
-  for (let i = 0; i < hp.count; i++) {
-    if (hp.getZ(i) > 0) hp.setX(i, hp.getX(i) * 0.15)
-    if (hp.getY(i) > 0) hp.setX(i, hp.getX(i) * 1.18)
+  // Boats on the Tiber: rowing skiffs, a sail punt and (from the Republic on) a merchant ship.
+  const bp = boatParts()
+  const hullMat = surfaces.matte
+  type Vessel = { group: T.Group; z0: number; speed: number; offset: number; seed: number; oars: number; ship?: boolean; sail?: boolean; scale: number }
+  const vessels: Vessel[] = []
+  const wakeMat = new T.MeshBasicMaterial({ color: 0xf2efe2, transparent: true, opacity: 0.38, depthWrite: false, side: T.DoubleSide })
+  const addVessel = (hullGeo: T.BufferGeometry, sailGeo: T.BufferGeometry | null, v: Omit<Vessel, 'group'>) => {
+    const g = new T.Group()
+    g.add(new T.Mesh(hullGeo, hullMat))
+    if (sailGeo) g.add(new T.Mesh(sailGeo, surfaces.cloth))
+    const wake = new T.Mesh(bp.wake, wakeMat)
+    wake.position.set(0, -0.12, v.ship ? -2.2 : -0.5)
+    wake.scale.set(v.ship ? 1.6 : 1, 1, v.ship ? 1.5 : 1)
+    g.add(wake)
+    group.add(g)
+    vessels.push({ ...v, group: g })
   }
-  hullGeo.computeVertexNormals()
-  const boatCount = 3
-  const hulls = new T.InstancedMesh(hullGeo, new T.MeshLambertMaterial({ color: 0x8a5c33, flatShading: true }), boatCount)
-  const masts = new T.InstancedMesh(new T.CylinderGeometry(0.035, 0.045, 2.1, 5), new T.MeshLambertMaterial({ color: 0x5b4126 }), boatCount)
-  const sailGeo = new T.BufferGeometry()
-  sailGeo.setAttribute('position', new T.Float32BufferAttribute([0, 0.2, 0.05, 0, 2.0, 0.05, 0, 0.2, 1.05, 0, 0.2, 0.05, 0, 0.2, -0.9, 0, 1.9, 0.05], 3))
-  sailGeo.computeVertexNormals()
-  const sails = new T.InstancedMesh(sailGeo, new T.MeshLambertMaterial({ color: 0xefe3c6, emissive: 0x7a705c, side: T.DoubleSide, flatShading: true }), boatCount)
-  for (const mesh of [hulls, masts, sails]) { mesh.frustumCulled = false; group.add(mesh) }
-  const boats = Array.from({ length: boatCount }, (_, i) => ({
-    z0: -80 + i * 50, speed: (1.1 + random() * 0.5) * (i === 1 ? -1 : 1), offset: (random() - 0.5) * 3, seed: random() * 6,
-  }))
+  addVessel(bp.skiff, null, { z0: -80, speed: 1.1, offset: -1.4, seed: 0.6, oars: 2, scale: 1.25 })
+  addVessel(bp.punt, bp.puntSail, { z0: -30, speed: -0.9, offset: 1.6, seed: 2.1, oars: 0, sail: true, scale: 1.25 })
+  addVessel(bp.skiff, null, { z0: 20, speed: 1.3, offset: 0.8, seed: 4.3, oars: 2, scale: 1.25 })
+  addVessel(bp.ship, bp.shipSail, { z0: 55, speed: -0.75, offset: -0.4, seed: 5.2, oars: 0, ship: true, sail: true, scale: 1.0 })
+  const oarCount = vessels.filter(v => v.oars).length * 4
+  const oarMesh = new T.InstancedMesh(bp.oar, hullMat, oarCount)
+  oarMesh.frustumCulled = false
+  group.add(oarMesh)
+  let era = 0
 
-  // Walkers and carts along the dirt roads (kept clear of the building plots).
-  const slice = (name: string, z0: number, z1: number) =>
-    makePath(routes.find(r => r.name === name)!.points.filter(p => p.y >= z0 && p.y <= z1))
-  const paths = [makePath(routes.find(r => r.name === 'foot')!.points), slice('track', 12, 88), slice('track', -88, -26)]
-  const walkers = Array.from({ length: 14 }, (_, i) => ({
-    path: paths[i < 6 ? 0 : 1 + (i % 2)], s: random() * 200, speed: 0.5 + random() * 0.4, seed: random() * 6,
-  }))
-  const tunics = [0xb7452f, 0xd8c9a3, 0x4f6f8a, 0xc79a45, 0x7f5a3a, 0x8f3e4a]
-  const bodyGeo = new T.ConeGeometry(0.16, 0.55, 5)
-  bodyGeo.translate(0, 0.28, 0)
-  const bodies = new T.InstancedMesh(bodyGeo, new T.MeshLambertMaterial({ flatShading: true }), walkers.length)
-  const headGeo = new T.IcosahedronGeometry(0.09, 0)
-  headGeo.translate(0, 0.62, 0)
-  const heads = new T.InstancedMesh(headGeo, new T.MeshLambertMaterial({ color: 0xd2a27a, flatShading: true }), walkers.length)
-  for (let i = 0; i < walkers.length; i++) bodies.setColorAt(i, color.setHex(tunics[i % tunics.length]))
-  const carts = [{ path: paths[1], s: 5, speed: 1.0 }, { path: paths[2], s: 20, speed: 0.9 }]
-  const cartBodies = new T.InstancedMesh(new T.BoxGeometry(0.62, 0.22, 1.0), new T.MeshLambertMaterial({ color: 0x7e5733, flatShading: true }), carts.length)
-  const cartLoads = new T.InstancedMesh(new T.BoxGeometry(0.5, 0.26, 0.8), new T.MeshLambertMaterial({ color: 0xd2ae5b, flatShading: true }), carts.length)
-  const wheelGeo = new T.CylinderGeometry(0.2, 0.2, 0.06, 8)
-  wheelGeo.rotateZ(Math.PI / 2)
-  const wheels = new T.InstancedMesh(wheelGeo, new T.MeshLambertMaterial({ color: 0x4a3524, flatShading: true }), carts.length * 2)
-  for (const mesh of [bodies, heads, cartBodies, cartLoads, wheels]) { mesh.frustumCulled = false; group.add(mesh) }
+  // People: walkers on the lanes, a shepherd with his flock, oxcarts. Each route is only active once its districts are open.
+  const routeIds = ['palatine-ns', 'palatine-east', 'forum-way', 'subura-way', 'aventine-way']
+  const paths = routeIds.map(id => makePath(walkRoutes.find(r => r.id === id)!.points))
+  const active = routeIds.map(() => true)
+  const zero = new T.Matrix4().makeScale(0, 0, 0)
+  type Role = 'farmer' | 'toga' | 'woman' | 'soldier' | 'shepherd' | 'porter'
+  const earth = [0xc2a06a, 0x8f6b45, 0xb9906a, 0x6f7a4a, 0xa65a3a, 0x7c8a9a, 0xd1b98a]
+  const wool = [0xe8dcc0, 0xd9c9a3, 0xc9b790, 0xe3d2b0]
+  const pallas = [0xa9372b, 0x3f6e8a, 0xd29a36, 0x8a5a7a, 0x5f7a4a]
+  const people: { role: Role; path: number; s: number; speed: number; seed: number; lane: number; tunic: number }[] = []
+  const person = (role: Role, path: number, tunic: number, lane = 1) => {
+    const i = people.length
+    people.push({ role, path, s: random() * 200, speed: (role === 'soldier' ? 0.62 : role === 'shepherd' ? 0.42 : 0.5 + random() * 0.35), seed: random() * 6.28, lane: lane * (0.3 + (i % 3) * 0.08), tunic })
+  }
+  person('shepherd', 0, 0xcbb487)
+  person('toga', 0, wool[0])
+  person('woman', 0, wool[1])
+  person('farmer', 0, earth[0])
+  for (const lane of [-1, 1]) person('soldier', 0, 0xb23a2a, lane)
+  person('porter', 1, earth[2])
+  person('woman', 1, wool[3])
+  person('farmer', 1, earth[3])
+  person('toga', 1, wool[2])
+  person('toga', 2, wool[1])
+  person('porter', 2, earth[1])
+  person('woman', 3, wool[0])
+  person('farmer', 3, earth[4])
+  person('porter', 3, earth[5])
+  for (const lane of [-1, 1]) person('soldier', 3, 0xb23a2a, lane)
+  person('woman', 4, wool[2])
+  person('farmer', 4, earth[0])
+  // soldiers walk in pairs: share the start and the pace
+  const soldiers = people.filter(p => p.role === 'soldier')
+  for (let i = 0; i < soldiers.length; i += 2) { soldiers[i + 1].s = soldiers[i].s; soldiers[i + 1].speed = soldiers[i].speed; soldiers[i + 1].seed = soldiers[i].seed }
+  const hp = humanParts()
+  const ap = animalParts()
+  const cp = cartParts()
+  const longClothes = (p: { role: Role }) => p.role === 'woman'
+  const shortPeople = people.map((p, i) => ({ p, i })).filter(({ p }) => !longClothes(p))
+  const longPeople = people.map((p, i) => ({ p, i })).filter(({ p }) => longClothes(p))
+  const make = (geo: T.BufferGeometry, count: number) => {
+    const mesh = new T.InstancedMesh(geo, hullMat, Math.max(1, count))
+    mesh.frustumCulled = false
+    mesh.count = count
+    group.add(mesh)
+    return mesh
+  }
+  const torsoShort = make(hp.torsoShort, shortPeople.length)
+  const torsoLong = make(hp.torsoLong, longPeople.length)
+  const heads = make(hp.head, people.length)
+  const legs = make(hp.leg, people.length * 2)
+  const arms = make(hp.arm, people.length * 2)
+  const withRole = (role: Role) => people.map((p, i) => ({ p, i })).filter(({ p }) => p.role === role)
+  const gear = {
+    toga: { list: withRole('toga'), mesh: make(hp.toga, withRole('toga').length) },
+    palla: { list: withRole('woman'), mesh: make(hp.palla, withRole('woman').length) },
+    soldier: { list: withRole('soldier'), mesh: make(hp.soldier, withRole('soldier').length) },
+    shepherd: { list: withRole('shepherd'), mesh: make(hp.shepherd, withRole('shepherd').length) },
+    farmer: { list: withRole('farmer'), mesh: make(hp.farmer, withRole('farmer').length) },
+    porter: { list: withRole('porter'), mesh: make(hp.porter, withRole('porter').length) },
+  }
+  shortPeople.forEach(({ p }, n) => torsoShort.setColorAt(n, color.setHex(p.tunic)))
+  longPeople.forEach(({ p }, n) => torsoLong.setColorAt(n, color.setHex(p.tunic)))
+  gear.toga.list.forEach((_, n) => gear.toga.mesh.setColorAt(n, color.setHex(0xf3ecdc)))
+  gear.palla.list.forEach((_, n) => gear.palla.mesh.setColorAt(n, color.setHex(pallas[n % pallas.length])))
+
+  // Flock behind the shepherd
+  const flock = Array.from({ length: 7 }, (_, i) => ({ back: 0.8 + i * 0.42 + random() * 0.2, side: (random() - 0.5) * 1.2, seed: random() * 6.28, scale: 0.9 + random() * 0.25 }))
+  const sheep = make(ap.sheep, flock.length)
+
+  // Oxcarts
+  const carts = [{ path: 1, s: 5, speed: 0.8, geo: cp.hay }, { path: 3, s: 20, speed: 0.7, geo: cp.stone }]
+  const cartBodies = [make(cp.hay, 1), make(cp.stone, 1)]
+  const cartWheels = make(cp.wheel, carts.length * 2)
+  const oxen = make(ap.ox, carts.length * 2)
+  const oxLegs = make(ap.oxLeg, carts.length * 8)
 
   const boatMatrix = new T.Matrix4()
   const local = new T.Matrix4()
-  const place = (mesh: T.InstancedMesh, i: number, parent: T.Matrix4, x: number, y: number, z: number) => {
-    mesh.setMatrixAt(i, local.makeTranslation(x, y, z).premultiply(parent))
+  const frame = new T.Matrix4()
+  /** mesh[i] = parent × translate(x, y, z) × rotateX(rx) × rotateY(ry) */
+  const put = (mesh: T.InstancedMesh, i: number, parent: T.Matrix4, x: number, y: number, z: number, rx = 0, ry = 0) => {
+    local.makeRotationX(rx)
+    if (ry) local.premultiply(frame.makeRotationY(ry))
+    local.setPosition(x, y, z)
+    mesh.setMatrixAt(i, frame.multiplyMatrices(parent, local))
   }
+
   let on = true
   const api = {
     group,
+    /** Era 0-6: the merchant ship sails the Tiber from the Republic (era 2) on. */
+    setEra(value: number) { era = value },
     setEnabled(value: boolean) { on = value; group.visible = value },
-    /** Places chimney smoke over the buildings that burn something. */
+    /** Only the routes whose districts are all open carry people and carts. */
+    setDistricts(open: readonly District[]) {
+      routeIds.forEach((id, i) => { active[i] = walkRoutes.find(r => r.id === id)!.needs.every(d => open.includes(d)) })
+    },
+    /** Places chimney smoke at every source the caller passes (models that expose userData.smoke). */
     setSources(list: SmokeSource[]) {
-      sources = list.filter(s => smokes.test(s.kind)).slice(0, maxSources).map(s => ({ x: s.x, y: s.y, z: s.z, phase: random() }))
+      sources = list.slice(0, maxSources).map(s => ({ x: s.x, y: s.y, z: s.z, phase: random() }))
       smokeMesh.count = sources.length * puffsPerSource
     },
     update(time: number) {
@@ -162,52 +237,128 @@ export function createLife(scene: T.Scene) {
       }
       smokeMesh.instanceMatrix.needsUpdate = true
 
-      boats.forEach((b, i) => {
-        const span = 150
-        const z = ((b.z0 + time * b.speed + 80) % span + span) % span - 80
-        const x = riverZ(z) + b.offset
+      const t = time
+      let oarIndex = 0
+      for (const v of vessels) {
+        const visible = !v.ship || era >= 2
+        v.group.visible = visible
+        if (!visible) { for (let k = 0; k < v.oars * 2; k++) oarMesh.setMatrixAt(oarIndex++, dummy.matrix.makeScale(0, 0, 0)); continue }
+        const span = 170
+        const z = ((v.z0 + t * v.speed + 85) % span + span) % span - 85
+        const x = riverZ(z) + v.offset
+        const dir = Math.sign(v.speed)
         const slope = (riverZ(z + 1) - riverZ(z - 1)) / 2
-        const yaw = Math.atan2(slope * Math.sign(b.speed), Math.sign(b.speed))
-        dummy.position.set(x, waterLevel + 0.1 + Math.sin(time * 1.6 + b.seed) * 0.03, z)
-        dummy.rotation.set(Math.sin(time * 1.1 + b.seed) * 0.03, yaw, Math.sin(time * 1.3 + b.seed) * 0.05)
-        dummy.scale.setScalar(1.5)
+        const yaw = Math.atan2(slope * dir, dir)
+        dummy.position.set(x, waterLevel + 0.1 + Math.sin(t * 1.6 + v.seed) * 0.03, z)
+        dummy.rotation.set(Math.sin(t * 1.1 + v.seed) * 0.03, yaw, Math.sin(t * 1.3 + v.seed) * 0.05)
+        dummy.scale.setScalar(v.scale)
         dummy.updateMatrix()
+        v.group.position.copy(dummy.position)
+        v.group.rotation.copy(dummy.rotation)
+        v.group.scale.copy(dummy.scale)
         boatMatrix.copy(dummy.matrix)
-        place(hulls, i, boatMatrix, 0, 0, 0)
-        place(masts, i, boatMatrix, 0, 1.1, 0.1)
-        place(sails, i, boatMatrix, 0, 0.1, 0)
-        hulls.setColorAt(i, color.setHex(i === 1 ? 0x6f4a2c : 0x8a5c33))
-      })
-      for (const mesh of [hulls, masts, sails]) mesh.instanceMatrix.needsUpdate = true
-      if (hulls.instanceColor) hulls.instanceColor.needsUpdate = true
+        // rowing: two oars per side, sweeping in unison with a dip
+        for (let k = 0; k < v.oars * 2; k++) {
+          const side = k % 2 ? -1 : 1
+          const lock = k < 2 ? -0.2 : 0.45
+          const stroke = Math.sin(t * 2.2 + v.seed)
+          const sweep = stroke * 0.42
+          local.makeRotationZ(-0.28 + Math.max(0, Math.cos(t * 2.2 + v.seed)) * 0.12)
+          frame.makeRotationY(side > 0 ? sweep : Math.PI - sweep)
+          local.premultiply(frame)
+          local.setPosition(side * 0.43, 0.31, lock)
+          oarMesh.setMatrixAt(oarIndex++, frame.multiplyMatrices(boatMatrix, local))
+        }
+      }
+      oarMesh.instanceMatrix.needsUpdate = true
 
-      walkers.forEach((w, i) => {
-        const p = along(w.path, w.s + time * w.speed)
-        const y = surface(p.x, p.z) + 0.1 + Math.abs(Math.sin(time * w.speed * 7 + w.seed)) * 0.05
-        dummy.position.set(p.x + Math.cos(w.seed) * 0.35, y, p.z + Math.sin(w.seed) * 0.35)
-        dummy.rotation.set(0, Math.atan2(p.dx, p.dz), Math.sin(time * w.speed * 7 + w.seed) * 0.08)
-        dummy.scale.setScalar(1)
+      // People
+      const phaseOf = (w: { s: number; speed: number }) => (w.s + time * w.speed) * 9.5
+      let nShort = 0
+      let nLong = 0
+      people.forEach((w, i) => {
+        const p = along(paths[w.path], w.s + time * w.speed)
+        const ph = phaseOf(w)
+        const swing = Math.sin(ph)
+        const lx = Math.cos(Math.atan2(p.dx, p.dz)) * w.lane
+        const lz = -Math.sin(Math.atan2(p.dx, p.dz)) * w.lane
+        const px = p.x + lx
+        const pz = p.z + lz
+        dummy.position.set(px, surface(px, pz) + 0.1 + Math.abs(swing) * 0.018, pz)
+        dummy.rotation.set(0, Math.atan2(p.dx, p.dz), Math.sin(ph * 0.5) * 0.04)
+        dummy.scale.setScalar(w.role === 'woman' ? 1.12 : 1.22)
         dummy.updateMatrix()
-        bodies.setMatrixAt(i, dummy.matrix)
-        heads.setMatrixAt(i, dummy.matrix)
+        boatMatrix.copy(active[w.path] ? dummy.matrix : zero)
+        if (w.role === 'woman') torsoLong.setMatrixAt(nLong++, boatMatrix)
+        else torsoShort.setMatrixAt(nShort++, boatMatrix)
+        heads.setMatrixAt(i, boatMatrix)
+        const carry = w.role === 'soldier' || w.role === 'shepherd' || w.role === 'farmer'
+        put(legs, i * 2, boatMatrix, -0.045, 0.23, 0, swing * 0.62)
+        put(legs, i * 2 + 1, boatMatrix, 0.045, 0.23, 0, -swing * 0.62)
+        put(arms, i * 2, boatMatrix, -0.145, 0.46, 0, carry ? 0.15 : -swing * 0.5)
+        put(arms, i * 2 + 1, boatMatrix, 0.145, 0.46, 0, w.role === 'porter' ? -2.4 : swing * 0.5)
       })
-      bodies.instanceMatrix.needsUpdate = true
-      heads.instanceMatrix.needsUpdate = true
-      if (bodies.instanceColor) bodies.instanceColor.needsUpdate = true
+      for (const g of Object.values(gear)) {
+        g.list.forEach(({ i }, n) => {
+          const w = people[i]
+          const p = along(paths[w.path], w.s + time * w.speed)
+          const ph = phaseOf(w)
+          const swing = Math.sin(ph)
+          const lx = Math.cos(Math.atan2(p.dx, p.dz)) * w.lane
+          const lz = -Math.sin(Math.atan2(p.dx, p.dz)) * w.lane
+          dummy.position.set(p.x + lx, surface(p.x + lx, p.z + lz) + 0.1 + Math.abs(swing) * 0.018, p.z + lz)
+          dummy.rotation.set(0, Math.atan2(p.dx, p.dz), Math.sin(ph * 0.5) * 0.04)
+          dummy.scale.setScalar(w.role === 'woman' ? 1.12 : 1.22)
+          dummy.updateMatrix()
+          g.mesh.setMatrixAt(n, active[w.path] ? dummy.matrix : zero)
+        })
+        g.mesh.instanceMatrix.needsUpdate = true
+      }
+      for (const mesh of [torsoShort, torsoLong, heads, legs, arms]) mesh.instanceMatrix.needsUpdate = true
+      for (const mesh of [torsoShort, torsoLong, gear.toga.mesh, gear.palla.mesh]) if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true
 
+      // Flock following the shepherd
+      const lead = people[0]
+      flock.forEach((f, i) => {
+        const p = along(paths[lead.path], lead.s + time * lead.speed - f.back)
+        const ang = Math.atan2(p.dx, p.dz)
+        const x = p.x + Math.cos(ang) * f.side
+        const z = p.z - Math.sin(ang) * f.side
+        const hop = Math.abs(Math.sin(time * 5 + f.seed)) * 0.025
+        dummy.position.set(x, surface(x, z) + 0.1 + hop, z)
+        dummy.rotation.set(Math.sin(time * 2 + f.seed) * 0.05, ang + Math.sin(time * 0.7 + f.seed) * 0.15, 0)
+        dummy.scale.setScalar(f.scale * 1.15)
+        dummy.updateMatrix()
+        sheep.setMatrixAt(i, dummy.matrix)
+      })
+      sheep.instanceMatrix.needsUpdate = true
+
+      // Oxcarts: the whole convoy turns with the road, wheels spin with the distance
       carts.forEach((c, i) => {
-        const p = along(c.path, c.s + time * c.speed)
-        const y = surface(p.x, p.z) + 0.15
-        dummy.position.set(p.x, y, p.z)
+        const walked = c.s + time * c.speed
+        const p = along(paths[c.path], walked)
+        dummy.position.set(p.x, surface(p.x, p.z) + 0.1, p.z)
         dummy.rotation.set(0, Math.atan2(p.dx, p.dz), 0)
+        dummy.scale.setScalar(1.15)
         dummy.updateMatrix()
-        boatMatrix.copy(dummy.matrix)
-        place(cartBodies, i, boatMatrix, 0, 0.22, 0)
-        place(cartLoads, i, boatMatrix, 0, 0.45, 0)
-        place(wheels, i * 2, boatMatrix, -0.34, 0.12, -0.05)
-        place(wheels, i * 2 + 1, boatMatrix, 0.34, 0.12, -0.05)
+        boatMatrix.copy(active[c.path] ? dummy.matrix : zero)
+        cartBodies[i].setMatrixAt(0, boatMatrix)
+        const spin = walked / 0.26 / 1.15
+        put(cartWheels, i * 2, boatMatrix, -0.4, 0, -0.05, spin)
+        put(cartWheels, i * 2 + 1, boatMatrix, 0.4, 0, -0.05, spin)
+        const gait = walked * 8
+        for (const [o, ox] of [[0, -0.17], [1, 0.17]] as const) {
+          const bob = Math.abs(Math.sin(gait + o)) * 0.012
+          put(oxen, i * 2 + o, boatMatrix, ox, bob, 1.55)
+          for (let l = 0; l < 4; l++) {
+            const sx = l % 2 ? 1 : -1
+            const sz = l < 2 ? 0.22 : -0.22
+            const dir = (l === 0 || l === 3) ? 1 : -1
+            put(oxLegs, i * 8 + o * 4 + l, boatMatrix, ox + sx * 0.09, 0.27 + bob, 1.55 + sz, dir * Math.sin(gait + o * 0.6) * 0.45)
+          }
+        }
       })
-      for (const mesh of [cartBodies, cartLoads, wheels]) mesh.instanceMatrix.needsUpdate = true
+      for (const mesh of [...cartBodies, cartWheels, oxen, oxLegs]) mesh.instanceMatrix.needsUpdate = true
     },
   }
   return api

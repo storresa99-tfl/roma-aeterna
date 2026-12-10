@@ -1,4 +1,4 @@
-import { resources, type Stock } from '../data/rules'
+import { resources, type Resource, type Stock } from '../data/rules'
 import { buildingText, resourceText, stopText, t } from '../data/text'
 import type { Stop } from '../game/types'
 import { icon, type Icon } from './icons'
@@ -11,9 +11,17 @@ export const btn = (label: string, command: string, value = '', css = '', symbol
   `<button type="button" class="${css}" data-action="${command}" data-value="${value}">${symbol ? icon(symbol) : ''}<span>${label}</span></button>`
 export const line = (label: string, value: string | number) => `<div class="line"><dt>${label}</dt><dd>${typeof value === 'number' ? num(value) : value}</dd></div>`
 export const breakdown = (lines: string[]) => `<dl class="breakdown">${lines.join('')}</dl>`
-/** Coste en iconos. Con `have` (existencias), los recursos que faltan se marcan `.cost.lack` (rojo) y el resto `.cost.ok`. */
+/**
+ * Chip de recurso con su color (--res-<recurso> en style.css) e icono. Es la forma única de pintar una cantidad de recurso.
+ * `have` (existencias) marca `.ok` / `.lack`; `sign` formatea como variación (+/−); `label` añade el nombre.
+ */
+export const res = (r: Resource, amount: number, o: { have?: number; sign?: boolean; label?: boolean; css?: string } = {}) =>
+  `<span class="cost res res-${r}${o.have === undefined ? '' : o.have >= amount ? ' ok' : ' lack'}${o.css ? ` ${o.css}` : ''}" title="${resourceText[r]}">${icon(r)}<b>${o.sign ? delta(amount) : num(amount)}</b>${o.label ? `<span class="res-name">${resourceText[r]}</span>` : ''}</span>`
+/** Nombre de recurso con su icono coloreado (para etiquetas de listas y desgloses). */
+export const resLabel = (r: Resource) => `<span class="res-label">${icon(r)}<span>${resourceText[r]}</span></span>`
+/** Coste en chips de color. Con `have` (existencias), los recursos que faltan se marcan `.cost.lack` (rojo) y el resto `.cost.ok`. */
 export const stockString = (stock: Partial<Stock>, have?: Partial<Stock>) => resources.filter(r => stock[r]).map(r =>
-  `<span class="cost${have ? ((have[r] ?? 0) >= stock[r]! ? ' ok' : ' lack') : ''}" title="${resourceText[r]}">${icon(r)} ${num(stock[r]!)}</span>`).join('') || t.none
+  res(r, stock[r]!, have ? { have: have[r] ?? 0 } : {})).join('') || t.none
 /** Etiqueta pequeña: kind = '' | 'gold' | 'good' | 'bad' | 'warn' | 'lock'. */
 export const chip = (label: string, kind = '', symbol?: Icon) =>
   `<span class="chip${kind ? ` ${kind}` : ''}">${symbol ? icon(symbol) : ''}${label}</span>`

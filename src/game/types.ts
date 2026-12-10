@@ -30,6 +30,8 @@ export type YearReport = {
   stops: Stop[]
   /** Líneas de crónica de los sistemas (desde la versión 3 del guardado). */
   chronicle?: { text: string; tone?: 'good' | 'bad' | 'neutral' }[]
+  /** Novedades del año (opcional: las partidas antiguas no la traen). */
+  news?: import('./news').NewsItem[]
 }
 export type State = {
   year: number
@@ -55,9 +57,7 @@ export type State = {
   systems: Record<string, unknown>
 }
 export type Action =
-  | { kind: 'build'; building: Exclude<BuildingKind, 'forum'>; plot: Plot; variant: Variant }
+  | { kind: 'build'; building: Exclude<BuildingKind, 'forum'> }
   | { kind: 'upgrade' | 'demolish'; id: number }
-  | { kind: 'move'; id: number; plot: Plot }
-  | { kind: 'variant'; id: number; variant: Variant }
   | { kind: 'tax' | 'limit'; value: number }
   | { kind: 'resolve'; choice: 'negotiate' | 'repress' | 'concede' }

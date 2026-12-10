@@ -1,5 +1,6 @@
 // Ilustraciones de batalla (vista cenital/3-4 estilizada) por táctica y pantallas de desenlace.
 import { P, Svg, aquila, birds, f, flame, galley, moon, person, rays, rng, smoke, stars, sun, vignette, waves, cloud, ridge, vexillum } from './ornaments'
+import { painted } from './painted'
 
 export type TacticArtId =
   | 'testudo' | 'triplexAcies' | 'cavalryFlank' | 'feignedRetreat' | 'starvationSiege' | 'nightAssault' | 'encirclement'
@@ -73,7 +74,8 @@ const wrapTactic = (id: TacticArtId, fn: (s: Svg, p: Pat) => void, night = false
   return s.out()
 }
 
-export const tacticArt = (id: TacticArtId): string => {
+export const tacticArt = (id: TacticArtId): string => painted(`tactics/${id}`, titles[id]) ?? tacticSvg(id)
+const tacticSvg = (id: TacticArtId): string => {
   switch (id) {
     case 'testudo': return wrapTactic(id, (s, p) => {
       s.add(terrain(s, '#a8b070', '#7a8a50', 5), trees([[24, 30, 11], [270, 60, 13], [30, 170, 10]]))
@@ -230,6 +232,8 @@ const laurelRing = (s: Svg, cx: number, cy: number, r: number, c = P.cypressHi) 
 }
 
 export const outcomeArt = (id: OutcomeArtId): string => {
+  const img = painted(`outcomes/${id}`, ot[id])
+  if (img) return img
   const s = new Svg('oc', W, H, ot[id])
   switch (id) {
     case 'crushing': {

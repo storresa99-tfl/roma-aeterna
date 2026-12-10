@@ -1,7 +1,7 @@
 // Panel de comercio (HTML en cadena, como panels.ts): mercado, rutas y política (annona, collegia, moneda).
 // Todas las acciones llevan el prefijo `trade-`. `handleTradeAction` aplica la acción y devuelve el nuevo estado.
 import { baseGoods, collegia, collegiumIds, goods, isLuxury, luxuryIds, tradeRules, type MarketId } from '../data/goods'
-import { resources, type Stock } from '../data/rules'
+import type { Stock } from '../data/rules'
 import { collegiumText, goodText, regionLabel, tradeErrors, tt } from '../data/text-trade'
 import type { Era, Mods, RegionId } from '../game/contracts'
 import { CurrencyFault, debase, isFrozen, priceIndex, proclaimEdict, quoteDebasement, revokeEdict } from '../game/currency'
@@ -10,7 +10,7 @@ import {
   setAnnona, spreadOf, tradeGoods, TradeFault, trend, unitPrice, usedCapacity, validateRoute, vehicleCost, vehicleUpkeep,
   type Pay, type RouteInput, type RouteKind, type TradeFacts, type TradeState, type Vehicle,
 } from '../game/trade'
-import { breakdown, delta, line, num, percent } from './format'
+import { breakdown, delta, line, num, percent, stockString } from './format'
 import { icon } from './icons'
 
 export type Lot = 1 | 10 | 50
@@ -161,7 +161,7 @@ function annonaCard(view: TradeView) {
   const cost = annonaCost(view.slice, view.people)
   const available = view.era >= tradeRules.annona.minEra
   return `<article class="card trade-annona"><h3>${tt.annona}</h3><p>${tt.annonaText}</p>
-    ${breakdown([line(tt.annonaCostLabel, resources.filter(r => cost[r]).map(r => `${num(cost[r]!)} ${r === 'coins' ? tt.denarii : goodName(r)}`).join(' ')),
+    ${breakdown([line(tt.annonaCostLabel, stockString(cost)),
       line(tt.happiness, `+${tradeRules.annona.happiness}`)])}
     <div class="button-row">
       ${action(tt.annonaPayWheat, 'trade-pay', 'wheat', { css: a.pay === 'wheat' ? 'primary' : 'quiet' })}

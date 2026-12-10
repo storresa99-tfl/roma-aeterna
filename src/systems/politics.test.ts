@@ -95,9 +95,12 @@ describe('sistema politics', () => {
     expect(validateSystems(migrated)).toBe(true)
   })
 
-  it('declarar la guerra pide confirmación en dos pasos', () => {
+  it('declarar la guerra pide confirmación en dos pasos, dentro de la ficha del pueblo', () => {
     const s = startGame(1)
     const u = ui()
+    click(s, 'diplo-open', 'sabines', u)
+    click(s, 'diplo-more', '', u)
+    expect(pageById('diplomacy')!.render(s, '', u)).toContain('data-value="sabines/ask"')
     const first = click(s, 'diplo-war', 'sabines/ask', u)
     expect(first.state).toBeUndefined()
     expect(pageById('diplomacy')!.render(s, '', u)).toContain('data-value="sabines/yes"')
@@ -109,6 +112,32 @@ describe('sistema politics', () => {
     click(s, 'diplo-war', 'sabines/ask', u)
     const done = click(s, 'diplo-war', 'sabines/yes', u)
     expect(sliceOf<DiplomacyState>(done.state!, 'diplomacy').relations.sabines?.war).toBe(true)
+  })
+
+  it('la lista y la ficha enseñan insignias, «¿Por qué?» y la Fides', () => {
+    const s = startGame(1)
+    const u = ui()
+    const list = pageById('diplomacy')!.render(s, '', u)
+    expect(list).toContain('trait-badges')
+    expect(list).toContain('Fides')
+    click(s, 'diplo-open', 'latins', u)
+    click(s, 'diplo-why', '', u)
+    const sheet = pageById('diplomacy')!.render(s, '', u)
+    expect(sheet).toContain('class="why"')
+    expect(sheet).toContain('Carácter del pueblo')
+    // una noticia abre la ficha con el valor de la página
+    expect(pageById('diplomacy')!.render(s, 'sabines', ui())).toContain('data-faction="sabines"')
+  })
+
+  it('un slice de diplomacia antiguo se lee y se actualiza al pulsar', () => {
+    const s = startGame(1)
+    const old = { relations: { latins: { attitude: 20, war: false, lastEmbassy: -9, treaties: [{ kind: 'allianceMilitary', since: -750, until: -730 }] } }, demands: [], nextDemand: 1 }
+    const state = { ...s, systems: { ...s.systems, diplomacy: old } } as unknown as State
+    expect(validateSystems(state)).toBe(true)
+    const out = click({ ...state, stock: { ...state.stock, coins: 500 } }, 'diplo-act', 'etruscans/embassy')
+    const slice = sliceOf<DiplomacyState>(out.state!, 'diplomacy')
+    expect(slice.fides).toBe(60)
+    expect(slice.relations.latins!.treaties[0].kind).toBe('alliance')
   })
 
   it('una embajada cobra denarios del almacén', () => {

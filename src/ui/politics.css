@@ -78,3 +78,30 @@
 /* Retratos pintados */
 .heroes img.portrait.painted { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; border: 2px solid var(--gold); box-shadow: 0 2px 6px #0005; }
 .heroes .hero-card header:has(img.painted) { grid-template-columns: 64px minmax(0, 1fr); }
+
+/* Diplomacia: caracter, tarjetas, ficha y Fides (DIPLOMACIA.md §6) */
+.trait-badges { display: inline-flex; flex-wrap: wrap; gap: .3rem; }
+.trait { display: inline-flex; align-items: center; gap: .25rem; padding: .1rem .5rem .1rem .35rem; border-radius: 99px; border: 1px solid currentColor; font-size: .8rem; line-height: 1.3; background: #fff; }
+.trait b { font-weight: 600; color: inherit; }
+.trait.loyalty.t1, .trait.loyalty.t2 { color: #c0392b; } .trait.loyalty.t3 { color: #a8741a; } .trait.loyalty.t4, .trait.loyalty.t5 { color: #2f8f4e; }
+.trait.temper.t1, .trait.temper.t2 { color: #2f6fb5; } .trait.temper.t3 { color: #6a7480; } .trait.temper.t4, .trait.temper.t5 { color: #c0392b; }
+.diplo .actor .who { display: grid; gap: .25rem; min-width: 0; flex: 1 1 auto; }
+.diplo .actor .head, .diplo .sheet-head { display: flex; align-items: center; gap: .7rem; }
+.diplo .actor .hit { all: unset; box-sizing: border-box; display: grid; gap: .45rem; width: 100%; min-height: 48px; cursor: pointer; }
+.diplo .actor .hit:focus-visible { outline: 2px solid var(--danger, #c0392b); outline-offset: 2px; }
+.diplo .actor .row { display: flex; justify-content: space-between; gap: .5rem; align-items: center; }
+.diplo .actor .row .end { display: inline-flex; align-items: center; gap: .4rem; }
+.diplo .why-btn { min-height: 44px; flex: 0 0 auto; padding: 0 .7rem; }
+.diplo .ptw.big { width: 88px; flex: 0 0 88px; }
+.diplo ul.why { list-style: none; margin: 0; padding: .4rem .6rem; border: 1px solid var(--line); border-radius: .5rem; display: grid; gap: .25rem; }
+.diplo ul.why li { display: flex; justify-content: space-between; gap: .5rem; font-size: .92rem; }
+.diplo ul.why li.total { border-top: 1px solid var(--line); padding-top: .25rem; font-weight: 700; }
+.diplo ul.why .pos { color: #2f8f4e; } .diplo ul.why .neg { color: var(--danger, #c0392b); }
+.diplo .seal { display: inline-flex; align-items: center; justify-content: space-between; gap: .6rem; min-height: 44px; padding: 0 .9rem; border-radius: 99px; border: 2px solid #b8932f; background: #fff8e1; color: #7a5d12; font-weight: 600; flex: 0 0 auto; }
+.diplo .seal.fides-low { border-color: #8d949b; background: #eef0f2; color: #5a6168; }
+.diplo .seal.fides-high { border-color: #b8932f; background: #ffefb8; }
+.diplo .button-row button.chance-ok { border-color: #2f8f4e; } .diplo .button-row button.chance-mid { border-color: #c9a227; } .diplo .button-row button.chance-low { border-color: var(--danger, #c0392b); }
+.diplo .actor.rumor { border: 2px solid var(--danger, #c0392b); animation: dipRumor 1.6s ease-in-out infinite; }
+@keyframes dipRumor { 50% { box-shadow: 0 0 0 4px rgba(192, 57, 43, .25); } }
+@media (prefers-reduced-motion: reduce) { .diplo .actor.rumor { animation: none; } }
+.diplo .rumor-note { color: var(--danger, #c0392b); }

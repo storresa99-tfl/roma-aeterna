@@ -1,6 +1,6 @@
 /*
  * Roma Aeterna · icon set. One coherent family: 24 × 24 grid, 1.6 stroke, round caps and joins,
- * drawn in `currentColor` so every surface can tint it. Add new icons here; never inline ad-hoc SVG in panels.
+ * drawn in `currentColor` so every surface can tint it; resource icons (wheat, wood, stone, iron, coins, happy) are multi-colour pictograms (see `pictograms`). Add new icons here; never inline ad-hoc SVG in panels.
  * Usage: icon('wheat') → string of <svg>. Size comes from CSS (default 1.25rem; .icon-lg / .icon-xl helpers in style.css).
  */
 const paths = {
@@ -65,5 +65,25 @@ const paths = {
 
 export type Icon = keyof typeof paths
 export const icons = Object.keys(paths) as Icon[]
-export const icon = (id: Icon) =>
-  `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[id]}</svg>`
+/**
+ * Pictogramas de recursos: dibujos pequeños con sus propios colores (no usan currentColor), como en Tribal Wars.
+ * Si existe una versión pintada en public/art/icons/<nombre>.webp, añade su nombre a `painted` y se usará un <img>
+ * (el SVG sigue de reserva). Nombres de archivo: wheat, wood, stone, iron, coins, happiness, people.
+ */
+export const painted = new Set<string>(['wheat', 'wood', 'stone', 'iron', 'coins', 'happiness', 'people'])
+const pictograms: Partial<Record<Icon, { file: string; svg: string }>> = {
+  wheat: { file: 'wheat', svg: '<path d="M12 22V9" stroke="#9a6b1f" stroke-width="1.6" stroke-linecap="round"/><g fill="#e3b92a" stroke="#a97a12" stroke-width=".8"><ellipse cx="12" cy="4.6" rx="1.6" ry="2.6"/><ellipse cx="8.6" cy="8" rx="1.5" ry="2.6" transform="rotate(-30 8.6 8)"/><ellipse cx="15.4" cy="8" rx="1.5" ry="2.6" transform="rotate(30 15.4 8)"/><ellipse cx="8.4" cy="12.6" rx="1.5" ry="2.6" transform="rotate(-30 8.4 12.6)"/><ellipse cx="15.6" cy="12.6" rx="1.5" ry="2.6" transform="rotate(30 15.6 12.6)"/></g><path d="M8 18.5c2.5-1.2 5.5-1.2 8 0" stroke="#b5532a" stroke-width="2" stroke-linecap="round" fill="none"/>' },
+  wood: { file: 'wood', svg: '<g stroke="#5a3515" stroke-width=".9"><circle cx="7.5" cy="16.5" r="4.5" fill="#a9703a"/><circle cx="16.5" cy="16.5" r="4.5" fill="#a9703a"/><circle cx="12" cy="8.5" r="4.5" fill="#b87b42"/></g><g fill="none" stroke="#e3b57a" stroke-width=".9"><circle cx="7.5" cy="16.5" r="2.4"/><circle cx="16.5" cy="16.5" r="2.4"/><circle cx="12" cy="8.5" r="2.4"/></g><g fill="#7a4a20"><circle cx="7.5" cy="16.5" r=".8"/><circle cx="16.5" cy="16.5" r=".8"/><circle cx="12" cy="8.5" r=".8"/></g>' },
+  stone: { file: 'stone', svg: '<path d="M12 3 20.5 7.5v9L12 21 3.5 16.5v-9L12 3Z" fill="#8f99a4" stroke="#4d5660" stroke-width=".9" stroke-linejoin="round"/><path d="M12 3 20.5 7.5 12 12 3.5 7.5 12 3Z" fill="#c3cad1" stroke="#4d5660" stroke-width=".9" stroke-linejoin="round"/><path d="M12 12v9l8.5-4.5v-9L12 12Z" fill="#6f7a86" stroke="#4d5660" stroke-width=".9" stroke-linejoin="round"/>' },
+  iron: { file: 'iron', svg: '<path d="M2.5 18.5 5 11h14l2.5 7.5h-19Z" fill="#59687a" stroke="#27303b" stroke-width=".9" stroke-linejoin="round"/><path d="M5 11h14l-1.2-3.5H6.2L5 11Z" fill="#a9b6c4" stroke="#27303b" stroke-width=".9" stroke-linejoin="round"/><path d="M7 9.2h6" stroke="#fff" stroke-width="1" stroke-linecap="round" opacity=".7"/><path d="M5 14.5h14" stroke="#27303b" stroke-width=".8" opacity=".5"/>' },
+  coins: { file: 'coins', svg: '<g stroke="#8a5a06" stroke-width=".8"><path d="M4 16v3c0 1.4 3.6 2.5 8 2.5s8-1.1 8-2.5v-3H4Z" fill="#d68f0c"/><ellipse cx="12" cy="16" rx="8" ry="2.5" fill="#f2c230"/><path d="M5 11.5v3c0 1.2 3 2.2 7 2.2s7-1 7-2.2v-3H5Z" fill="#d68f0c"/><ellipse cx="12" cy="11.5" rx="7" ry="2.2" fill="#f7d04a"/><path d="M6 7v3.5c0 1.1 2.7 2 6 2s6-.9 6-2V7H6Z" fill="#d68f0c"/><ellipse cx="12" cy="7" rx="6" ry="2" fill="#fbdc62"/></g><ellipse cx="12" cy="7" rx="2.6" ry=".8" fill="none" stroke="#b27a0a" stroke-width=".7"/>' },
+  happy: { file: 'happiness', svg: '<circle cx="12" cy="12" r="9" fill="#f4cf4c" stroke="#a87a12" stroke-width=".9"/><circle cx="8.8" cy="10" r="1.2" fill="#5a3a0a"/><circle cx="15.2" cy="10" r="1.2" fill="#5a3a0a"/><path d="M7.5 14c1.2 2.6 7.8 2.6 9 0" stroke="#5a3a0a" stroke-width="1.5" stroke-linecap="round" fill="none"/>' },
+  people: { file: 'people', svg: '<circle cx="12" cy="6.5" r="3.4" fill="#e2b48a" stroke="#8a5530" stroke-width=".8"/><path d="M5 21v-4c0-3.2 3-5.2 7-5.2s7 2 7 5.2v4H5Z" fill="#b0603f" stroke="#7a3a22" stroke-width=".8" stroke-linejoin="round"/><path d="M9.5 21v-5m5 5v-5" stroke="#7a3a22" stroke-width=".7" opacity=".5"/>' },
+}
+const base = import.meta.env?.BASE_URL ?? '/'
+export const icon = (id: Icon) => {
+  const pict = pictograms[id]
+  if (pict && painted.has(pict.file)) return `<img class="pict" src="${base}art/icons/${pict.file}.webp" alt="" aria-hidden="true" draggable="false">`
+  if (pict) return `<svg class="pict" viewBox="0 0 24 24" aria-hidden="true">${pict.svg}</svg>`
+  return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[id]}</svg>`
+}

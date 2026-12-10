@@ -1,0 +1,70 @@
+// Textos del tutorial guiado y de los consejos de primera visita. Todo en castellano, corto y concreto.
+
+export const tutorialUi = {
+  guide: 'Rómulo', aria: 'Tutorial de Roma Aeterna', next: 'Siguiente', back: 'Atrás', skip: 'Saltar tutorial',
+  finish: '¡A gobernar!', stepOf: (n: number, total: number) => `${n} de ${total}`,
+  howto: 'Cómo se juega', howtoNote: 'Repite el tutorial guiado.',
+  tip: 'Consejo', gotIt: 'Entendido',
+} as const
+
+export type TutorialStep = {
+  id: string
+  /** Selectores CSS de lo que se ilumina. Con varios, se ilumina la zona que los abarca. Sin ellos, el aviso va centrado. */
+  target?: string[]
+  title: string
+  text: string
+  /** Líneas cortas con viñeta (paso final). */
+  list?: string[]
+}
+
+export const tutorialSteps: TutorialStep[] = [
+  {
+    id: 'welcome', title: '¡Ave, gobernante!',
+    text: 'Soy Rómulo. Vas a guiar a Roma desde su fundación, en el 753 a. C. Cada turno es un año: tú decides y el tiempo avanza.',
+  },
+  {
+    id: 'resources', target: ['.resources'], title: 'Tus recursos',
+    text: 'Trigo, madera, piedra, hierro y denarios, más la felicidad del pueblo. El número pequeño de debajo es lo que ganas o pierdes cada año.',
+  },
+  {
+    id: 'upkeep', target: ['.resource[data-value="coins"]', '.resource[data-value="wheat"]'], title: 'Producción y mantenimiento',
+    text: 'Cada edificio y cada soldado cuestan denarios y trigo todos los años. Toca un recurso para abrir su desglose: producción, mantenimiento y previsión del año.',
+  },
+  {
+    id: 'build', target: ['.dock-nav [data-action="catalog"]'], title: 'Construir',
+    text: 'Abre el catálogo y encarga una casa o una granja. Cada obra ocupa a un constructor y puede durar varios años. El Foro limita hasta qué nivel puedes mejorar los demás edificios.',
+  },
+  {
+    id: 'taxes', target: ['.dock-nav [data-action="overview"]', '.resource[data-value="happiness"]'], title: 'Impuestos y felicidad',
+    text: 'En Ciudad ajustas los impuestos: cuanto más cobras, más recaudas, pero más se enfada la plebe. Una felicidad baja reduce la producción y puede provocar una revuelta.',
+  },
+  {
+    id: 'turns', target: ['.dock-turns'], title: 'Año siguiente o Avanzar',
+    text: '«Año siguiente» avanza un solo año. «Avanzar ▸▸» encadena varios y se detiene si pasa algo importante. Tras cada año, el Diario te cuenta qué ha ocurrido.',
+  },
+  {
+    id: 'war', target: ['.dock-nav [data-action="map"]', '.dock-nav [data-action="army"]'], title: 'Ejército y Mapa',
+    text: 'La milicia de Roma defiende la ciudad, y en Ejército puedes reclutar más tropas. Desde el Mapa atacas a los vecinos, y en la batalla eliges una táctica.',
+  },
+  {
+    id: 'more', target: ['.dock-nav [data-action="more"]'], title: 'Todo lo demás está en Más',
+    text: 'Aquí están el resto de secciones. Puedes repetir este tutorial en Más → Cómo se juega.',
+    list: [
+      'Academia: investiga mejoras.', 'Senado: leyes y facciones.', 'Diplomacia: tratados y alianzas.',
+      'Comercio: rutas y mercancías.', 'Provincias: gobierna lo conquistado.', 'Héroes: cónsules y generales.',
+    ],
+  },
+]
+
+/** Consejo de primera visita de cada página registrada (se muestra una sola vez). */
+export const tipText: Record<string, string> = {
+  academy: 'Aquí investigas tecnologías. Cada una cuesta recursos y años, y desbloquea edificios, tropas y tácticas.',
+  senate: 'En el Senado se debaten las leyes y se mide el peso de cada facción. Cada decisión tiene un coste de influencia y deja huella en Roma.',
+  diplomacy: 'Aquí tratas con otros pueblos: tratados, alianzas y embajadas. Una buena relación te ahorra guerras.',
+  trade: 'Compra y vende mercancías por rutas comerciales. Es la forma de conseguir lo que tus campos no producen.',
+  provinces: 'Los territorios conquistados se gobiernan desde aquí. Si descuidas una ciudad sometida, puede rebelarse.',
+  heroes: 'Los héroes de Roma te ayudan como cónsules o como generales. Reclútalos y mejóralos con el tiempo.',
+  army: 'Tu milicia defiende Roma. Recluta tropas nuevas (cuestan recursos y mantenimiento) y reúnelas en ejércitos con un general.',
+  map: 'El mapa muestra a Roma y sus vecinos. Toca una región para ver sus datos y atacarla o enviar un ejército.',
+  battle: 'Antes de luchar eliges una táctica. Cada una rinde mejor frente a una forma de combatir del enemigo, así que fíjate en cómo plantea la batalla.',
+}

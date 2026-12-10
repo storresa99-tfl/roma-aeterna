@@ -1,255 +1,610 @@
-import { actors, dipRules, type DipStance } from '../data/politics'
+// Diplomacia (DIPLOMACIA.md): caracter de cada pueblo (lealtad y temperamento), estima con motivos, Fides de Roma,
+// siete tratados y una IA anual con aviso previo antes de las traiciones. Todo vive en el slice `diplomacy`;
+// las partidas antiguas se leen con `normalizeDiplomacy` (sin subir la version del guardado).
+import { factions, type Trait } from '../data/factions'
+import { yearsBetween } from '../data/heroes'
+import { actors, dipRules } from '../data/politics'
 import { dipText as tx } from '../data/text-politics'
 import { sumMods, factionIds, type Chronicle, type Era, type FactionId, type Mods, type YearContext, type YearOutcome } from './contracts'
 import type { Signal } from './types'
 
-export type TreatyKind = 'allianceMilitary' | 'allianceCommercial' | 'peace' | 'tributeIn' | 'tributeOut' | 'hostages' | 'marriage' | 'foederati'
-export const treatyKinds: readonly TreatyKind[] = ['allianceMilitary', 'allianceCommercial', 'peace', 'tributeIn', 'tributeOut', 'hostages', 'marriage', 'foederati']
+export type TreatyKind = 'peace' | 'nap' | 'alliance' | 'tributeIn' | 'tributeOut' | 'client' | 'marriage'
+export const treatyKinds: readonly TreatyKind[] = ['peace', 'nap', 'alliance', 'tributeIn', 'tributeOut', 'client', 'marriage']
+/** Pactos que se rompen con coste de Fides (los tributos y el vasallaje tienen reglas propias). */
+export const pactKinds: readonly TreatyKind[] = ['peace', 'nap', 'alliance', 'marriage']
+/** Nombres de tratados de partidas antiguas y su equivalente actual. */
+const legacyKinds: Record<string, TreatyKind> = { allianceMilitary: 'alliance', allianceCommercial: 'alliance', hostages: 'peace', foederati: 'client' }
 export type PeaceCondition = 'none' | 'weTribute' | 'theyTribute' | 'hostages'
-export type Treaty = { kind: TreatyKind; since: number; until?: number; amount?: number }
-export type Relation = { attitude: number; war: boolean; treaties: Treaty[]; lastEmbassy: number }
+export type Treaty = { kind: TreatyKind; since: number; until?: number; amount?: number; /** Cliente: lealtad 0–100. */ loyalty?: number; /** Paz con rehenes. */ hostages?: boolean }
+export type DipEventKind = keyof typeof dipRules.events
+export type DipEvent = { kind: DipEventKind; year: number }
+export type Relation = { attitude: number; war: boolean; treaties: Treaty[]; lastEmbassy: number; events: DipEvent[] }
 export type Demand = { id: number; from: FactionId; amount: number; year: number; deadline: number }
-export type DiplomacyState = { relations: Partial<Record<FactionId, Relation>>; demands: Demand[]; nextDemand: number }
+export type HelpRequest = { id: number; from: FactionId; against?: FactionId; year: number; deadline: number }
+export type DipNote = { text: string; tone: 'good' | 'bad' | 'neutral'; faction?: FactionId }
+export type LiveTraits = { loyalty: Trait; temper: Trait }
+export type DiplomacyState = {
+  relations: Partial<Record<FactionId, Relation>>; demands: Demand[]; nextDemand: number
+  /** Reputacion de Roma, 0–100. */
+  fides: number
+  /** Valor vivo de lealtad/temperamento (±1 respecto de la base). Vacio = base. */
+  traits: Partial<Record<FactionId, LiveTraits>>
+  /** Año del aviso previo de traicion («Rumores…») por pueblo. */
+  warnings: Partial<Record<FactionId, number>>
+  requests: HelpRequest[]
+  /** Noticias que ocurren entre turnos (batallas) y salen en el siguiente año. */
+  notes: DipNote[]
+}
 /** Fuerza relativa que pasa el motor: poder romano y poder de cada pueblo (si falta, el valor de referencia). */
-export type World = { ourPower: number; power?: Partial<Record<FactionId, number>> }
-export type DipAction = 'embassy' | 'allyMilitary' | 'allyCommercial' | 'peace' | 'demandTribute' | 'payTribute' | 'hostages' | 'marriage' | 'declareWar' | 'federate'
+export type World = {
+  ourPower: number; power?: Partial<Record<FactionId, number>>
+  /** Pueblos con un ejercito romano en su region. */
+  border?: Partial<Record<FactionId, boolean>>
+  /** Hay un ejercito romano lejos de Roma. */
+  abroad?: boolean
+}
+export type DipAction = 'embassy' | 'nap' | 'alliance' | 'peace' | 'demandTribute' | 'payTribute' | 'client' | 'marriage' | 'declareWar' | 'annex'
 export type DipCtx = { year: number; era: Era; coins: number; world: World; roll: () => number; mods?: Mods }
-export type DipResult = { ok: boolean; accepted: boolean; slice: DiplomacyState; message: string; cost?: { coins: number }; chance?: number }
+export type DipResult = { ok: boolean; accepted: boolean; slice: DiplomacyState; message: string; cost?: { coins: number }; chance?: number; annexed?: FactionId }
 
 const clamp = (n: number, a: number, b: number) => Math.max(a, Math.min(b, n))
-const stanceOf = (f: FactionId): DipStance => actors[f]?.stance ?? 'defensive'
+const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 export const actorsOf = (era: Era) => factionIds.filter(f => actors[f]?.eras.includes(era))
 export const theirPower = (w: World, f: FactionId) => w.power?.[f] ?? actors[f]?.strength ?? 50
 /** Poder romano / poder del pueblo, acotado. */
 export const powerRatio = (w: World, f: FactionId) => clamp(w.ourPower / Math.max(1, theirPower(w, f)), dipRules.ratioRange[0], dipRules.ratioRange[1])
 
-export const newRelation = (f: FactionId): Relation => ({ attitude: actors[f]?.attitude ?? 0, war: false, treaties: [], lastEmbassy: -Infinity })
-export function startDiplomacy(era: Era): DiplomacyState {
-  return ensureActors({ relations: {}, demands: [], nextDemand: 1 }, era)
+/* ───────────── Estado y migracion ───────────── */
+
+export const newRelation = (f: FactionId): Relation => ({ attitude: actors[f]?.attitude ?? 0, war: false, treaties: [], lastEmbassy: -Infinity, events: [] })
+const emptyState = (): DiplomacyState => ({ relations: {}, demands: [], nextDemand: 1, fides: dipRules.fides.start, traits: {}, warnings: {}, requests: [], notes: [] })
+
+/**
+ * Lectura indulgente de cualquier slice (partidas antiguas incluidas): tratados con los nombres actuales,
+ * `events` vacios, Fides 60, sin rasgos vivos. Es idempotente.
+ */
+export function normalizeDiplomacy(raw: Partial<DiplomacyState> | undefined): DiplomacyState {
+  const base = emptyState()
+  if (!isObj(raw)) return base
+  const relations: DiplomacyState['relations'] = {}
+  for (const [f, r0] of Object.entries(isObj(raw.relations) ? raw.relations : {}) as [FactionId, Partial<Relation> | undefined][]) {
+    if (!isObj(r0)) continue
+    const treaties: Treaty[] = []
+    for (const t of Array.isArray(r0.treaties) ? r0.treaties : []) {
+      if (!isObj(t)) continue
+      const old = String(t.kind)
+      const kind = (legacyKinds[old] ?? old) as TreatyKind
+      if (!treatyKinds.includes(kind)) continue
+      if (old === 'hostages') {
+        const peace = treaties.find(x => x.kind === 'peace')
+        if (peace) peace.hostages = true
+        else treaties.push({ ...t, kind: 'peace', hostages: true })
+        continue
+      }
+      const dup = treaties.find(x => x.kind === kind)
+      if (dup) { if (kind === 'peace' && t.hostages) dup.hostages = true; continue }
+      const next: Treaty = { ...t, kind }
+      if (old === 'foederati') { next.loyalty = dipRules.client.start; next.amount = 0 }
+      if (kind === 'client' && typeof next.loyalty !== 'number') next.loyalty = dipRules.client.start
+      treaties.push(next)
+    }
+    relations[f] = {
+      attitude: typeof r0.attitude === 'number' ? clamp(r0.attitude, -100, 100) : actors[f]?.attitude ?? 0, war: !!r0.war, treaties,
+      lastEmbassy: typeof r0.lastEmbassy === 'number' ? r0.lastEmbassy : -Infinity,
+      events: (Array.isArray(r0.events) ? r0.events : []).filter(e => isObj(e) && e.kind in dipRules.events && typeof e.year === 'number'),
+    }
+  }
+  return {
+    relations, demands: Array.isArray(raw.demands) ? raw.demands : [], nextDemand: typeof raw.nextDemand === 'number' ? raw.nextDemand : 1,
+    fides: typeof raw.fides === 'number' ? clamp(raw.fides, 0, 100) : base.fides,
+    traits: isObj(raw.traits) ? raw.traits : {}, warnings: isObj(raw.warnings) ? raw.warnings : {},
+    requests: Array.isArray(raw.requests) ? raw.requests : [], notes: Array.isArray(raw.notes) ? raw.notes : [],
+  }
 }
-export function ensureActors(s: DiplomacyState, era: Era): DiplomacyState {
+
+export function ensureActors(state: DiplomacyState, era: Era): DiplomacyState {
+  const s = normalizeDiplomacy(state)
   const add = actorsOf(era).filter(f => !s.relations[f])
   return add.length ? { ...s, relations: { ...s.relations, ...Object.fromEntries(add.map(f => [f, newRelation(f)])) } } : s
 }
+export function startDiplomacy(era: Era): DiplomacyState { return ensureActors(emptyState(), era) }
 export const relationOf = (s: DiplomacyState, f: FactionId): Relation => s.relations[f] ?? newRelation(f)
 export const hasTreaty = (s: DiplomacyState, f: FactionId, kind: TreatyKind) => relationOf(s, f).treaties.some(t => t.kind === kind)
+export const treatyOf = (s: DiplomacyState, f: FactionId, kind: TreatyKind) => relationOf(s, f).treaties.find(t => t.kind === kind)
 export const atWar = (s: DiplomacyState, f: FactionId) => relationOf(s, f).war
-export const isAllied = (s: DiplomacyState, f: FactionId) => hasTreaty(s, f, 'allianceMilitary') || hasTreaty(s, f, 'allianceCommercial')
+export const isAllied = (s: DiplomacyState, f: FactionId) => hasTreaty(s, f, 'alliance')
+export const hasPact = (s: DiplomacyState, f: FactionId) => relationOf(s, f).treaties.some(t => pactKinds.includes(t.kind) || t.kind === 'client')
 
 const set = (s: DiplomacyState, f: FactionId, patch: Partial<Relation>): DiplomacyState =>
   ({ ...s, relations: { ...s.relations, [f]: { ...relationOf(s, f), ...patch } } })
-const bump = (s: DiplomacyState, f: FactionId, d: number) => set(s, f, { attitude: clamp(Math.round(relationOf(s, f).attitude + d), -100, 100) })
 const addTreaty = (s: DiplomacyState, f: FactionId, t: Treaty) => set(s, f, { treaties: [...relationOf(s, f).treaties.filter(x => x.kind !== t.kind), t] })
 const dropTreaties = (s: DiplomacyState, f: FactionId, kinds: readonly TreatyKind[]) =>
   set(s, f, { treaties: relationOf(s, f).treaties.filter(t => !kinds.includes(t.kind)) })
+const addEvent = (s: DiplomacyState, f: FactionId, kind: DipEventKind, year: number) =>
+  set(s, f, { events: [...(relationOf(s, f).events ?? []), { kind, year }] })
+const withFides = (s: DiplomacyState, delta: number): DiplomacyState => ({ ...s, fides: clamp(Math.round(s.fides + delta), 0, 100) })
+const note = (s: DiplomacyState, n: DipNote): DiplomacyState => ({ ...s, notes: [...s.notes, n] })
+const dropWarning = (s: DiplomacyState, f: FactionId): DiplomacyState => {
+  if (s.warnings[f] === undefined) return s
+  const rest = { ...s.warnings }
+  delete rest[f]
+  return { ...s, warnings: rest }
+}
+
+/* ───────────── Caracter ───────────── */
+
+export const baseTraits = (f: FactionId): LiveTraits => ({ loyalty: factions[f].loyalty, temper: factions[f].temper })
+/** Rasgos efectivos hacia ti: el valor vivo, y un punto menos de lealtad si la Fides de Roma es baja. */
+export function traitsOf(s: DiplomacyState, f: FactionId): LiveTraits {
+  const live = s.traits[f] ?? baseTraits(f)
+  const malus = s.fides < dipRules.fides.low ? 1 : 0
+  return { loyalty: clamp(live.loyalty - malus, 1, 5) as Trait, temper: live.temper }
+}
+/** Cambia un rasgo vivo en ±1 sin salirse de ±1 de la base. */
+export function shiftTrait(s: DiplomacyState, f: FactionId, key: 'loyalty' | 'temper', d: 1 | -1): { slice: DiplomacyState; changed: boolean } {
+  const base = baseTraits(f)
+  const cur = s.traits[f] ?? base
+  const next = clamp(cur[key] + d, Math.max(1, base[key] - 1), Math.min(5, base[key] + 1)) as Trait
+  if (next === cur[key]) return { slice: s, changed: false }
+  return { slice: { ...s, traits: { ...s.traits, [f]: { ...cur, [key]: next } } }, changed: true }
+}
+export type FidesLevel = 'high' | 'normal' | 'low'
+export const fidesLevel = (n: number): FidesLevel => n >= dipRules.fides.high ? 'high' : n < dipRules.fides.low ? 'low' : 'normal'
+
+/* ───────────── Estima ───────────── */
+
+export type EsteemKey = 'character' | 'pact' | 'embassy' | 'power' | 'border' | 'recent' | 'fides'
+export type EsteemReason = { key: EsteemKey; value: number }
+export type Stage = 'hostile' | 'wary' | 'neutral' | 'friendly' | 'allied'
+export function stageOf(n: number): Stage {
+  const [a, b, c, d] = dipRules.esteem.stages
+  return n <= a ? 'hostile' : n <= b ? 'wary' : n < c ? 'neutral' : n < d ? 'friendly' : 'allied'
+}
+const fade = (e: DipEvent, year: number) => Math.max(0, 1 - yearsBetween(e.year, year) / dipRules.events[e.kind].years)
+/** Estima del pueblo hacia Roma: suma de motivos recalculada, con la lista para «¿Por qué?». */
+export function esteemOf(s: DiplomacyState, f: FactionId, year: number, world: World): { total: number; reasons: EsteemReason[] } {
+  const r = relationOf(s, f)
+  const rules = dipRules.esteem
+  const ratio = powerRatio(world, f)
+  const pacts = Math.max(r.treaties.some(t => t.kind === 'nap') ? rules.nap : 0, r.treaties.some(t => t.kind === 'peace') ? rules.peace : 0)
+    + (r.treaties.some(t => t.kind === 'alliance') ? rules.alliance : 0) + (r.treaties.some(t => t.kind === 'marriage') ? rules.marriage : 0)
+    + (r.treaties.some(t => t.kind === 'peace' && t.hostages) ? rules.hostages : 0)
+  const events = r.events ?? []
+  const embassies = events.filter(e => e.kind === 'embassy').reduce((n, e) => n + dipRules.events.embassy.delta * fade(e, year), 0)
+  const recent = events.filter(e => e.kind !== 'embassy').reduce((n, e) => n + dipRules.events[e.kind].delta * fade(e, year), 0)
+  const all: EsteemReason[] = [
+    { key: 'character', value: rules.temper[(s.traits[f]?.temper ?? factions[f].temper) - 1] },
+    { key: 'pact', value: pacts },
+    { key: 'embassy', value: Math.round(embassies) },
+    { key: 'power', value: Math.round(clamp((ratio - 1) * rules.powerSlope, -rules.power, rules.power)) },
+    { key: 'border', value: world.border?.[f] ? rules.border : 0 },
+    { key: 'recent', value: Math.round(recent) },
+    { key: 'fides', value: Math.round(clamp((s.fides - dipRules.fides.estimateSpan) / 5, -rules.fides, rules.fides)) },
+  ]
+  return { total: clamp(all.reduce((n, x) => n + x.value, 0), -100, 100), reasons: all.filter(x => x.value !== 0) }
+}
+/** Estima viva si se conoce el año; si no, la guardada de la ultima resolucion anual. */
+const esteemNow = (s: DiplomacyState, f: FactionId, year: number | undefined, world: World | undefined) =>
+  year !== undefined && world ? esteemOf(s, f, year, world).total : relationOf(s, f).attitude
+/** Recalcula la estima guardada (la lee el motor del mundo). */
+const refresh = (s: DiplomacyState, f: FactionId, year: number, world: World) => set(s, f, { attitude: esteemOf(s, f, year, world).total })
+
+/* ───────────── Costes y condiciones ───────────── */
 
 export const embassyCost = (era: Era) => dipRules.embassyBase + dipRules.embassyPerEra * era
 export const tributeAmount = (era: Era, ratio: number) => Math.round(dipRules.tribute.base * (1 + era * 0.5) * clamp(ratio, 0.5, 2))
-export const actionCost = (a: DipAction, era: Era): number =>
-  a === 'embassy' ? embassyCost(era) : a === 'allyMilitary' ? dipRules.allyMilitary.cost : a === 'allyCommercial' ? dipRules.allyCommercial.cost
-    : a === 'hostages' ? dipRules.hostages.cost : a === 'marriage' ? dipRules.marriage.cost : 0
+export const helpCost = (era: Era) => Math.round(dipRules.help.costBase * (1 + era * 0.5))
+export const actionCost = (a: DipAction, era: Era, condition: PeaceCondition = 'none'): number =>
+  a === 'embassy' ? embassyCost(era) : a === 'alliance' ? dipRules.alliance.cost : a === 'marriage' ? dipRules.marriage.cost
+    : a === 'peace' && condition === 'hostages' ? dipRules.hostages.cost : 0
+const clientTribute = (era: Era, ratio: number) => Math.round(tributeAmount(era, ratio) * dipRules.client.tributeShare)
+export const annexable = (s: DiplomacyState, f: FactionId) => (treatyOf(s, f, 'client')?.loyalty ?? 0) >= dipRules.client.annexAt
 
 /** Por qué no se puede hacer la acción (vacío si se puede intentar). */
-export function blocked(s: DiplomacyState, f: FactionId, a: DipAction, ctx: Pick<DipCtx, 'year' | 'era' | 'coins'>): string {
+export function blocked(s: DiplomacyState, f: FactionId, a: DipAction, ctx: Pick<DipCtx, 'year' | 'era' | 'coins'> & { world?: World }, condition: PeaceCondition = 'none'): string {
   const r = relationOf(s, f)
-  const cost = actionCost(a, ctx.era)
+  const cost = actionCost(a, ctx.era, condition)
   if (cost > ctx.coins) return tx.noCoins(cost)
+  const esteem = esteemNow(s, f, ctx.year, ctx.world)
+  const needs = (min: number) => esteem < min ? tx.needsEsteem(min) : ''
+  const pirate = dipRules.paceOnly.includes(f) ? tx.peaceOnly : ''
   switch (a) {
-    case 'embassy': return r.war ? tx.atWar : ctx.year - r.lastEmbassy < dipRules.embassyCooldown ? tx.embassyRecent : ''
-    case 'allyMilitary': return r.war ? tx.atWar : hasTreaty(s, f, 'allianceMilitary') ? tx.already : r.attitude < dipRules.allyMilitary.minAttitude ? tx.needsAttitude(dipRules.allyMilitary.minAttitude) : ''
-    case 'allyCommercial': return r.war ? tx.atWar : hasTreaty(s, f, 'allianceCommercial') ? tx.already : r.attitude < dipRules.allyCommercial.minAttitude ? tx.needsAttitude(dipRules.allyCommercial.minAttitude) : ''
-    case 'peace': return !r.war ? tx.notAtWar : ''
-    case 'demandTribute': return r.war ? tx.atWar : hasTreaty(s, f, 'tributeIn') || hasTreaty(s, f, 'tributeOut') ? tx.already : isAllied(s, f) ? tx.allied : ''
-    case 'payTribute': return r.war ? tx.atWar : hasTreaty(s, f, 'tributeOut') ? tx.already : ''
-    case 'hostages': return r.war ? tx.atWar : hasTreaty(s, f, 'hostages') ? tx.already : r.attitude < dipRules.hostages.minAttitude ? tx.needsAttitude(dipRules.hostages.minAttitude) : ''
-    case 'marriage': return ctx.era < dipRules.marriage.fromEra ? tx.marriageEra : r.war ? tx.atWar : hasTreaty(s, f, 'marriage') ? tx.already : r.attitude < dipRules.marriage.minAttitude ? tx.needsAttitude(dipRules.marriage.minAttitude) : ''
+    case 'embassy': return r.war ? tx.atWar : yearsBetween(r.lastEmbassy, ctx.year) < dipRules.embassyCooldown ? tx.embassyRecent : ''
+    case 'nap': return pirate || (r.war ? tx.atWar : hasTreaty(s, f, 'nap') ? tx.already : hasTreaty(s, f, 'alliance') ? tx.covered : needs(dipRules.nap.minEsteem))
+    case 'alliance': return pirate || (r.war ? tx.atWar : hasTreaty(s, f, 'alliance') ? tx.already : needs(dipRules.alliance.minEsteem))
+    case 'peace': return !r.war ? tx.notAtWar : condition === 'none' && esteem < dipRules.peace.minEsteem ? tx.peaceNeeds : ''
+    case 'demandTribute': return r.war ? tx.atWar : hasTreaty(s, f, 'tributeIn') || hasTreaty(s, f, 'tributeOut') || hasTreaty(s, f, 'client') ? tx.already : isAllied(s, f) ? tx.allied : ''
+    case 'payTribute': return r.war ? tx.atWar : hasTreaty(s, f, 'tributeOut') || hasTreaty(s, f, 'tributeIn') ? tx.already : ''
+    case 'client': return pirate || (hasTreaty(s, f, 'client') ? tx.already : isAllied(s, f) ? tx.covered
+      : ctx.world && powerRatio(ctx.world, f) < dipRules.client.minRatio ? tx.needsRatio : '')
+    case 'marriage': return pirate || (ctx.era < dipRules.marriage.fromEra ? tx.marriageEra : r.war ? tx.atWar : hasTreaty(s, f, 'marriage') ? tx.already : needs(dipRules.marriage.minEsteem))
     case 'declareWar': return r.war ? tx.alreadyWar : ''
-    case 'federate': return ctx.era !== dipRules.foederati.era ? tx.federateEra : r.war ? tx.atWar : hasTreaty(s, f, 'foederati') ? tx.already : r.attitude < dipRules.foederati.minAttitude ? tx.needsAttitude(dipRules.foederati.minAttitude) : ''
+    case 'annex': return annexable(s, f) ? '' : tx.noAnnex
   }
 }
 
-/** Probabilidad de aceptación (determinista; la tirada la hace `dipAction`). */
-export function acceptChance(a: DipAction, attitude: number, ratio: number, stance: DipStance, condition: PeaceCondition = 'none'): number {
-  const lean = stance === 'defensive' ? 0.1 : stance === 'aggressive' ? -0.15 : 0
+/** Probabilidad de aceptacion (determinista; la tirada la hace `dipAction`). */
+export function acceptChance(a: DipAction, esteem: number, ratio: number, traits: LiveTraits,
+  opts: { fides?: number; condition?: PeaceCondition; trader?: boolean; war?: boolean } = {}): number {
+  const pacifist = traits.temper <= dipRules.pacifist.max ? dipRules.pacifist.bonus : 0
+  const fides = clamp(((opts.fides ?? dipRules.fides.start) - dipRules.fides.estimateSpan) / 250, -0.2, 0.2)
   switch (a) {
-    case 'embassy': case 'declareWar': return 1
-    case 'allyMilitary': return clamp(0.3 + (attitude - dipRules.allyMilitary.minAttitude) / 150 + lean + (ratio - 1) * 0.1, 0.05, 0.95)
-    case 'allyCommercial': return clamp(0.4 + (attitude - dipRules.allyCommercial.minAttitude) / 150 + (stance === 'trader' ? 0.2 : 0), 0.05, 0.95)
-    case 'peace': return clamp(0.4 + attitude / 300 + (ratio - 1) * 0.3 + { none: 0, weTribute: 0.2, theyTribute: -0.25, hostages: -0.1 }[condition], 0.05, 0.95)
-    case 'demandTribute': return clamp(0.15 + (ratio - 1) * 0.45 + attitude / 400 + (stance === 'aggressive' ? -0.1 : 0), 0.02, 0.9)
+    case 'embassy': case 'declareWar': case 'annex': return 1
+    case 'nap': return clamp(0.45 + esteem / 200 + (ratio - 1) * 0.1 + pacifist + fides, 0.05, 0.95)
+    case 'alliance': return clamp(0.3 + (esteem - dipRules.alliance.minEsteem) / 150 + (ratio - 1) * 0.1 + pacifist + (opts.trader ? 0.1 : 0) + fides, 0.05, 0.95)
+    case 'peace': return clamp(0.4 + esteem / 300 + (ratio - 1) * 0.3 + fides + { none: 0, weTribute: 0.2, theyTribute: -0.25, hostages: 0.1 }[opts.condition ?? 'none'], 0.05, 0.95)
+    case 'demandTribute': return clamp(0.15 + (ratio - 1) * 0.45 + esteem / 400 + (traits.temper >= 4 ? -0.1 : 0), 0.02, 0.9)
     case 'payTribute': return 0.95
-    case 'hostages': return clamp(0.5 + attitude / 200, 0.05, 0.95)
-    case 'marriage': return clamp(0.3 + (attitude - dipRules.marriage.minAttitude) / 150, 0.05, 0.9)
-    case 'federate': return clamp(0.4 + attitude / 200 + (ratio < 1 ? 0.1 : 0), 0.05, 0.9)
+    case 'client': return clamp(0.25 + (ratio - dipRules.client.minRatio) * 0.6 + esteem / 300 + (opts.war ? 0.15 : 0) + fides, 0.05, 0.9)
+    case 'marriage': return clamp(0.3 + (esteem - dipRules.marriage.minEsteem) / 150 + fides, 0.05, 0.9)
   }
 }
-export const chanceFor = (s: DiplomacyState, f: FactionId, a: DipAction, world: World, condition: PeaceCondition = 'none') =>
-  acceptChance(a, relationOf(s, f).attitude, powerRatio(world, f), stanceOf(f), condition)
+export const chanceFor = (s: DiplomacyState, f: FactionId, a: DipAction, world: World, condition: PeaceCondition = 'none', year?: number) =>
+  acceptChance(a, esteemNow(s, f, year, world), powerRatio(world, f), traitsOf(s, f),
+    { fides: s.fides, condition, trader: factions[f].tendency === 'merchant', war: relationOf(s, f).war })
 
-const refuse = (s: DiplomacyState, f: FactionId, message: string, chance: number, penalty = 3): DipResult =>
-  ({ ok: true, accepted: false, slice: bump(s, f, -penalty), message, chance })
+/* ───────────── Romper pactos y atacar ───────────── */
 
-export function dipAction(s: DiplomacyState, f: FactionId, a: DipAction, ctx: DipCtx, condition: PeaceCondition = 'none'): DipResult {
+/** Coste en Fides de romper pactos (25 si alguno llevaba menos de 10 años; ×1,5 con pueblos leales). */
+export function breakCost(s: DiplomacyState, f: FactionId, kinds: readonly TreatyKind[], year: number): number {
+  const broken = relationOf(s, f).treaties.filter(t => kinds.includes(t.kind))
+  if (!broken.length) return 0
+  const early = broken.some(t => yearsBetween(t.since, year) < dipRules.fides.earlyYears)
+  const loss = early ? dipRules.fides.breakEarly : dipRules.fides.breakPact
+  return Math.round(traitsOf(s, f).loyalty >= 4 ? loss * dipRules.fides.loyalFactor : loss)
+}
+function breakPacts(s: DiplomacyState, f: FactionId, kinds: readonly TreatyKind[], year: number): { slice: DiplomacyState; loss: number } {
+  const loss = breakCost(s, f, kinds, year)
+  if (!loss) return { slice: s, loss: 0 }
+  return { slice: withFides(addEvent(dropTreaties(s, f, kinds), f, 'broke', year), -loss), loss }
+}
+/** Ataque romano (declaracion de guerra o batalla ofensiva): rompe todo, activa la guerra y cuesta Fides si habia pactos. */
+export function attackFaction(s: DiplomacyState, f: FactionId, year: number): { slice: DiplomacyState; loss: number } {
+  const hadTribute = hasTreaty(s, f, 'tributeOut')
+  const broken = breakPacts(s, f, pactKinds, year)
+  let slice = broken.slice
+  let loss = broken.loss
+  if (hadTribute) { slice = withFides(slice, -dipRules.fides.breakTribute); loss += dipRules.fides.breakTribute }
+  slice = dropTreaties(slice, f, ['tributeIn', 'tributeOut', 'client'])
+  slice = set(addEvent(slice, f, 'attack', year), f, { war: true })
+  return { slice: dropWarning(slice, f), loss }
+}
+/** Rompe un tratado concreto por decision del jugador. */
+export function breakTreaty(state: DiplomacyState, f: FactionId, kind: TreatyKind, ctx: Pick<DipCtx, 'year' | 'world'>): DipResult {
+  const s = normalizeDiplomacy(state)
   const name = tx.actor[f]
-  const stop = blocked(s, f, a, ctx)
+  if (!hasTreaty(s, f, kind)) return { ok: false, accepted: false, slice: s, message: tx.noTreaty }
+  let slice: DiplomacyState
+  let message: string
+  if (pactKinds.includes(kind)) {
+    const r = breakPacts(s, f, [kind], ctx.year)
+    slice = r.slice; message = tx.broke(name, kind, r.loss)
+  } else if (kind === 'tributeOut') {
+    slice = set(addEvent(withFides(dropTreaties(s, f, [kind]), -dipRules.fides.breakTribute), f, 'broke', ctx.year), f, { war: true })
+    message = tx.brokeTribute(name, dipRules.fides.breakTribute)
+  } else { slice = dropTreaties(s, f, [kind]); message = tx.released(name, kind) }
+  return { ok: true, accepted: true, slice: refresh(dropWarning(slice, f), f, ctx.year, ctx.world), message }
+}
+
+/* ───────────── Acciones del jugador ───────────── */
+
+export function dipAction(state: DiplomacyState, f: FactionId, a: DipAction, ctx: DipCtx, condition: PeaceCondition = 'none'): DipResult {
+  const s = ensureActors(state, ctx.era)
+  const name = tx.actor[f]
+  const stop = blocked(s, f, a, ctx, condition)
   if (stop) return { ok: false, accepted: false, slice: s, message: stop }
   const ratio = powerRatio(ctx.world, f)
-  const chance = chanceFor(s, f, a, ctx.world, condition)
-  const cost = actionCost(a, ctx.era)
-  const paid = (slice: DiplomacyState): DipResult => ({ ok: true, accepted: true, slice, message: '', chance, cost: cost ? { coins: cost } : undefined })
+  const chance = chanceFor(s, f, a, ctx.world, condition, ctx.year)
+  const cost = actionCost(a, ctx.era, condition)
+  const done = (slice: DiplomacyState, message: string, paid = true): DipResult =>
+    ({ ok: true, accepted: true, slice: refresh(slice, f, ctx.year, ctx.world), message, chance, cost: paid && cost ? { coins: cost } : undefined })
   const win = ctx.roll() < chance
-  const until = (years: number) => ctx.year + years
+  const until = (years: number) => ctx.year + years + (ctx.year < 0 && ctx.year + years >= 0 ? 1 : 0)
+  const signed = (slice: DiplomacyState) => addEvent(slice, f, 'signed', ctx.year)
+  const lost = (message: string, kind: DipEventKind = 'refused'): DipResult =>
+    ({ ok: true, accepted: false, slice: refresh(addEvent(s, f, kind, ctx.year), f, ctx.year, ctx.world), message, chance })
   switch (a) {
     case 'embassy': {
       const [lo, hi] = dipRules.embassyGain
       const gain = Math.round((lo + Math.floor(ctx.roll() * (hi - lo + 1))) * (1 + Math.max(0, ctx.mods?.diplomacy ?? 0)))
-      const slice = set(s, f, { lastEmbassy: ctx.year, attitude: clamp(relationOf(s, f).attitude + gain, -100, 100) })
-      return { ...paid(slice), message: tx.embassy(name, gain) }
+      const calmed = s.warnings[f] !== undefined
+      const slice = dropWarning(addEvent(set(s, f, { lastEmbassy: ctx.year }), f, 'embassy', ctx.year), f)
+      return done(slice, calmed ? tx.embassyCalm(name, gain) : tx.embassy(name, gain))
     }
-    case 'allyMilitary': case 'allyCommercial': {
-      if (!win) return refuse(s, f, tx.refused(name, a), chance)
-      const rule = a === 'allyMilitary' ? dipRules.allyMilitary : dipRules.allyCommercial
-      const kind: TreatyKind = a === 'allyMilitary' ? 'allianceMilitary' : 'allianceCommercial'
-      return { ...paid(bump(addTreaty(s, f, { kind, since: ctx.year, until: until(rule.years) }), f, 8)), message: tx.signed(name, kind) }
+    case 'nap': case 'alliance': {
+      if (!win) return lost(tx.refused(name, a))
+      const years = a === 'nap' ? dipRules.nap.years : dipRules.alliance.years
+      return done(signed(addTreaty(s, f, { kind: a, since: ctx.year, until: until(years) })), tx.signed(name, a))
     }
     case 'peace': {
-      if (!win) return refuse(s, f, tx.refused(name, a), chance, 1)
+      if (!win) return lost(tx.refused(name, a))
       let slice = set(s, f, { war: false })
-      slice = addTreaty(slice, f, { kind: 'peace', since: ctx.year, until: until(dipRules.peace.years) })
+      slice = addTreaty(slice, f, { kind: 'peace', since: ctx.year, until: until(dipRules.peace.years), ...(condition === 'hostages' ? { hostages: true } : {}) })
       if (condition === 'weTribute') slice = addTreaty(slice, f, { kind: 'tributeOut', since: ctx.year, until: until(dipRules.tribute.years), amount: tributeAmount(ctx.era, 1 / ratio) })
       if (condition === 'theyTribute') slice = addTreaty(slice, f, { kind: 'tributeIn', since: ctx.year, until: until(dipRules.tribute.years), amount: tributeAmount(ctx.era, ratio) })
-      if (condition === 'hostages') slice = addTreaty(slice, f, { kind: 'hostages', since: ctx.year, until: until(dipRules.hostages.years) })
-      return { ...paid(bump(slice, f, 15)), message: tx.peace(name, condition) }
+      return done(signed(slice), tx.peace(name, condition))
     }
     case 'demandTribute': {
-      if (!win) return refuse(s, f, tx.refused(name, a), chance, 10)
+      if (!win) return lost(tx.refused(name, a), 'demanded')
       const amount = tributeAmount(ctx.era, ratio)
-      return { ...paid(bump(addTreaty(s, f, { kind: 'tributeIn', since: ctx.year, until: until(dipRules.tribute.years), amount }), f, -12)), message: tx.tributeIn(name, amount) }
+      return done(addEvent(addTreaty(s, f, { kind: 'tributeIn', since: ctx.year, until: until(dipRules.tribute.years), amount }), f, 'demanded', ctx.year), tx.tributeIn(name, amount))
     }
     case 'payTribute': {
       const amount = tributeAmount(ctx.era, 1 / ratio)
-      return { ...paid(bump(addTreaty(s, f, { kind: 'tributeOut', since: ctx.year, until: until(dipRules.tribute.years), amount }), f, 10)), message: tx.tributeOut(name, amount) }
+      return done(addEvent(addTreaty(s, f, { kind: 'tributeOut', since: ctx.year, until: until(dipRules.tribute.years), amount }), f, 'paid', ctx.year), tx.tributeOut(name, amount))
     }
-    case 'hostages': {
-      if (!win) return refuse(s, f, tx.refused(name, a), chance)
-      return { ...paid(bump(addTreaty(s, f, { kind: 'hostages', since: ctx.year, until: until(dipRules.hostages.years) }), f, 10)), message: tx.signed(name, 'hostages') }
+    case 'client': {
+      if (!win) return lost(tx.refused(name, a))
+      const amount = clientTribute(ctx.era, ratio)
+      const slice = dropTreaties(set(s, f, { war: false }), f, ['tributeIn', 'tributeOut'])
+      return done(signed(addTreaty(slice, f, { kind: 'client', since: ctx.year, amount, loyalty: dipRules.client.start })), tx.client(name, amount))
     }
     case 'marriage': {
-      if (!win) return refuse(s, f, tx.refused(name, a), chance)
-      return { ...paid(bump(addTreaty(s, f, { kind: 'marriage', since: ctx.year }), f, 25)), message: tx.signed(name, 'marriage') }
+      if (!win) return lost(tx.refused(name, a))
+      return done(signed(addTreaty(s, f, { kind: 'marriage', since: ctx.year })), tx.signed(name, 'marriage'))
     }
+    case 'annex': return { ...done(dropTreaties(s, f, ['client']), tx.annexed(name), false), annexed: f, chance: 1 }
     case 'declareWar': {
-      const slice = set(dropTreaties(s, f, ['allianceMilitary', 'allianceCommercial', 'peace', 'hostages', 'marriage', 'tributeIn', 'tributeOut', 'foederati']), f, { war: true, attitude: Math.min(relationOf(s, f).attitude, dipRules.war.attitude) })
-      return { ok: true, accepted: true, slice, message: tx.war(name), chance: 1 }
-    }
-    case 'federate': {
-      if (!win) return refuse(s, f, tx.refused(name, a), chance)
-      return { ...paid(bump(addTreaty(s, f, { kind: 'foederati', since: ctx.year, amount: dipRules.foederati.troops }), f, 5)), message: tx.signed(name, 'foederati') }
+      const r = attackFaction(s, f, ctx.year)
+      return { ...done(r.slice, tx.war(name, r.loss), false), chance: 1 }
     }
   }
 }
 
 /** Respuesta a una exigencia de la IA. */
-export function answerDemand(s: DiplomacyState, id: number, accept: boolean, ctx: Pick<DipCtx, 'year' | 'era' | 'roll'>): DipResult {
-  const d = s.demands.find(x => x.id === id)
-  if (!d) return { ok: false, accepted: false, slice: s, message: tx.noDemand }
+export function answerDemand(state: DiplomacyState, id: number, accept: boolean, ctx: Pick<DipCtx, 'year' | 'era' | 'roll'>): DipResult {
+  const s0 = normalizeDiplomacy(state)
+  const d = s0.demands.find(x => x.id === id)
+  if (!d) return { ok: false, accepted: false, slice: s0, message: tx.noDemand }
   const name = tx.actor[d.from]
-  let slice: DiplomacyState = { ...s, demands: s.demands.filter(x => x !== d) }
+  let slice: DiplomacyState = { ...s0, demands: s0.demands.filter(x => x !== d) }
   if (accept) {
-    slice = bump(addTreaty(slice, d.from, { kind: 'tributeOut', since: ctx.year, until: ctx.year + dipRules.tribute.years, amount: d.amount }), d.from, 5)
-    return { ok: true, accepted: true, slice, message: tx.tributeOut(name, d.amount) }
+    slice = addEvent(addTreaty(slice, d.from, { kind: 'tributeOut', since: ctx.year, until: ctx.year + dipRules.tribute.years, amount: d.amount }), d.from, 'demanded', ctx.year)
+    return { ok: true, accepted: true, slice: withFides(slice, dipRules.fides.payDemand), message: tx.tributeOut(name, d.amount) }
   }
-  slice = bump(slice, d.from, dipRules.refuseAttitude)
-  const warlike = relationOf(slice, d.from).attitude < dipRules.aiWarBelow && ctx.roll() < 0.5
+  slice = addEvent(slice, d.from, 'demanded', ctx.year)
+  const temper = traitsOf(slice, d.from).temper
+  const warlike = temper >= 4 ? ctx.roll() < 0.5 : temper === 3 ? ctx.roll() < 0.25 : false
   if (warlike) slice = set(slice, d.from, { war: true })
   return { ok: true, accepted: false, slice, message: warlike ? tx.refusedWar(name) : tx.demandRefused(name) }
 }
 
-/** Modificadores globales de los tratados (comercio y diplomacia). */
-export function diplomacyMods(s: DiplomacyState): Mods {
-  const all = Object.values(s.relations).flatMap(r => r!.treaties.map(t => t.kind))
-  return sumMods(...all.map((k): Mods => k === 'allianceCommercial' ? { tradeIncome: dipRules.tradeMod }
-    : k === 'allianceMilitary' || k === 'marriage' ? { diplomacy: dipRules.diplomacyMod } : {}))
+/** Respuesta a una peticion de ayuda de un aliado. */
+export function answerRequest(state: DiplomacyState, id: number, accept: boolean, ctx: Pick<DipCtx, 'year' | 'era' | 'roll'> & { coins?: number }): DipResult {
+  const s0 = normalizeDiplomacy(state)
+  const q = s0.requests.find(x => x.id === id)
+  if (!q) return { ok: false, accepted: false, slice: s0, message: tx.noRequest }
+  const name = tx.actor[q.from]
+  const cost = helpCost(ctx.era)
+  if (accept && ctx.coins !== undefined && ctx.coins < cost) return { ok: false, accepted: false, slice: s0, message: tx.noCoins(cost) }
+  let slice: DiplomacyState = { ...s0, requests: s0.requests.filter(x => x !== q) }
+  if (accept) {
+    slice = addEvent(withFides(slice, dipRules.fides.helpAlly), q.from, 'helped', ctx.year)
+    return { ok: true, accepted: true, slice, message: tx.helpYes(name), cost: { coins: cost } }
+  }
+  slice = addEvent(withFides(slice, -dipRules.fides.ignoreAlly), q.from, 'ignored', ctx.year)
+  const breaks = hasTreaty(slice, q.from, 'alliance') && ctx.roll() < 0.5
+  if (breaks) slice = dropTreaties(slice, q.from, ['alliance'])
+  return { ok: true, accepted: false, slice, message: breaks ? tx.helpBreak(name) : tx.helpNo(name) }
 }
-/** Tropas federadas disponibles (era 7). */
-export const foederatiTroops = (s: DiplomacyState) =>
-  Object.values(s.relations).reduce((a, r) => a + r!.treaties.filter(t => t.kind === 'foederati').reduce((b, t) => b + (t.amount ?? 0), 0), 0)
+
+/* ───────────── Efectos de los tratados ───────────── */
+
+/** Modificadores globales de los tratados (comercio y diplomacia). */
+export function diplomacyMods(state: DiplomacyState): Mods {
+  const s = normalizeDiplomacy(state)
+  const mods: Mods[] = []
+  for (const [f, r] of Object.entries(s.relations) as [FactionId, Relation][])
+    for (const t of r.treaties) {
+      if (t.kind === 'alliance') mods.push({ diplomacy: dipRules.diplomacyMod }, factions[f].tendency === 'merchant' ? { tradeIncome: dipRules.tradeMod } : {})
+      else if (t.kind === 'marriage') mods.push({ diplomacy: dipRules.diplomacyMod })
+    }
+  return sumMods(...mods)
+}
+/** Tropas de pueblos clientes a tu disposicion. */
+export const clientTroops = (s: DiplomacyState) =>
+  Object.values(s.relations).reduce((a, r) => a + (r?.treaties ?? []).filter(t => t.kind === 'client').length * dipRules.client.troops, 0)
+/** Refuerzo de las guarniciones por aliados y clientes (fraccion, con tope). */
+export function supportBonus(state: DiplomacyState): number {
+  const s = normalizeDiplomacy(state)
+  const kinds = Object.values(s.relations).flatMap(r => (r?.treaties ?? []).map(t => t.kind))
+  return Math.min(dipRules.support.cap, kinds.filter(k => k === 'alliance').length * dipRules.support.alliance + kinds.filter(k => k === 'client').length * dipRules.support.client)
+}
 /** Denarios netos por año de los tributos (positivo = ingreso). */
 export const tributeBalance = (s: DiplomacyState) =>
-  Object.values(s.relations).reduce((a, r) => a + r!.treaties.reduce((b, t) => b + (t.kind === 'tributeIn' ? t.amount ?? 0 : t.kind === 'tributeOut' ? -(t.amount ?? 0) : 0), 0), 0)
+  Object.values(s.relations).reduce((a, r) => a + (r?.treaties ?? []).reduce((b, t) => b + (t.kind === 'tributeIn' || t.kind === 'client' ? t.amount ?? 0 : t.kind === 'tributeOut' ? -(t.amount ?? 0) : 0), 0), 0)
+
+/* ───────────── Batallas ───────────── */
+
+/** Reaccion a una batalla contra un pueblo: un ataque romano rompe pactos; ganar escarmienta, perder envalentona. */
+export function registerBattle(state: DiplomacyState, f: FactionId, kind: 'attack' | 'defend', romeWon: boolean, year: number): DiplomacyState {
+  let s = normalizeDiplomacy(state)
+  const name = tx.actor[f]
+  if (kind === 'attack' && (!relationOf(s, f).war || hasPact(s, f))) {
+    const r = attackFaction(s, f, year)
+    s = r.slice
+    if (r.loss) s = note(s, { text: tx.fidesLost(name, r.loss), tone: 'bad', faction: f })
+  }
+  const shifted = shiftTrait(s, f, 'temper', romeWon ? -1 : 1)
+  return shifted.changed ? note(shifted.slice, { text: tx.temperShift(name, romeWon ? -1 : 1), tone: romeWon ? 'good' : 'bad', faction: f }) : s
+}
+
+/* ───────────── Año diplomatico ───────────── */
+
+/** Probabilidad anual de que un pueblo con pacto lo traicione (0 si Roma no es vulnerable). */
+export function betrayChance(s: DiplomacyState, f: FactionId, year: number, world: World): number {
+  const r = relationOf(s, f)
+  const rules = dipRules.betray
+  if (r.treaties.some(t => t.kind === 'peace' && t.hostages)) return 0
+  const marriage = r.treaties.find(t => t.kind === 'marriage')
+  if (marriage && yearsBetween(marriage.since, year) < dipRules.marriage.immuneYears) return 0
+  const ratio = powerRatio(world, f)
+  const otherWar = Object.entries(s.relations).some(([g, x]) => g !== f && x?.war)
+  const weak = ratio < rules.weakRatio || !!world.abroad || otherWar
+  const lowFides = s.fides < dipRules.fides.low
+  if (!(weak || ratio < 1 || lowFides)) return 0
+  let p = rules.base[traitsOf(s, f).loyalty - 1]
+  if (weak) p *= rules.weak
+  if (lowFides) p *= rules.lowFides
+  if (marriage) p *= rules.marriage
+  if ((r.events ?? []).some(e => e.kind === 'embassy' && yearsBetween(e.year, year) < rules.calmYears)) p *= rules.calmed
+  return p
+}
+
+type Line = Chronicle & { rank: number; faction?: FactionId }
 
 export function resolveDiplomacyYear(ctx: YearContext, state: DiplomacyState, world: World): YearOutcome<DiplomacyState> {
-  const chronicle: Chronicle[] = [], signals: Signal[] = []
+  const lines: Line[] = [], signals: Signal[] = []
+  /** rank: 0 peligro · 1 aviso · 2 decision · 3 mundo · 4 exito · 5 informacion. */
+  const push = (text: string, tone: 'good' | 'bad' | 'neutral', rank: number, faction?: FactionId) => lines.push({ text, tone, rank, ...(faction ? { faction } : {}) })
   let s = ensureActors(state, ctx.era)
   let coins = 0
+  // noticias de entre turnos (batallas)
+  for (const n of s.notes) push(n.text, n.tone, n.tone === 'bad' ? 0 : 4, n.faction)
+  s = { ...s, notes: [] }
+  // cabecillas que cambian el caracter
+  for (const l of dipRules.leaders.filter(x => x.year === ctx.year && s.relations[x.faction])) {
+    for (const key of ['temper', 'loyalty'] as const) {
+      const d = l[key]
+      if (!d) continue
+      const r = shiftTrait(s, l.faction, key, d)
+      s = r.slice
+      if (r.changed) push(tx.leader(tx.actor[l.faction], key, d), (d > 0) === (key === 'temper') ? 'bad' : 'good', 3, l.faction)
+    }
+  }
   for (const f of Object.keys(s.relations) as FactionId[]) {
-    const r = relationOf(s, f), name = tx.actor[f], stance = stanceOf(f)
-    const ratio = powerRatio(world, f)
-    // tratados: caducidad y tributos
-    for (const t of r.treaties) {
+    const name = tx.actor[f]
+    // hechos antiguos fuera
+    s = set(s, f, { events: (relationOf(s, f).events ?? []).filter(e => fade(e, ctx.year) > 0) })
+    // tratados: caducidad, aviso de caducidad y tributos
+    for (const t of relationOf(s, f).treaties) {
       if (t.until !== undefined && ctx.year >= t.until) {
         s = dropTreaties(s, f, [t.kind])
-        chronicle.push({ text: tx.expired(name, t.kind), tone: 'neutral' })
-        if (t.kind === 'tributeIn') s = bump(s, f, -5)
-      } else coins += t.kind === 'tributeIn' ? t.amount ?? 0 : t.kind === 'tributeOut' ? -(t.amount ?? 0) : 0
+        push(tx.expired(name, t.kind), 'neutral', 5, f)
+        continue
+      }
+      if (t.until !== undefined && yearsBetween(ctx.year, t.until) === 1) push(tx.expiring(name, t.kind), 'neutral', 5, f)
+      if (t.kind === 'tributeIn' || t.kind === 'client') coins += t.amount ?? 0
+      else if (t.kind === 'tributeOut') coins -= t.amount ?? 0
     }
-    // deriva de actitud
-    const cur = relationOf(s, f)
-    const home = actors[f]?.attitude ?? 0
-    let drift = cur.attitude < home ? dipRules.drift : cur.attitude > home ? -dipRules.drift : 0
-    if (cur.war) drift = dipRules.warDrift
-    else if (stance === 'aggressive' && ratio < 1) drift -= 1
-    if (cur.treaties.some(t => t.kind === 'allianceCommercial') && stance === 'trader') drift += 1
-    if (cur.treaties.some(t => t.kind === 'marriage' || t.kind === 'hostages')) drift = Math.max(drift, 0)
-    let att = clamp(cur.attitude + drift, -100, 100)
-    if (!cur.war && cur.treaties.some(t => t.kind === 'allianceMilitary')) att = Math.max(att, dipRules.allianceFloor)
-    s = set(s, f, { attitude: att })
-    // los federados se rebelan si el trato es malo
-    if (hasTreaty(s, f, 'foederati') && att < dipRules.foederati.revoltBelow) {
-      s = set(dropTreaties(s, f, ['foederati']), f, { war: true })
-      chronicle.push({ text: tx.foederatiRevolt(name), tone: 'bad' })
-      signals.push('hostileArmy')
-      continue
+    // vasallaje: la lealtad sube o baja con tu fuerza y tu Fides
+    const client = treatyOf(s, f, 'client')
+    if (client) {
+      const ratio = powerRatio(world, f)
+      const before = client.loyalty ?? dipRules.client.start
+      const delta = (ratio >= dipRules.client.minRatio ? 2 : ratio >= 1 ? 0 : -3) + (s.fides < dipRules.fides.low ? -2 : 0) + (esteemOf(s, f, ctx.year, world).total >= 20 ? 1 : 0)
+      const now = clamp(before + delta, 0, 100)
+      if (now < dipRules.client.revoltBelow) {
+        s = set(dropTreaties(s, f, ['client']), f, { war: true })
+        push(tx.clientRevolt(name), 'bad', 0, f)
+        signals.push('hostileArmy')
+        continue
+      }
+      s = addTreaty(s, f, { ...client, loyalty: now })
+      if (before >= 40 && now < 40) push(tx.clientWarn(name, now), 'bad', 1, f)
+      if (before < dipRules.client.annexAt && now >= dipRules.client.annexAt) push(tx.clientAnnex(name, now), 'good', 4, f)
     }
-    // exigencias y guerra de la IA
+    const r = relationOf(s, f)
+    const pacts = r.treaties.filter(t => t.kind === 'peace' || t.kind === 'nap' || t.kind === 'alliance')
+    const bound = r.treaties.some(t => pactKinds.includes(t.kind) || t.kind === 'client')
+    // traicion con aviso previo de un año
+    if (!pacts.length) s = dropWarning(s, f)
+    else if (!r.war) {
+      const w = s.warnings[f]
+      if (w !== undefined) {
+        if (yearsBetween(w, ctx.year) >= 1) {
+          s = dropTreaties(set(dropWarning(s, f), f, { war: true }), f, ['peace', 'nap', 'alliance', 'marriage'])
+          push(tx.betrayal(name), 'bad', 0, f)
+          signals.push('hostileArmy')
+          s = refresh(s, f, ctx.year, world)
+          continue
+        }
+      } else {
+        const p = betrayChance(s, f, ctx.year, world)
+        if (p > 0 && ctx.roll() < p) {
+          const others = actorsOf(ctx.era).filter(g => g !== f)
+          const other = others.length ? others[Math.floor(ctx.roll() * others.length)] : undefined
+          s = { ...s, warnings: { ...s.warnings, [f]: ctx.year } }
+          push(tx.rumor(name, other ? tx.actor[other] : undefined), 'bad', 1, f)
+        }
+      }
+    }
+    s = refresh(s, f, ctx.year, world)
     const now = relationOf(s, f)
-    if (now.war || isAllied(s, f) || hasTreaty(s, f, 'peace')) continue
-    if (att < dipRules.aiWarBelow && stance === 'aggressive' && ctx.roll() < dipRules.aiWarChance) {
-      s = set(s, f, { war: true })
-      chronicle.push({ text: tx.aiWar(name), tone: 'bad' })
-      signals.push('hostileArmy')
-    } else if (stance === 'aggressive' && att < dipRules.demandAttitude && ratio < 1 && !s.demands.some(d => d.from === f) && ctx.roll() < dipRules.demandChance) {
-      const amount = tributeAmount(ctx.era, 1 / ratio)
-      s = { ...s, nextDemand: s.nextDemand + 1, demands: [...s.demands, { id: s.nextDemand, from: f, amount, year: ctx.year, deadline: ctx.year + dipRules.demandYears }] }
-      chronicle.push({ text: tx.demand(name, amount), tone: 'bad' })
+    const traits = traitsOf(s, f)
+    // guerra, exigencias y peticiones de ayuda de la IA
+    if (now.war) continue
+    const weak = powerRatio(world, f) < dipRules.aiWar.weakRatio
+    if (!bound) {
+      let p = now.attitude < dipRules.aiWar.esteemBelow ? dipRules.aiWar.base[traits.temper - 1]
+        : traits.temper === 5 && weak ? dipRules.aiWar.base[4] : 0
+      if (weak) p *= dipRules.aiWar.weak
+      if (p > 0 && ctx.roll() < p) {
+        s = set(s, f, { war: true })
+        push(tx.aiWar(name), 'bad', 0, f)
+        signals.push('hostileArmy')
+      } else if (traits.temper >= dipRules.demand.fromTemper && now.attitude < dipRules.demand.esteemBelow && powerRatio(world, f) < 1
+        && !s.demands.some(d => d.from === f) && !hasTreaty(s, f, 'tributeIn') && !hasTreaty(s, f, 'tributeOut') && ctx.roll() < dipRules.demand.chance) {
+        const amount = tributeAmount(ctx.era, 1 / powerRatio(world, f))
+        s = { ...s, nextDemand: s.nextDemand + 1, demands: [...s.demands, { id: s.nextDemand, from: f, amount, year: ctx.year, deadline: ctx.year + dipRules.demand.years }] }
+        push(tx.demand(name, amount), 'bad', 2, f)
+        signals.push('choice')
+      }
+    } else if (isAllied(s, f) && !s.requests.some(q => q.from === f)
+      && ctx.roll() < dipRules.help.chancePerYear[traits.loyalty >= dipRules.help.loyalFrom ? 1 : 0]) {
+      const others = actorsOf(ctx.era).filter(g => g !== f && !hasTreaty(s, g, 'alliance'))
+      const against = others.length ? others[Math.floor(ctx.roll() * others.length)] : undefined
+      s = { ...s, nextDemand: s.nextDemand + 1, requests: [...s.requests, { id: s.nextDemand, from: f, ...(against ? { against } : {}), year: ctx.year, deadline: ctx.year + dipRules.help.years }] }
+      push(tx.helpAsk(name, against ? tx.actor[against] : undefined), 'neutral', 2, f)
       signals.push('choice')
     }
   }
-  // exigencias sin respuesta = rechazo
+  // exigencias y peticiones sin respuesta = rechazo
   for (const d of s.demands.filter(x => ctx.year >= x.deadline)) {
     const res = answerDemand(s, d.id, false, ctx)
     s = res.slice
-    chronicle.push({ text: res.message, tone: 'bad' })
+    push(res.message, 'bad', 0, d.from)
     if (atWar(s, d.from)) signals.push('hostileArmy')
   }
-  return { slice: s, stock: coins ? { coins } : undefined, chronicle, signals: [...new Set(signals)] }
+  for (const q of s.requests.filter(x => ctx.year >= x.deadline)) {
+    const res = answerRequest(s, q.id, false, ctx)
+    s = res.slice
+    push(res.message, 'bad', 1, q.from)
+  }
+  // Fides: sube por cumplir pactos y se recupera despacio
+  const bound = Object.values(s.relations).some(r => (r?.treaties ?? []).some(t => pactKinds.includes(t.kind) || t.kind === 'client'))
+  const level = fidesLevel(s.fides)
+  s = withFides(s, bound ? dipRules.fides.keepPerYear : dipRules.fides.recoverPerYear)
+  if (level !== fidesLevel(s.fides)) push(tx.fidesLevel(fidesLevel(s.fides)), fidesLevel(s.fides) === 'low' ? 'bad' : 'good', fidesLevel(s.fides) === 'low' ? 1 : 4)
+  // como mucho `maxNews` lineas: lo grave primero y el resto agrupado
+  lines.sort((a, b) => a.rank - b.rank)
+  const shown: Chronicle[] = lines.slice(0, dipRules.maxNews).map(l => ({ text: l.text, tone: l.tone, ...(l.faction ? { faction: l.faction } : {}) }))
+  if (lines.length > dipRules.maxNews) shown.push({ text: tx.more(lines.length - dipRules.maxNews), tone: 'neutral' })
+  return { slice: s, stock: coins ? { coins } : undefined, chronicle: shown, signals: [...new Set(signals)] }
 }
 
 export function validateDiplomacy(s: DiplomacyState): string[] {
   const errors: string[] = []
-  for (const [f, r] of Object.entries(s.relations) as [FactionId, Relation][]) {
+  const known = new Set<string>([...treatyKinds, ...Object.keys(legacyKinds)])
+  for (const [f, r] of Object.entries(s.relations ?? {}) as [FactionId, Relation][]) {
     if (!factionIds.includes(f)) errors.push(`pueblo desconocido: ${f}`)
     if (typeof r.attitude !== 'number' || r.attitude < -100 || r.attitude > 100) errors.push(`actitud fuera de rango: ${f}`)
-    const kinds = r.treaties.map(t => t.kind)
+    const treaties = r.treaties ?? []
+    const kinds: string[] = treaties.map(t => t.kind)
     if (new Set(kinds).size !== kinds.length) errors.push(`tratado repetido: ${f}`)
-    for (const t of r.treaties) {
-      if (!treatyKinds.includes(t.kind)) errors.push(`tratado desconocido: ${f}`)
+    for (const t of treaties) {
+      if (!known.has(t.kind)) errors.push(`tratado desconocido: ${f}`)
       if (t.until !== undefined && t.until < t.since) errors.push(`tratado con plazo inválido: ${f}`)
+      if (t.loyalty !== undefined && (t.loyalty < 0 || t.loyalty > 100)) errors.push(`lealtad de cliente fuera de rango: ${f}`)
     }
-    if (r.war && kinds.some(k => k === 'peace' || k === 'allianceMilitary' || k === 'allianceCommercial')) errors.push(`guerra con paz o alianza: ${f}`)
+    if (r.war && kinds.some(k => ['peace', 'nap', 'alliance', 'marriage', 'allianceMilitary', 'allianceCommercial'].includes(k))) errors.push(`guerra con paz o alianza: ${f}`)
     if (kinds.includes('tributeIn') && kinds.includes('tributeOut')) errors.push(`tributo en ambos sentidos: ${f}`)
-    if (kinds.includes('foederati') && r.war) errors.push(`foederati en guerra: ${f}`)
+    if ((kinds.includes('client') || kinds.includes('foederati')) && r.war) errors.push(`cliente en guerra: ${f}`)
   }
-  for (const d of s.demands) if (!s.relations[d.from]) errors.push(`exigencia de un pueblo sin relación: ${d.from}`)
+  if (s.fides !== undefined && (typeof s.fides !== 'number' || s.fides < 0 || s.fides > 100)) errors.push('Fides fuera de rango')
+  for (const [f, t] of Object.entries(s.traits ?? {}) as [FactionId, LiveTraits][])
+    if (!factionIds.includes(f) || ![t.loyalty, t.temper].every(v => Number.isInteger(v) && v >= 1 && v <= 5)) errors.push(`rasgos inválidos: ${f}`)
+  for (const d of s.demands ?? []) if (!s.relations[d.from]) errors.push(`exigencia de un pueblo sin relación: ${d.from}`)
+  for (const q of s.requests ?? []) if (!s.relations[q.from]) errors.push(`petición de un pueblo sin relación: ${q.from}`)
   return errors
 }

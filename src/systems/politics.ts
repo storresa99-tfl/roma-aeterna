@@ -11,7 +11,7 @@ import { allUnits, armyPower, countUnits, legacyTroops, type ArmyState, type For
 import { storageCaps } from '../game/city'
 import type { Era, FactionId, Mods, RegionId } from '../game/contracts'
 import {
-  atWar, diplomacyMods, ensureActors, relationOf, resolveDiplomacyYear, startDiplomacy, validateDiplomacy,
+  atWar, diplomacyMods, ensureActors, normalizeDiplomacy, registerBattle, relationOf, resolveDiplomacyYear, startDiplomacy, validateDiplomacy,
   type DiplomacyState, type World,
 } from '../game/diplomacy'
 import {
@@ -23,9 +23,10 @@ import {
   type Facts, type SenateResult, type SenateState,
 } from '../game/senate'
 import type { State } from '../game/types'
-import { diplomacyPanel, handleDiploAction, type DipEnv } from '../ui/diplomacy-panel'
+import { diplomacyPanel, handleDiploAction, type DipEnv, type DipView } from '../ui/diplomacy-panel'
 import { handleHeroAction, heroesPanel, type HeroEnv } from '../ui/heroes-panel'
 import { handleSenateAction, senatePanel, type SenateEnv } from '../ui/senate-panel'
+import { applyEventEffects } from './world'
 import {
   eraIndex, globalMods, registerPage, registerSystem, seededRoll, sliceOf, withSlice,
   type BattleOutcome, type PageResult, type UiContext,
@@ -81,10 +82,10 @@ function treatiesOf(state: State): Facts['treaties'] {
   const d = state.systems.diplomacy
   if (!isObject(d) || !isObject(d.relations)) return []
   const out: { faction: FactionId; kind: 'peace' | 'alliance' }[] = []
-  for (const [f, r] of Object.entries(d.relations as DiplomacyState['relations']) as [FactionId, DiplomacyState['relations'][FactionId]][]) {
+  for (const [f, r] of Object.entries(normalizeDiplomacy(d as unknown as DiplomacyState).relations) as [FactionId, DiplomacyState['relations'][FactionId]][]) {
     for (const t of r?.treaties ?? []) {
       if (t.kind === 'peace') out.push({ faction: f, kind: 'peace' })
-      else if (t.kind === 'allianceMilitary' || t.kind === 'allianceCommercial') out.push({ faction: f, kind: 'alliance' })
+      else if (t.kind === 'alliance') out.push({ faction: f, kind: 'alliance' })
     }
   }
   return out
@@ -111,7 +112,19 @@ export function dipWorld(state: State, mods: Mods = {}): World {
     const v = Math.round(curveAt(factions[f].strength, state.year))
     if (v > 0) power[f] = v
   }
-  return { ourPower: Math.max(1, Math.round(Math.max(army, legacy))), power }
+  // Frontera: pueblos en cuya región hay un ejército romano; «lejos»: ejército fuera de tus regiones.
+  const w = state.systems.world
+  const owners = isObject(w) && isObject(w.regions) ? w.regions as Record<string, { owner?: string } | undefined> : {}
+  const mine = new Set(ownedRegions(state))
+  const border: Partial<Record<FactionId, boolean>> = {}
+  let abroad = false
+  for (const f of forcesOf(state)) {
+    if (!f?.location) continue
+    const owner = owners[f.location]?.owner
+    if (owner && owner !== 'rome' && owner !== 'free') border[owner as FactionId] = true
+    if (!mine.has(f.location)) abroad = true
+  }
+  return { ourPower: Math.max(1, Math.round(Math.max(army, legacy))), power, border, abroad }
 }
 
 /** Efectos con nombre de héroes activos y de leyes, para que otros sistemas (ejército, mundo, comercio) los lean. */
@@ -131,13 +144,21 @@ registerSystem({
   validate: v => { try { return isObject(v) && validateDiplomacy(v as DiplomacyState).length === 0 } catch { return false } },
   mods: state => diplomacyMods(sliceOf<DiplomacyState>(state, 'diplomacy')),
   year: (state, ctx) => {
-    const out = resolveDiplomacyYear(ctx, sliceOf<DiplomacyState>(state, 'diplomacy'), dipWorld(state, ctx.mods))
+    const out = resolveDiplomacyYear(ctx, ensureActors(sliceOf<DiplomacyState>(state, 'diplomacy'), ctx.era), dipWorld(state, ctx.mods))
     return { state: addCoins(withSlice(state, 'diplomacy', out.slice), out.stock?.coins ?? 0), chronicle: out.chronicle, signals: out.signals }
+  },
+  onBattle: (state, outcome) => {
+    const f = outcome.enemy.faction
+    if (!f) return state
+    return withSlice(state, 'diplomacy', registerBattle(sliceOf<DiplomacyState>(state, 'diplomacy'), f, outcome.kind, outcome.won, state.year))
   },
   pending: state => {
     const y = lastYear(state)
-    return sliceOf<DiplomacyState>(state, 'diplomacy').demands.filter(d => d.year === y)
-      .map(d => ({ page: 'diplomacy', value: '', label: `${uiText.diplo.demands}: ${d.amount}` }))
+    const d = normalizeDiplomacy(sliceOf<DiplomacyState>(state, 'diplomacy'))
+    return [
+      ...d.demands.filter(x => x.year === y).map(x => ({ page: 'diplomacy', value: x.from, label: `${uiText.diplo.demands}: ${x.amount}` })),
+      ...d.requests.filter(x => x.year === y).map(x => ({ page: 'diplomacy', value: x.from, label: uiText.diplo.requests })),
+    ]
   },
 })
 
@@ -275,34 +296,53 @@ registerPage({
 })
 
 /* — Diplomacia — */
-type DipView = { confirmWar?: FactionId }
 const dipEnv = (state: State, ui: UiContext, v: DipView): DipEnv => {
   const mods = globalMods(state)
-  return { era: eraIndex(state.year) as Era, year: state.year, coins: state.stock.coins, world: dipWorld(state, mods), roll: ui.roll, mods, confirmWar: v.confirmWar }
+  return { ...v, era: eraIndex(state.year) as Era, year: state.year, coins: state.stock.coins, world: dipWorld(state, mods), roll: ui.roll, mods }
 }
 
 registerPage({
   id: 'diplomacy', prefixes: ['diplo-'],
   title: () => uiText.diplo.title,
-  render: (state, _value, ui) => {
+  render: (state, value, ui) => {
+    const v = view<DipView>(ui, 'diplomacy', {})
+    // Una noticia abre la ficha del pueblo (el valor con el que se abre la página se aplica una vez).
+    if (value !== (v.seen ?? '')) { v.seen = value; if (value) { v.open = value as FactionId; v.why = v.more = false } }
     const slice = ensureActors(sliceOf<DiplomacyState>(state, 'diplomacy'), eraIndex(state.year))
-    return diplomacyPanel(slice, dipEnv(state, ui, view<DipView>(ui, 'diplomacy', {})))
+    return diplomacyPanel(slice, dipEnv(state, ui, v))
   },
   click: (action, value, state, ui) => {
     if (!has(state, 'diplomacy')) return undefined
     const v = view<DipView>(ui, 'diplomacy', {})
-    const [f, step] = value.split('/')
+    if (action === 'diplo-open') { v.open = (value || undefined) as FactionId | undefined; v.why = v.more = false; v.confirmWar = v.confirmBreak = undefined; return {} }
+    if (action === 'diplo-why') { v.why = !v.why; return {} }
+    if (action === 'diplo-more') { v.more = !v.more; return {} }
+    if (action === 'diplo-fides') { v.fides = !v.fides; return {} }
+    const [f, step, third] = value.split('/')
     let command = action, val = value
     if (action === 'diplo-war' || (action === 'diplo-act' && step === 'declareWar')) {
       // Declarar la guerra se confirma en dos pasos: primero se pide, luego se confirma.
+      v.confirmBreak = undefined
       if (action === 'diplo-act' || step === 'ask') { v.confirmWar = f as FactionId; return {} }
       v.confirmWar = undefined
       if (step !== 'yes') return {}
       command = 'diplo-act'; val = `${f}/declareWar`
-    } else v.confirmWar = undefined
+    } else if (action === 'diplo-break') {
+      v.confirmWar = undefined
+      if (third === 'ask') { v.confirmBreak = `${f}/${step}`; return {} }
+      v.confirmBreak = undefined
+      if (third !== 'yes') return {}
+    } else { v.confirmWar = v.confirmBreak = undefined }
     const slice = ensureActors(sliceOf<DiplomacyState>(state, 'diplomacy'), eraIndex(state.year))
     const r = handleDiploAction(slice, command, val, dipEnv(state, ui, v))
     if (!r.ok) return toast(r.message, false)
-    return { state: addCoins(withSlice(state, 'diplomacy', r.slice), -(r.cost?.coins ?? 0)), ...toast(r.message, r.accepted ? true : 'info') }
+    let next = addCoins(withSlice(state, 'diplomacy', r.slice), -(r.cost?.coins ?? 0))
+    // Anexionar un cliente: sus regiones pasan a ser provincias romanas.
+    if (r.annexed) {
+      const owned = Object.entries((next.systems.world as { regions?: Record<string, { owner?: string }> } | undefined)?.regions ?? {})
+        .filter(([, st]) => st.owner === r.annexed).map(([id]) => id as RegionId)
+      if (owned.length) next = applyEventEffects(next, { conquer: owned })
+    }
+    return { state: next, ...toast(r.message, r.accepted ? true : 'info') }
   },
 })

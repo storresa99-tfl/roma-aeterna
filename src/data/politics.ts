@@ -145,6 +145,7 @@ export const actors: Partial<Record<FactionId, Actor>> = {
   etruscans: { stance: 'trader', attitude: -10, strength: 55, eras: [0, 1] },
   latins: { stance: 'defensive', attitude: 15, strength: 40, eras: [0, 1] },
   sabines: { stance: 'aggressive', attitude: -10, strength: 35, eras: [0] },
+  volsci: { stance: 'aggressive', attitude: -15, strength: 40, eras: [1] },
   samnites: { stance: 'aggressive', attitude: -20, strength: 55, eras: [1] },
   gauls: { stance: 'aggressive', attitude: -25, strength: 60, eras: [1, 3] },
   italiots: { stance: 'trader', attitude: 5, strength: 40, eras: [1] },
@@ -156,6 +157,7 @@ export const actors: Partial<Record<FactionId, Actor>> = {
   numidians: { stance: 'defensive', attitude: 5, strength: 45, eras: [2] },
   pontus: { stance: 'aggressive', attitude: -20, strength: 65, eras: [3] },
   germans: { stance: 'aggressive', attitude: -25, strength: 60, eras: [3, 4] },
+  pirates: { stance: 'aggressive', attitude: -30, strength: 40, eras: [3] },
   parthia: { stance: 'defensive', attitude: -10, strength: 80, eras: [3, 4] },
   dacians: { stance: 'aggressive', attitude: -20, strength: 55, eras: [4] },
   britons: { stance: 'defensive', attitude: -10, strength: 40, eras: [4] },
@@ -170,12 +172,47 @@ export const actors: Partial<Record<FactionId, Actor>> = {
   eastRome: { stance: 'trader', attitude: 10, strength: 80, eras: [6] },
 }
 
+/** Reglas de la diplomacia (DIPLOMACIA.md §3–§5). Todo lo numérico vive aquí. */
 export const dipRules = {
-  embassyBase: 40, embassyPerEra: 20, embassyGain: [6, 12] as [number, number], embassyCooldown: 2,
-  allyMilitary: { minAttitude: 25, years: 20, cost: 100 }, allyCommercial: { minAttitude: 10, years: 20, cost: 80 },
-  peace: { years: 10, minAttitude: -60 }, tribute: { years: 15, base: 40 }, hostages: { years: 10, minAttitude: 0, cost: 30 },
-  marriage: { minAttitude: 30, fromEra: 3 as Era, cost: 200 }, foederati: { era: 6 as Era, minAttitude: 15, troops: 400, revoltBelow: -10 },
-  war: { attitude: -40 }, drift: 1, warDrift: -1, allianceFloor: 20, tradeMod: 0.05, diplomacyMod: 0.04,
-  demandChance: 0.06, demandAttitude: -15, demandYears: 3, refuseAttitude: -15, ratioRange: [0.5, 2] as [number, number],
-  aiWarBelow: -55, aiWarChance: 0.08,
+  embassyBase: 40, embassyPerEra: 20, embassyGain: [3, 6] as [number, number], embassyCooldown: 1,
+  nap: { years: 10, minEsteem: 0 },
+  alliance: { years: 20, minEsteem: 40, cost: 100 },
+  peace: { years: 10, minEsteem: -40 },
+  tribute: { years: 10, base: 40 },
+  hostages: { cost: 30 },
+  client: { minRatio: 1.5, troops: 400, start: 60, revoltBelow: 25, annexAt: 90, tributeShare: 0.6 },
+  marriage: { minEsteem: 30, fromEra: 4 as Era, cost: 200, immuneYears: 15 },
+  war: { esteem: -40 },
+  tradeMod: 0.05, diplomacyMod: 0.04, ratioRange: [0.5, 2] as [number, number],
+  /** Estima (−100…100): suma de motivos que se recalcula cada año. */
+  esteem: {
+    temper: [10, 5, 0, -5, -10] as number[], nap: 5, peace: 5, alliance: 15, marriage: 25, hostages: 5,
+    power: 10, powerSlope: 20, border: -10, fides: 10, stages: [-60, -20, 20, 60] as number[],
+  },
+  /** Hechos recientes: efecto sobre la estima, que se diluye linealmente en `years`. */
+  events: {
+    embassy: { delta: 3, years: 5 }, signed: { delta: 8, years: 5 }, paid: { delta: 5, years: 5 }, helped: { delta: 10, years: 10 },
+    attack: { delta: -15, years: 10 }, broke: { delta: -20, years: 10 }, ignored: { delta: -10, years: 10 },
+    refused: { delta: -3, years: 3 }, demanded: { delta: -10, years: 5 },
+  },
+  /** Fides de Roma (0–100). */
+  fides: { start: 60, keepPerYear: 2, recoverPerYear: 1, helpAlly: 5, payDemand: 2, breakPact: 15, breakEarly: 25, earlyYears: 10, ignoreAlly: 10,
+    breakTribute: 8, loyalFactor: 1.5, low: 35, high: 70, estimateSpan: 50 },
+  /** Probabilidad anual de traición por lealtad (1…5), antes de los factores de contexto. */
+  betray: { base: [0.08, 0.04, 0.015, 0.005, 0.001] as number[], weak: 2, lowFides: 1.5, marriage: 0.3, calmed: 0.5, calmYears: 2, weakRatio: 0.8 },
+  /** Probabilidad anual de declarar la guerra por temperamento (1…5), con estima < `esteemBelow`. */
+  aiWar: { base: [0, 0.01, 0.03, 0.06, 0.1] as number[], esteemBelow: -20, weak: 2, weakRatio: 0.8 },
+  demand: { chance: 0.06, esteemBelow: -15, years: 3, fromTemper: 3 },
+  help: { chancePerYear: [0.25, 0.33] as [number, number], loyalFrom: 4, years: 3, costBase: 30, esteem: 10 },
+  pacifist: { max: 2, bonus: 0.2 },
+  /** Apoyo a la guarnición de Roma: fracción por aliado / cliente, con tope. */
+  support: { alliance: 0.08, client: 0.04, cap: 0.3 },
+  /** Cabecillas que cambian el carácter de un pueblo en un año concreto [VALIDAR fechas]. */
+  leaders: [
+    { faction: 'carthage', year: -221, temper: 1 }, { faction: 'numidians', year: -112, loyalty: -1 },
+    { faction: 'dacians', year: 87, temper: 1 }, { faction: 'goths', year: 376, temper: 1 }, { faction: 'huns', year: 434, temper: 1 },
+  ] as { faction: FactionId; year: number; temper?: 1 | -1; loyalty?: 1 | -1 }[],
+  maxNews: 6,
+  /** Pueblos que solo aceptan paz y rescate (sin pactos, aliados ni clientes). */
+  paceOnly: ['pirates'] as FactionId[],
 }

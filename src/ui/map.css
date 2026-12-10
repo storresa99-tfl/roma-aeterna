@@ -1,11 +1,14 @@
-/* Mapa del mundo y tarjetas de esdeveniment. Todo va bajo .map y .event; usa las variables de style.css. */
+/* Mapa del mundo romano (gouache sobre geografía real) y ficha de región. Todo va bajo .map; usa las variables de style.css. */
 .map {
-  --map-sea-a: #b5c9bd;
-  --map-sea-b: #9fb8ae;
-  --map-land-a: #ecdcb2;
-  --map-land-b: #dcc58f;
-  --map-coast: #8a6a3f;
+  --map-sea-a: #a9cbc4;
+  --map-sea-b: #8fb8b5;
+  --map-shallow: #c2ddd2;
+  --map-land: #efe0b7;
+  --map-land-edge: #d7b977;
+  --map-halo: #f6ecd0;
+  --map-coast: #6f4e2c;
   --map-ink: #4a3523;
+  --map-river: #5f9db3;
   --map-own: #c9962f;
   --map-foe: #8c2f27;
   position: relative;
@@ -19,36 +22,89 @@
   user-select: none;
 }
 [data-theme="dark"] .map, .theme-dark .map {
-  --map-sea-a: #34463f; --map-sea-b: #2b3a35; --map-land-a: #6b5a3c; --map-land-b: #54452c; --map-coast: #bda06a; --map-ink: #f6e5c7;
+  --map-sea-a: #2f4540; --map-sea-b: #263832; --map-shallow: #3a5650; --map-land: #8a7650; --map-land-edge: #6d5a36; --map-halo: #3b3224;
+  --map-coast: #d8bf88; --map-ink: #f6e5c7; --map-river: #7fb5c8;
 }
 .map .map-svg { display: block; position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
 .map .map-svg:active { cursor: grabbing; }
-.map .map-coast path { fill: none; stroke: var(--map-coast); stroke-width: 3; stroke-linejoin: round; opacity: .85; }
-.map .map-ground path { fill: url(#map-land-grad); stroke: none; }
-.map .map-water { fill: url(#map-sea-grad); stroke: var(--map-coast); stroke-width: 2; stroke-linejoin: round; }
-.map .map-seanames text { fill: var(--map-ink); opacity: .22; font: italic 600 22px Georgia, serif; letter-spacing: .2em; text-anchor: middle; pointer-events: none; }
-.map .map-link { stroke: var(--map-ink); stroke-width: 1.2; opacity: .3; vector-effect: non-scaling-stroke; }
-.map .map-sea-link { stroke: #3d6f86; stroke-width: 1.4; stroke-dasharray: 5 5; opacity: .55; vector-effect: non-scaling-stroke; }
+.map .map-svg path, .map .map-svg use, .map .map-svg text { pointer-events: none; }
+.map .map-svg .map-cell, .map .map-svg .map-region, .map .map-svg .map-region * { pointer-events: auto; }
+.map .map-svg .map-region .map-label, .map .map-svg .map-region .map-glyph, .map .map-svg .map-region .map-flag * { pointer-events: none; }
+
+/* Mar y costa: franja de aguas someras, tinta sepia y lavado interior ocre */
+.map .map-shallow use { fill: none; stroke: var(--map-shallow); stroke-linejoin: round; }
+.map .map-shallow .s3 { stroke-width: 26; opacity: .22; }
+.map .map-shallow .s2 { stroke-width: 15; opacity: .35; }
+.map .map-shallow .s1 { stroke-width: 7; opacity: .55; }
+.map .map-waves { fill: none; stroke: #5d8f93; stroke-width: .9; stroke-linecap: round; opacity: .5; }
+.map .map-ground { fill: var(--map-land); stroke: none; }
+.map .map-inner { fill: none; stroke: var(--map-land-edge); stroke-width: 12; stroke-linejoin: round; opacity: .5; }
+.map .map-coast { fill: none; stroke: var(--map-coast); stroke-width: 1.15; stroke-linejoin: round; stroke-linecap: round; opacity: .9; }
+.map .map-seanames text, .map .map-rangenames text, .map .map-rivernames text { font-family: Georgia, "Times New Roman", serif; font-style: italic; text-anchor: middle; }
+.map .map-seanames text { fill: #3d6a73; opacity: .55; letter-spacing: .14em; }
+.map .map-rangenames text { fill: #5b4326; opacity: .6; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; font-style: normal; font-size: 9px !important; }
+.map .map-rivernames text { fill: #3b6f86; opacity: .8; letter-spacing: .06em; }
+.map .map-rivernames, .map .map-rangenames { display: none; }
+.map.map-near .map-rivernames, .map:not(.map-far) .map-rangenames { display: inline; }
+
+/* Relieve: desiertos, cordilleras, vegas y deltas lavados; ríos azules que engrosan hacia la desembocadura; lagos */
+.map .map-deserts { fill: #d9b46a; opacity: .38; }
+.map .map-desertdots { fill: none; stroke: #a8823f; stroke-width: 1.1; stroke-linecap: round; opacity: .55; }
+.map .map-deltas { fill: #a8b56a; opacity: .5; }
+.map .map-fertile { fill: none; stroke: #a8b56a; stroke-width: 7; stroke-linecap: round; stroke-linejoin: round; opacity: .5; }
+.map .map-ranges { fill: #a98f5f; opacity: .26; stroke: #a98f5f; stroke-width: 3; stroke-linejoin: round; }
+.map .map-lakes { fill: var(--map-sea-b); stroke: var(--map-coast); stroke-width: .8; stroke-linejoin: round; }
+.map .map-river { fill: none; stroke: var(--map-river); stroke-linecap: round; stroke-linejoin: round; }
+.map .map-river.r0 { stroke-width: .8; opacity: .85; }
+.map .map-river.r1 { stroke-width: 1.35; }
+.map .map-river.r2 { stroke-width: 2; }
+.map .map-peaks { fill: #f3e6c1; stroke: #6a4d2c; stroke-width: .5; stroke-linejoin: round; stroke-linecap: round; }
+.map .map-peaks.p2 { display: none; }
+.map:not(.map-far) .map-peaks.p2 { display: inline; }
+.map .map-trees { display: none; stroke-width: .5; stroke-linejoin: round; }
+.map:not(.map-far) .map-trees { display: inline; }
+.map .map-trees.d { fill: #8da35a; stroke: #4f6330; opacity: .85; }
+.map .map-trees.c { fill: #5f8a57; stroke: #35552f; opacity: .9; }
+
+/* Con pintura base (public/art/map/world.webp) el vector decorativo se oculta: quedan los territorios, las fichas y la ficha */
+.map .map-art { display: none; pointer-events: none; }
+.map.map-painted .map-art { display: inline; }
+.map.map-painted :is(.map-sea, .map-shallow, .map-waves, .map-ground, .map-inner, .map-deserts, .map-deltas, .map-fertile, .map-ranges, .map-desertdots, .map-lakes,
+  .map-river, .map-coast, .map-trees, .map-peaks, .map-seanames, .map-rangenames, .map-rivernames) { display: none !important; }
+.map.map-painted .map-cell { fill-opacity: .2; }
+.map.map-painted .map-cell.own { fill-opacity: .3; }
+.map.map-painted .map-cell.free { fill-opacity: .06; }
+.map.map-painted .map-cell.sel { fill-opacity: .4; }
+
+/* Territorios: lavado del color del dueño, recortado a la tierra */
+.map .map-cell { fill: var(--c); fill-opacity: .22; stroke: var(--c); stroke-width: 1.6; stroke-opacity: .7; vector-effect: non-scaling-stroke; stroke-linejoin: round; cursor: pointer; }
+.map .map-cell.own { fill-opacity: .34; stroke: #a06a14; stroke-width: 2; stroke-opacity: .9; }
+.map .map-cell.free { fill-opacity: .1; stroke: #7d6a45; stroke-dasharray: 4 3; stroke-opacity: .55; }
+.map .map-cell.sel { fill-opacity: .5; stroke: var(--focus); stroke-width: 3; stroke-opacity: 1; stroke-dasharray: none; }
+.map .map-link { stroke: var(--map-ink); stroke-width: 1.4; opacity: .55; vector-effect: non-scaling-stroke; }
+.map .map-sea-link { stroke: #3d6f86; stroke-width: 1.3; stroke-dasharray: 5 5; opacity: .5; vector-effect: non-scaling-stroke; }
 .map .map-route { fill: none; stroke: var(--map-foe); stroke-width: 2.2; stroke-dasharray: 7 5; opacity: .9; vector-effect: non-scaling-stroke; }
 .map .map-arrowhead { fill: var(--map-foe); }
 
+/* Fichas de ciudad */
 .map .map-region { cursor: pointer; outline: none; transform-box: view-box; }
 .map .map-hit { fill: transparent; }
-.map .map-dot { fill: #b9a888; stroke: var(--map-ink); stroke-width: 2; }
-.map .own .map-dot { fill: var(--map-own); }
-.map .own .map-core { fill: #7a1f1a; pointer-events: none; }
-.map .free .map-dot { fill: #cdbd9c; stroke-dasharray: 3 2; }
-.map .map-region:focus-visible .map-dot, .map .sel .map-dot { stroke: var(--focus); stroke-width: 4; }
-.map .sel .map-dot { r: 11; }
+.map .map-dot { stroke: var(--map-ink); stroke-width: 1.8; filter: drop-shadow(0 1px 1px #0005); }
+.map .map-glyph { fill: #fbf3dc; stroke: none; }
+.map .rome .map-glyph { fill: none; stroke: #fbf3dc; stroke-width: 1.3; stroke-linecap: round; stroke-linejoin: round; }
+.map .rome .map-dot { fill: #8e2a22 !important; stroke: var(--map-own); stroke-width: 2.6; }
+.map .map-halo { fill: none; stroke: var(--map-own); stroke-width: 1.2; stroke-dasharray: 2 2.6; opacity: .9; }
+.map .free .map-dot { stroke-dasharray: 3 2; }
+.map .map-region:focus-visible .map-dot, .map .sel .map-dot { stroke: var(--focus); stroke-width: 3.4; }
 .map .map-label {
-  fill: var(--map-ink); font: 600 12px/1 system-ui, sans-serif; text-anchor: middle; pointer-events: none;
-  paint-order: stroke; stroke: var(--map-land-a); stroke-width: 3.5px; stroke-linejoin: round;
+  fill: var(--map-ink); font: 700 11px/1 var(--font-title, Georgia, serif); letter-spacing: .04em; text-anchor: middle;
+  paint-order: stroke; stroke: var(--map-halo); stroke-width: 3.6px; stroke-linejoin: round;
 }
-.map.map-far .map-region:not(.sel) .map-label { display: none; }
+.map.map-far .map-region:not(.sel):not(.own) .map-label { display: none; }
 .map .map-flag path { stroke: var(--map-ink); stroke-width: 1; }
 .map .map-flag.foreign path { fill: var(--map-foe); }
 .map .map-flag.mine path { fill: var(--map-own); }
-.map .map-flag text { fill: var(--map-ink); font: 700 11px system-ui, sans-serif; paint-order: stroke; stroke: var(--map-land-a); stroke-width: 3px; }
+.map .map-flag text { fill: var(--map-ink); font: 700 11px system-ui, sans-serif; paint-order: stroke; stroke: var(--map-halo); stroke-width: 3px; }
 .map .map-ship path { fill: #f1e7d0; stroke: var(--map-ink); stroke-width: 1; }
 
 .map .map-hud { position: absolute; top: .6rem; right: calc(.6rem + var(--safe-right)); display: grid; gap: .4rem; }
@@ -57,26 +113,40 @@
   background: var(--surface); color: var(--ink); border-color: var(--line); box-shadow: 0 .15rem .5rem #0004;
 }
 
+/* Ficha: nombre, chips de icono + valor, barra de fuerza y acciones */
 .map .map-sheet {
   position: absolute; inset: auto var(--safe-right) 0 var(--safe-left); max-height: 62%; overflow: auto; overscroll-behavior: contain;
   background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: .85rem .85rem 0 0;
-  box-shadow: 0 -.6rem 2rem #0004; padding: .9rem 1rem calc(1rem + var(--safe-bottom));
+  box-shadow: 0 -.6rem 2rem #0004; padding: .7rem 1rem calc(.9rem + var(--safe-bottom));
 }
 .map .map-sheet[hidden] { display: none; }
-.map .map-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: .6rem; }
-.map .map-card h3 { margin: 0; font-size: 1.35rem; }
-.map .map-card h4 { margin: .8rem 0 .3rem; font-size: 1rem; }
-.map .map-kicker { margin: 0; font-size: .8125rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.map .map-card { display: grid; gap: .55rem; }
+.map .map-card-head { display: flex; align-items: center; gap: .6rem; }
+.map .map-card h3 { margin: 0; flex: 1; font: 700 1.5rem/1.1 var(--font-title, Georgia, serif); letter-spacing: .02em; }
+.map .map-swatch { display: inline-block; width: .8rem; height: .8rem; border-radius: 50%; border: 1.5px solid #4a3523; flex: none; }
+.map .map-swatch.lg { width: 1.3rem; height: 1.3rem; }
 .map .map-close { min-width: 44px; min-height: 44px; font-size: 1.6rem; line-height: 1; background: var(--subtle); border-color: var(--line); }
-.map .map-rows { display: grid; margin: .5rem 0 0; }
-.map .map-row { display: grid; grid-template-columns: 7.5rem 1fr; gap: .6rem; padding: .35rem 0; border-top: 1px solid var(--line); }
-.map .map-row dt { color: var(--muted); }
-.map .map-row dd { margin: 0; }
-.map .map-own { color: var(--benefit); font-weight: 700; }
-.map .map-armies { margin: 0; padding-left: 1.1rem; }
-.map .map-mine { color: var(--benefit); }
-.map .map-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .8rem; }
-.map .map-actions button { flex: 1 1 8rem; }
+.map .map-chips { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; }
+.map .map-traits { display: contents; }
+.map .map-chip {
+  display: inline-flex; align-items: center; gap: .3rem; min-height: 1.9rem; padding: .15rem .6rem; border-radius: 1rem; font-size: .875rem; line-height: 1;
+  background: var(--subtle); border: 1px solid var(--line); color: var(--ink);
+}
+.map .map-chip svg { width: 1.05rem; height: 1.05rem; flex: none; }
+.map .map-chip b { font-weight: 700; }
+.map .map-chip.gold { color: var(--accent-ink); border-color: var(--line-gold); background: color-mix(in srgb, var(--gold) 18%, var(--surface-hi, #fff)); font-weight: 700; }
+.map .map-chip.good { color: var(--good); border-color: color-mix(in srgb, var(--good) 45%, transparent); background: var(--good-bg); }
+.map .map-chip.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 45%, transparent); background: var(--bad-bg); }
+.map .map-chip.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); background: var(--warn-bg); }
+.map .map-strength { display: flex; align-items: center; gap: .55rem; }
+.map .map-strength svg { width: 1.3rem; height: 1.3rem; flex: none; color: var(--muted); }
+.map .map-strength b { min-width: 3.4rem; text-align: right; font-variant-numeric: tabular-nums; }
+.map .map-bar { flex: 1; height: .6rem; border-radius: .4rem; background: var(--subtle); border: 1px solid var(--line); overflow: hidden; }
+.map .map-bar i { display: block; height: 100%; width: var(--v); border-radius: inherit; background: var(--good); }
+.map .map-bar.warn i { background: var(--warn); }
+.map .map-bar.bad i { background: var(--bad); }
+.map .map-actions { display: flex; gap: .5rem; margin-top: .1rem; }
+.map .map-actions button { flex: 1 1 0; min-width: 0; min-height: 44px; padding-inline: .5rem; }
 
 /* Esdeveniments */
 .event {

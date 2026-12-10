@@ -23,7 +23,5 @@ export const buildings: Record<BuildingKind, BuildingData> = {
 export const forumPrerequisites = (level: number): readonly [BuildingKind, BuildingKind] =>
   level === 2 ? ['house', 'farm'] : level < 10 ? ['farm', 'wall'] : ['wall', 'quarry']
 
-export const startingBuildings = [
-  ['forum', 1, 1], ['house', 0, 0], ['house', 0, 1],
-  ['farm', 3, 0], ['sawmill', 3, 2], ['wall', 1, 3],
-] as const
+/** Edificios de la fundación; sus solares salen de `layout` (copia n de cada tipo = layout[kind][n]). */
+export const startingBuildings: readonly BuildingKind[] = ['forum', 'house', 'house', 'farm', 'sawmill', 'wall']

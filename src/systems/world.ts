@@ -11,8 +11,10 @@ import { eventText, modLine, regionName, wt, worldUi as ui_ } from '../data/text
 import { allUnits, armyPower, legacyTroops, validateArmy, type ArmyState } from '../game/army'
 import { storageCaps } from '../game/city'
 import { sumMods, type Chronicle, type Mods, type RegionId } from '../game/contracts'
-import type { DiplomacyState } from '../game/diplomacy'
+import { normalizeDiplomacy, pactKinds, supportBonus, traitsOf, type DiplomacyState } from '../game/diplomacy'
+import { uiText as dipUi } from '../data/text-politics'
 import { earlyDefeat, endRules, endState, epilogue, eraScore, rankIndex, type EndFacts, type EraStats } from '../game/ending'
+import { chronicleNews } from '../game/news'
 import { chooseOption, describeEvent, initEvents, resolveEventsYear, type EventsState } from '../game/events'
 import type { State } from '../game/types'
 import {
@@ -73,8 +75,13 @@ export function playerPower(state: State, mods: Mods = {}) {
 export function worldFacts(state: State, mods: Mods = {}): WorldFacts {
   const slice = armySlice(state)
   const attitude: WorldFacts['attitude'] = {}
-  for (const [id, rel] of Object.entries(diplomacySlice(state)?.relations ?? {}))
-    if (rel && id in factions) attitude[id as keyof typeof attitude] = rel.war ? Math.min(rel.attitude, -20) : rel.attitude
+  const dip = diplomacySlice(state) ? normalizeDiplomacy(diplomacySlice(state)) : undefined
+  for (const [id, rel] of Object.entries(dip?.relations ?? {}))
+    if (rel && id in factions) {
+      // Un pacto vigente (no agresión, paz, alianza, matrimonio, cliente) frena sus ataques: ninguno ataca mientras dure.
+      const bound = !rel.war && rel.treaties.some(t => pactKinds.includes(t.kind) || t.kind === 'client')
+      attitude[id as keyof typeof attitude] = rel.war ? Math.min(rel.attitude, -20) : bound ? Math.max(rel.attitude, worldRules.friendly) : rel.attitude
+    }
   const garrisons: Partial<Record<RegionId, number>> = {}
   if (slice) {
     for (const force of slice.armies) {
@@ -84,6 +91,9 @@ export function worldFacts(state: State, mods: Mods = {}): WorldFacts {
     const home = armyPower(slice.garrison, mods)
     if (home > 0) garrisons.roma = (garrisons.roma ?? 0) + home
   }
+  // Aliados y clientes refuerzan las guarniciones (DIPLOMACIA.md §4).
+  const support = dip ? supportBonus(dip) : 0
+  if (support) for (const id of Object.keys(garrisons) as RegionId[]) garrisons[id] = garrisons[id]! * (1 + support)
   return { armyPower: playerPower(state, mods), attitude, garrisons, fleets: slice?.fleets.map(f => f.location) }
 }
 
@@ -131,11 +141,11 @@ export function applyEventEffects(state: State, fx: Effects): State {
 }
 
 /** Añade líneas de crónica a la entrada más reciente del diario (para lo que ocurre entre turnos). */
-function addChronicle(state: State, lines: Chronicle[]): State {
+function addChronicle(state: State, lines: Chronicle[], source = WORLD): State {
   if (!lines.length || !state.journal.length) return state
   const journal = state.journal.slice()
   const last = journal.at(-1)!
-  journal[journal.length - 1] = { ...last, chronicle: [...(last.chronicle ?? []), ...lines] }
+  journal[journal.length - 1] = { ...last, chronicle: [...(last.chronicle ?? []), ...lines], news: [...(last.news ?? []), ...lines.map(l => chronicleNews(source, l))] }
   return { ...state, journal }
 }
 
@@ -266,6 +276,16 @@ function mapData(state: State, selected?: RegionId | null): MapData {
     armies: slice?.armies.map(a => ({ id: a.id, at: a.location, strength: Math.round(armyPower(a.units)), label: a.name })),
     fleets: slice?.fleets.map(f => f.location),
     scouting: scoutingError(state),
+    attitude: Object.fromEntries(Object.entries(diplomacySlice(state)?.relations ?? {}).map(([id, r]) => [id, r?.attitude ?? 0])),
+    traits: faction => {
+      const dip = diplomacySlice(state)
+      const t = traitsOf(normalizeDiplomacy(dip), faction)
+      const kind = (n: number, inverse = false) => (inverse ? 6 - n : n) >= 4 ? 'good' : (inverse ? 6 - n : n) <= 2 ? 'bad' : ''
+      return [
+        { label: dipUi.diplo.loyalty[t.loyalty - 1], kind: kind(t.loyalty), title: dipUi.diplo.loyaltyHint },
+        { label: dipUi.diplo.temper[t.temper - 1], kind: kind(t.temper, true), title: dipUi.diplo.temperHint },
+      ]
+    },
     canAttack: id => worldOf(state).regions[id].owner !== 'rome' && isRelevant(id, era),
     canMove: id => !!slice && worldOf(state).regions[id].owner === 'rome',
   }
@@ -384,7 +404,7 @@ registerPage({
       if (!chosen) return undefined
       if (!chosen.affordable) return { toast: { message: ui_.cantAfford, kind: 'error' } }
       const out = chooseOption(events, event, option)
-      next = addChronicle(applyEventEffects(withSlice(state, EVENTS, { ...events, ...out.slice }), out.effects), out.chronicle)
+      next = addChronicle(applyEventEffects(withSlice(state, EVENTS, { ...events, ...out.slice }), out.effects), out.chronicle, EVENTS)
       message = ui_.chosen(eventText[event].title, chosen.label)
     } else if (action === 'event-ack') {
       const pending = events.pending.find(p => p.id === value)

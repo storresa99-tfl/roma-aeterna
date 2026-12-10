@@ -2,7 +2,9 @@ import { buildings } from '../data/buildings'
 import { districts } from '../data/districts'
 import { eras, productivityBands, resources, rules, taxBands, zeroStock } from '../data/rules'
 import { forumLevel, GameError, storageCaps } from './city'
-import type { Signal, State, Stop, YearReport } from './types'
+import { eraText } from '../data/text'
+import { sortNews, yearNews } from './news'
+import type { Building, Signal, State, Stop, YearReport } from './types'
 import { globalMods, resolveSystems, systemSoldiers } from '../systems/registry'
 
 export const eraOf = (year: number) => eras.findLastIndex(start => year >= start)
@@ -69,12 +71,14 @@ export function advanceYear(previous: State, signals: readonly Signal[] = []): S
   if (previous.journal.at(-1)?.year === rules.lastYear) throw new GameError('end')
   const state = structuredClone(previous)
   const stops: Stop[] = []
+  const finished: { id: number; kind: Building['kind']; level: number }[] = []
   state.works = state.works.filter(w => {
     w.years--
     if (w.years > 0) return true
     const building = state.buildings.find(b => b.id === w.building)!
     building.level = w.target
     stops.push({ kind: 'construction', building: building.kind, level: building.level })
+    finished.push({ id: building.id, kind: building.kind, level: building.level })
     return false
   })
   const report = economy(state)
@@ -126,6 +130,15 @@ export function advanceYear(previous: State, signals: readonly Signal[] = []): S
     state.year = state.year === -1 ? 1 : state.year + 1
     if (eraOf(state.year) !== eraOf(entry.year)) stops.push({ kind: 'era' })
   }
+  const soon = state.works.filter(w => w.years === 1).flatMap(w => {
+    const b = state.buildings.find(x => x.id === w.building)
+    return b ? [{ id: b.id, kind: b.kind, level: w.target }] : []
+  })
+  entry.news = sortNews([...yearNews({
+    finished, soon, stops, unlocked: entry.unlocked, population: entry.population, populationAfter: entry.populationAfter,
+    housing: report.housing, foodDeficit: population.deficit, unmetWheat: entry.unmet.wheat, wasted: entry.wasted,
+    happinessAfter: entry.happinessAfter, plebs: morale(state).plebs, era: eraText[eraOf(state.year)],
+  }), ...systemsYear.news])
   state.journal.push(entry)
   return state
 }

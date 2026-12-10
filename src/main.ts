@@ -1,24 +1,27 @@
 import './style.css'
 import './systems'
 import { eraIndex, pageById, pageForAction, pendingDecisions, type PageResult, type UiContext } from './systems/registry'
-import { buildings, type BuildingKind } from './data/buildings'
+import type { BuildingKind } from './data/buildings'
 import type { District } from './data/districts'
 import { resources, rules } from './data/rules'
-import { buildingText, districtText, eraText, errors, resourceText, t } from './data/text'
+import { districtText, eraText, errors, resourceText, t } from './data/text'
 import { dispatch, GameError, startGame } from './game/city'
 import { decode, encode, Saves, type StorageStatus } from './game/save'
-import type { Action, Plot, Slot, State, Stop, Variant } from './game/types'
+import type { Action, Plot, Slot, State, Stop } from './game/types'
 import { advanceYear, eraOf, fastStop, morale } from './game/year'
 import type { cityView } from './scene/city-view'
 import { btn, delta, num, percent } from './ui/format'
 import { icon, type Icon } from './ui/icons'
-import { buildingPanel, catalog, journal, metric, overview, plotsPanel, revolt, slotPanel, taxes, type Placement } from './ui/panels'
+import { buildingPanel, catalog, journal, metric, overview, revolt, slotPanel, taxes } from './ui/panels'
+import { tipText, tutorialUi } from './data/text-tutorial'
+import { createTutorial } from './ui/tutorial'
+import { browserStore, markTipSeen } from './ui/tutorial-state'
 
 /* Secciones del menú «Más». `page` = hoja ya existente en renderSheet; sin `page` se muestra «Próximamente».
  * Para conectar una sección nueva basta con darle `page` (y añadir esa hoja en renderSheet). */
 const sectionText = { map: 'Mapa', army: 'Ejército', more: 'Más', soon: 'Próximamente' }
 const sections: Record<string, { label: string; icon: Icon; page?: string; note: string }> = {
-  map: { label: sectionText.map, icon: 'map', page: 'plots', note: 'El mapa del mundo llegará pronto. Mientras tanto, gestiona tus solares.' },
+  map: { label: sectionText.map, icon: 'map', note: 'El mapa del mundo llegará pronto.' },
   army: { label: sectionText.army, icon: 'army', note: 'Levas, legiones y campañas.' },
   academy: { label: 'Academia', icon: 'research', note: 'Investigación y sabiduría de Roma.' },
   senate: { label: 'Senado', icon: 'senate', note: 'Leyes, facciones e influencia.' },
@@ -26,14 +29,15 @@ const sections: Record<string, { label: string; icon: Icon; page?: string; note:
   trade: { label: 'Comercio', icon: 'trade', note: 'Mercados, rutas y mercancías.' },
   provinces: { label: 'Provincias', icon: 'provinces', note: 'Gobierna los territorios conquistados.' },
   heroes: { label: 'Héroes', icon: 'hero', note: 'Cónsules y generales legendarios.' },
+  howto: { label: tutorialUi.howto, icon: 'info', note: tutorialUi.howtoNote },
   journal: { label: t.journal, icon: 'journal', page: 'journal', note: '' },
   slots: { label: t.games, icon: 'save', page: 'slots', note: '' },
   settings: { label: t.settings, icon: 'settings', page: 'settings', note: '' },
 }
-const moreOrder = ['academy', 'senate', 'diplomacy', 'trade', 'provinces', 'heroes', 'journal', 'slots', 'settings']
+const moreOrder = ['howto', 'academy', 'senate', 'diplomacy', 'trade', 'provinces', 'heroes', 'journal', 'slots', 'settings']
 const moreGrid = () => `<div class="more-grid">${moreOrder.map(id => {
   const s = sections[id]
-  const live = !!(s.page || pageById(id))
+  const live = !!(s.page || pageById(id) || id === 'howto')
   return `<button type="button" class="tile${live ? '' : ' soon'}" data-action="${id}">
     <span class="tile-icon">${icon(s.icon)}</span><span class="tile-label">${s.label}</span>
     ${live ? '' : `<small class="tile-note">${icon('lock')}${sectionText.soon}</small>`}</button>`
@@ -48,7 +52,6 @@ const navOf = (page: string, value: string) => {
   if (pageById(page)) return 'more'
   if (page === 'soon') return value === 'army' || value === 'map' ? value : 'more'
   if (page === 'catalog') return 'catalog'
-  if (page === 'plots') return 'map'
   if (['more', 'journal', 'slots', 'settings'].includes(page)) return 'more'
   return 'overview'
 }
@@ -69,7 +72,6 @@ app.innerHTML = `<div class="game">
       <h2 class="stage-title">${districtText.palatine}</h2></div>
       ${btn(t.focus, 'camera', '', 'icon-button camera-button', 'target')}</div>
       <div class="stage-bottom"><span class="gesture">${t.gestures}</span><div class="stage-actions"></div></div>
-      <div class="placement-bar" hidden></div>
       <div class="fast-status" role="status" hidden></div>
     </section>
     <aside class="inspector"></aside>
@@ -82,7 +84,7 @@ app.innerHTML = `<div class="game">
     ${btn(sectionText.more, 'more', '', 'nav-button', 'more')}
     </nav></footer>
   <dialog class="sheet"><header class="sheet-header"><h2 id="sheet-title"></h2>
-    ${btn(t.close, 'close', '', 'icon-button close-button', 'close')}</header><div class="sheet-content"></div></dialog>
+    ${btn(t.close, 'close', '', 'icon-button close-button', 'close')}</header><div class="sheet-tip" hidden></div><div class="sheet-content"></div></dialog>
   <div class="toast" role="status" hidden></div>
 </div>`
 
@@ -95,7 +97,6 @@ const slots = new Map<Slot, State>()
 const seed = () => crypto.getRandomValues(new Uint32Array(1))[0]
 let slot = saves.selected
 let state: State
-let placement: Placement | undefined
 let district: District = 'palatine'
 let sheet: { page: string; value: string } | undefined
 let advance: { count: number; stops: Stop[] } | undefined
@@ -115,16 +116,41 @@ const ui = (): UiContext => ({
   roll: () => { uiCounter = (Math.imul(uiCounter + state.seed, 1664525) + 1013904223) >>> 0; return uiCounter / 0x100000000 },
 })
 let unmount: (() => void) | void
-try { dark = (localStorage.getItem('roma-aeterna:tema') ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark' } catch { /* Optional preference. */ }
+try { dark = (localStorage.getItem('roma-aeterna:tema') ?? 'light') === 'dark' } catch { /* Optional preference. */ }
 const game = get('.game')
 game.dataset.theme = dark ? 'dark' : 'light'
+const tipStore = browserStore()
+const tipBox = get('.sheet-tip')
+let tipPage: string | undefined
+const tutorial = createTutorial({ root: game, before: () => { if (dialog.open) close() } })
+
+/** Consejo de primera visita: se pinta arriba de la hoja la primera vez que se abre cada página registrada. */
+function paintTip() {
+  tipBox.hidden = !tipPage
+  tipBox.innerHTML = tipPage ? `<aside class="tip-card" role="note"><img src="${import.meta.env.BASE_URL}art/heroes/romulo.webp" alt="" width="40" height="40">
+    <strong>${tutorialUi.tip}</strong><p>${tipText[tipPage]}</p>${btn(tutorialUi.gotIt, 'tip-dismiss', tipPage, 'quiet')}</aside>` : ''
+}
+function showTip(page: string) {
+  if (tipPage === page) return
+  tipPage = tipText[page] && pageById(page) && markTipSeen(tipStore, page) ? page : undefined
+  paintTip()
+}
+/** Ofrece el tutorial en una partida nueva cuando ya no hay pantalla de carga ni hojas abiertas. */
+function offerTutorial() {
+  if (state.journal.length) return
+  const tick = (tries = 0) => {
+    if (document.getElementById('splash') && tries < 20) { setTimeout(() => tick(tries + 1), 300); return }
+    if (!dialog.open && !running && !state.journal.length) tutorial.maybeStart(state.journal.length)
+  }
+  setTimeout(() => tick(), 500)
+}
 
 let scene: ReturnType<typeof cityView> | undefined
 async function loadScene() {
   try {
     const { cityView: createView } = await import('./scene/city-view')
     scene = createView(get('#scene'), selectPlot)
-    if (ready) scene.update(state, placement)
+    if (ready) scene.update(state)
   } catch {
     get('#scene').innerHTML = `<p class="webgl-message">${t.webgl}</p>`
   }
@@ -182,21 +208,15 @@ function render() {
       `<small class="sr">${t.happiness}</small><strong>${percent(morale(state).score)}</strong>`,
       'metric', 'happiness', 'resource', 'happy')
   get('.inspector').innerHTML = overview(state)
-  get('.stage-actions').innerHTML = `${btn(t.map, 'plots', '', 'quiet map-button', 'map')}<span class="save-indicator"></span>`
+  get('.stage-actions').innerHTML = `<span class="save-indicator"></span>`
   updateStatus()
   get('.stage-title').textContent = districtText[district]
   const end = report?.year === rules.lastYear
   get('.dock-turns').innerHTML = end ? `<div class="notice">${t.finished}</div>` : state.revolt ?
     btn(t.revolt, 'revolt', '', 'primary', 'alert') :
-    `${btn(t.fast, 'fast', '', 'fast-turn', 'fast')}${btn(t.end, 'end', '', 'primary end-turn', 'flag')}`
+    `${btn(`${t.fast}<small>${t.fastNote(state.fastLimit)}</small>`, 'fast', '', 'fast-turn', 'fast')}${btn(t.end, 'end', '', 'primary end-turn', 'flag')}`
   for (const button of get('.dock-turns').querySelectorAll('button')) button.disabled = running
-  const bar = get('.placement-bar')
-  bar.hidden = !placement
-  if (placement) {
-    bar.innerHTML = `<div><strong>${buildingText[placement.kind][0]}</strong><p>${placement.id ? t.movePlot : t.choosePlot}</p></div>
-      <div class="button-row">${btn(t.map, 'plots', '', 'quiet', 'map')}${btn(t.cancel, 'cancel', '', 'quiet')}</div>`
-  }
-  scene?.update(state, placement)
+  scene?.update(state)
   if (sheet && dialog.open) renderSheet()
   updateNav()
 }
@@ -206,6 +226,7 @@ function open(page: string, value = '') {
   confirm = false
   if (page === 'journal') allYears = false
   if (!dialog.open) dialog.showModal()
+  showTip(page)
   renderSheet()
   const notice = get('.toast')
   if (!notice.hidden) dialog.append(notice)
@@ -214,6 +235,8 @@ function open(page: string, value = '') {
 }
 function close() {
   sheet = undefined
+  tipPage = undefined
+  paintTip()
   if (unmount) { unmount(); unmount = undefined }
   if (dialog.open) dialog.close()
   const notice = get('.toast')
@@ -231,7 +254,6 @@ function renderSheet() {
     more: [sectionText.more, moreGrid],
     soon: [sections[value]?.label ?? sectionText.soon, () => soonPanel(value)],
     catalog: [t.buildings, () => catalog(state)],
-    plots: [t.map, () => plotsPanel(state, district, placement)],
     building: [t.details, () => buildingPanel(state, Number(value), confirm)],
     taxes: [t.taxation, () => taxes(state)],
     journal: [t.journal, () => journal(state, advance, allYears)],
@@ -245,8 +267,7 @@ function renderSheet() {
        ${btn(t.confirmImport, 'confirm-import', value, 'primary')}`],
     settings: [t.settings, () => `
       <label class="control check-control">${t.theme} <input type="checkbox" data-change="theme" ${dark ? 'checked' : ''}></label>
-      <label class="control">${t.fastLimit} <input type="number" inputmode="numeric" min="1" max="${rules.fastYears}" value="${state.fastLimit}" data-change="limit"></label>
-      ${btn(t.map, 'plots', '', 'quiet', 'map')}`],
+      <label class="control">${t.fastLimit} <input type="number" inputmode="numeric" min="1" max="${rules.fastYears}" value="${state.fastLimit}" data-change="limit"></label>`],
     resume: [t.resumed, () => `<div class="notice"><strong>${t.monthless(state.year)} · ${eraText[eraOf(state.year)]}</strong>
       <p>${num(state.people)} ${t.population.toLowerCase()} · ${state.works.length ? t.work : t.ready}</p></div>
       ${btn(t.journal, 'journal', '', 'quiet', 'journal')}`],
@@ -290,32 +311,18 @@ function showError(error: unknown) {
     toast(t.storageError, 'error')
   }
 }
+/** Toque en la escena 3D: si hay un edificio en el solar se abre su ventana; el suelo vacío no hace nada. */
 function selectPlot(plot: Plot) {
   if (!ready || running) return
   district = plot.district
-  if (placement) {
-    const ok = placement.id ? apply({ kind: 'move', id: placement.id, plot }) :
-      apply({ kind: 'build', building: placement.kind as Exclude<BuildingKind, 'forum'>, plot, variant: 0 })
-    if (ok) {
-      const wasMove = !!placement.id
-      placement = undefined
-      close()
-      render()
-      if (!wasMove) toast(t.workQueued, 'ok')
-    }
-    return
-  }
-  const b = state.buildings.find(b => b.district === plot.district && plot.x >= b.x && plot.z >= b.z &&
-    plot.x < b.x + buildings[b.kind].size && plot.z < b.z + buildings[b.kind].size)
+  const b = state.buildings.find(b => b.district === plot.district && b.x === plot.x && b.z === plot.z)
   if (b) open('building', String(b.id))
-  else open('catalog')
 }
 
 async function turn(fast: boolean) {
   if (!ready || running) return
   if (state.revolt) { open('revolt'); return }
   advance = undefined
-  placement = undefined
   close()
   running = true
   cancelFast = false
@@ -345,10 +352,10 @@ async function turn(fast: boolean) {
     running = false
     render()
   }
-  const decision = pendingDecisions(state)[0]
-  if (state.revolt) open('revolt')
-  else if (decision) open(decision.page, decision.value ?? '')
-  else if (count && (fast || state.journal.at(-1)!.stops.length || state.journal.at(-1)!.unlocked.length)) open('journal')
+  // Novedades del año: la hoja de avisos sustituye al diario; las decisiones pendientes salen arriba (src/ui/news.ts).
+  if (count) { uiView.news = { stops: advance?.stops ?? [] }; open('news', String(count)) }
+  else if (state.revolt) open('revolt')
+  else { const decision = pendingDecisions(state)[0]; if (decision) open(decision.page, decision.value ?? '') }
 }
 
 function useSlot(target: Slot, next: State, saveNow: boolean) {
@@ -356,7 +363,6 @@ function useSlot(target: Slot, next: State, saveNow: boolean) {
   state = next
   slots.set(slot, state)
   saves.select(slot)
-  placement = undefined
   advance = undefined
   district = 'palatine'
   close()
@@ -366,13 +372,9 @@ function useSlot(target: Slot, next: State, saveNow: boolean) {
   render()
   if (state.revolt) open('revolt')
   else if (!saveNow && state.journal.length) open('resume')
+  offerTutorial()
 }
 
-const placementStart = (kind: BuildingKind, id?: number) => {
-  placement = { kind, id }
-  close()
-  render()
-}
 app.addEventListener('click', async event => {
   const node = (event.target as HTMLElement).closest<HTMLElement>('[data-action]')
   if (!node || !ready) return
@@ -381,7 +383,7 @@ app.addEventListener('click', async event => {
   if (running) return
   switch (action) {
     case 'overview': case 'catalog': case 'journal': case 'slots': case 'taxes': case 'settings':
-    case 'plots': case 'metric': case 'building': case 'revolt': case 'export': case 'import':
+    case 'metric': case 'building': case 'revolt': case 'export': case 'import':
       open(action, value)
       break
     case 'more': open('more'); break
@@ -393,22 +395,17 @@ app.addEventListener('click', async event => {
       break
     }
     case 'close': close(); break
+    case 'howto': close(); tutorial.start(0); break
+    case 'tip-dismiss': tipPage = undefined; paintTip(); break
     case 'end': void turn(false); break
     case 'fast': void turn(true); break
     case 'camera': scene?.center(district); break
-    case 'center-district': scene?.center(value as District); close(); render(); break
-    case 'place': placementStart(value as BuildingKind); break
-    case 'move': {
-      const b = state.buildings.find(b => b.id === Number(value))!
-      placementStart(b.kind, b.id)
+    case 'build':
+      if (apply({ kind: 'build', building: value as Exclude<BuildingKind, 'forum'> })) {
+        close()
+        toast(t.workQueued, 'ok')
+      }
       break
-    }
-    case 'plot': {
-      const [id, x, z] = value.split('/')
-      selectPlot({ district: id as District, x: Number(x), z: Number(z) })
-      break
-    }
-    case 'cancel': placement = undefined; close(); render(); break
     case 'tax': apply({ kind: 'tax', value: Number(value) }); break
     case 'upgrade': if (apply({ kind: 'upgrade', id: Number(value) })) toast(t.workQueued, 'ok'); break
     case 'confirm-demolition': confirm = true; renderSheet(); break
@@ -446,8 +443,6 @@ app.addEventListener('change', event => {
   switch (node.dataset.change) {
     case 'tax': apply({ kind: 'tax', value: Number(node.value) }); break
     case 'limit': apply({ kind: 'limit', value: Number(node.value) }); break
-    case 'variant': apply({ kind: 'variant', id: Number(node.dataset.id), variant: Number(node.value) as Variant }); break
-    case 'district': district = node.value as District; render(); break
     case 'theme':
       dark = node.checked
       game.dataset.theme = dark ? 'dark' : 'light'
@@ -461,42 +456,6 @@ app.addEventListener('change', event => {
     }
   }
 })
-
-// Keyboard/click placement shares the same map rules as mouse and touch dragging.
-let dragKind: BuildingKind | undefined
-let touchDrag: { id: number; x: number; y: number; kind: BuildingKind } | undefined
-app.addEventListener('dragstart', event => {
-  const node = (event.target as HTMLElement).closest<HTMLElement>('[draggable=true]')
-  if (!node || !event.dataTransfer || running) return
-  dragKind = node.dataset.value as BuildingKind
-  event.dataTransfer.setData('text/plain', buildingText[dragKind][0])
-  setTimeout(() => { if (dragKind) placementStart(dragKind) }, 0)
-})
-document.addEventListener('dragend', () => { dragKind = undefined })
-get('.stage').addEventListener('dragover', event => { if (dragKind) event.preventDefault() })
-get('.stage').addEventListener('drop', event => {
-  if (!dragKind) return
-  event.preventDefault()
-  const plot = scene?.pick(event.clientX, event.clientY)
-  if (plot) selectPlot(plot)
-})
-app.addEventListener('pointerdown', event => {
-  const node = (event.target as HTMLElement).closest<HTMLElement>('[draggable=true]')
-  if (event.pointerType === 'touch' && node && !running) {
-    touchDrag = { id: event.pointerId, x: event.clientX, y: event.clientY, kind: node.dataset.value as BuildingKind }
-  }
-})
-document.addEventListener('pointermove', event => {
-  if (!touchDrag || touchDrag.id !== event.pointerId || placement) return
-  if (Math.hypot(event.clientX - touchDrag.x, event.clientY - touchDrag.y) > 16) placementStart(touchDrag.kind)
-})
-document.addEventListener('pointerup', event => {
-  if (touchDrag?.id !== event.pointerId) return
-  const plot = placement ? scene?.pick(event.clientX, event.clientY) : undefined
-  touchDrag = undefined
-  if (plot) selectPlot(plot)
-})
-document.addEventListener('pointercancel', () => { touchDrag = undefined })
 
 async function init() {
   const loaded = await Promise.allSettled(rules.slots.map(s => saves.read(s)))

@@ -86,6 +86,8 @@ export const errorText: Record<string, string> = {
 }
 
 export const armyUi = {
+  militia: 'Milicia de Roma', militiaWarriors: 'Guerreros de las curias', militiaCavalry: 'Jinetes céleres', militiaGarrison: 'Guardia de la ciudad',
+  militiaNote: 'Las tropas con que nace Roma. Defienden la ciudad y cuentan en tu fuerza total.',
   title: 'Ejército', recruit: 'Reclutar', fleet: 'Flota', garrison: 'Guarnición de Roma', armies: 'Ejércitos', fleets: 'Flotas',
   queue: 'En entrenamiento', noUnits: 'No hay unidades.', noArmies: 'Aún no hay ejércitos formados.', noFleets: 'Aún no hay flotas.',
   upkeep: 'Mantenimiento anual', power: 'Fuerza', people: 'Población ocupada', total: 'Total', years: (n: number) => n === 1 ? '1 año' : `${n} años`,

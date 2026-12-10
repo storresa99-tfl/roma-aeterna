@@ -8,7 +8,7 @@ import {
 } from '../game/subjects'
 import type { Stock } from '../data/rules'
 import { loyaltyText, regionLabel, statusText, subjectErrors, tributeText, tt } from '../data/text-trade'
-import { breakdown, line, num, percent } from './format'
+import { breakdown, line, num, percent, res } from './format'
 
 export type Hero = { id: string; name: string }
 export type SubjectsView = {
@@ -85,7 +85,7 @@ function cityCard(view: SubjectsView, city: Subject) {
     ${governor?.corrupt ? `<p class="blocked">${tt.corruptGovernor}</p>` : ''}
     ${city.upgrade ? `<p class="notice">${tt.upgrading(city.upgrade.years)} → ${statusText[city.upgrade.to][0]}</p>` : next && next !== 'ally' ? `
       <div class="subject-upgrade">
-        ${cost ? breakdown([line(tt.cost, `${num(cost.coins)} ${tt.denarii}`), cost.colonists ? line(tt.colonists, num(cost.colonists)) : '']) : ''}
+        ${cost ? breakdown([line(tt.cost, res('coins', cost.coins, { label: true })), cost.colonists ? line(tt.colonists, num(cost.colonists)) : '']) : ''}
         ${error ? `<p class="blocked">${subjectErrors[error]}</p>` : ''}
         <button type="button" class="primary" data-action="subject-upgrade" data-value="${city.region}" ${error ? 'disabled' : ''}>
           <span>${tt.upgradeTo(statusText[next][0])}</span></button></div>` : ''}

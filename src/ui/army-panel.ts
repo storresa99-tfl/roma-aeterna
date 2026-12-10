@@ -4,16 +4,19 @@ import { armyUi, categoryText, errorText, orderText, unitText } from '../data/te
 import { retrainCost, units, type UnitData } from '../data/units'
 import type { Stock } from '../data/rules'
 import {
-  armyPower, assignGeneral, availableUnits, canAfford, countUnits, disband, dissolveForce, formArmy, formFleet, maxSize, mergeForces, orderForce, population,
+  armyPower, assignGeneral, availableUnits, canAfford, countUnits, disband, dissolveForce, formArmy, formFleet, legacyTroops, maxSize, mergeForces, orderForce, population,
   recruit, retrain, selectionCost, splitForce, unitLock, upkeep, type ArmyState, type Caps, type Force, type Generals, type Orders, type Units,
 } from '../game/army'
+import { rules } from '../data/rules'
 import { btn, num, stockString } from './format'
 import { unitArt } from './art'
 
 export type ArmyTab = 'garrison' | 'recruit' | 'armies' | 'fleets'
 /** Estado de la interfaz (lo guarda el motor de pantallas; no va en la partida). Claves de `steps`: `r:unidad`, `g:unidad`, `s:unidad`. */
 export type ArmyView = { tab: ArmyTab; selected?: string; steps: Record<string, number> }
-export type ArmyEnv = { era: Era; caps: Caps; stock: Partial<Stock>; mods: Mods; generals: Generals }
+/** `militia`: la milicia inicial de Roma (state.warriors, state.cavalry, state.garrison), que vive fuera del sistema de ejército. */
+export type Militia = { warriors: number; cavalry: number; garrison: number }
+export type ArmyEnv = { era: Era; caps: Caps; stock: Partial<Stock>; mods: Mods; generals: Generals; militia?: Militia }
 export type ArmyActionResult = {
   slice: ArmyState
   view: ArmyView
@@ -51,18 +54,37 @@ const stepper = (key: string, value: number, max: number) => `<div class="steppe
 const moraleLabel = (m: number) => armyUi.moraleBands[m < 25 ? 0 : m < 50 ? 1 : m < 75 ? 2 : 3]
 const moraleBar = (m: number) => `<div class="morale-line"><span>${armyUi.morale} · ${moraleLabel(m)}</span><progress value="${m}" max="100" class="morale-bar" data-level="${m < 25 ? 0 : m < 50 ? 1 : m < 75 ? 2 : 3}"></progress><b>${num(m)}</b></div>`
 
-function summary(slice: ArmyState, mods: Mods) {
+const militiaTotal = (m?: Militia) => m ? Math.max(0, m.warriors) + Math.max(0, m.cavalry) + Math.max(0, m.garrison) : 0
+function summary(slice: ArmyState, mods: Mods, militia?: Militia) {
   const all = [slice.garrison, ...slice.armies.map(a => a.units), ...slice.fleets.map(f => f.units)]
+  if (militia) all.push(legacyTroops(militia.warriors, militia.cavalry, militia.garrison))
   const total = all.reduce((s, u) => s + countUnits(u), 0)
   const merged: Units = {}
   for (const u of all) for (const [id, n] of Object.entries(u)) merged[id] = (merged[id] ?? 0) + n
   const up = upkeep(slice, mods)
-  return `<div class="army-summary">${stat(armyUi.total, total)}${stat(armyUi.power, armyPower(merged, mods))}${stat(armyUi.people, population(slice))}
-    <span class="stat-chip wide"><small>${armyUi.upkeep}</small><span class="costs">${stockString({ wheat: up.wheat, coins: up.coins })}</span></span></div>`
+  const soldiers = militiaTotal(militia)
+  const k = Math.max(0, 1 + (mods.upkeep ?? 0))
+  const coins = up.coins + Math.round(soldiers * rules.upkeepPerSoldier * k)
+  return `<div class="army-summary">${stat(armyUi.total, total)}${stat(armyUi.power, armyPower(merged, mods))}${stat(armyUi.people, population(slice) + soldiers)}
+    <span class="stat-chip wide"><small>${armyUi.upkeep}</small><span class="costs">${stockString({ wheat: up.wheat, coins })}</span></span></div>`
+}
+/** Bloque «Milicia de Roma»: los guerreros y jinetes con que se funda la ciudad (no se migran: solo se muestran). */
+function militiaBlock(militia: Militia | undefined) {
+  if (!militiaTotal(militia)) return ''
+  const rows: [string, number, 'infantry' | 'cavalry', string][] = [
+    ['curiaWarrior', militia!.warriors, 'infantry', armyUi.militiaWarriors],
+    ['celeres', militia!.cavalry, 'cavalry', armyUi.militiaCavalry],
+    ['curiaWarrior', militia!.garrison, 'infantry', armyUi.militiaGarrison],
+  ]
+  return `<section class="militia"><h3>${armyUi.militia}</h3><p class="hint">${armyUi.militiaNote}</p>
+    <div class="unit-list">${rows.filter(([, n]) => n > 0).map(([id, n, category, label]) => `<article class="card militia-row">
+      <div class="art-frame">${unitArt(category, 0)}</div>
+      <div class="militia-info"><h4>${label}</h4><b class="militia-count">${num(n)}</b>
+        <span class="unit-stats">${stat(armyUi.attack, units[id].attack)}${stat(armyUi.defense, units[id].defense)}${stat(armyUi.life, units[id].hp)}</span></div></article>`).join('')}</div></section>`
 }
 const unitStats = (u: UnitData) => `<span class="unit-stats">${stat(armyUi.attack, u.attack)}${stat(armyUi.defense, u.defense)}${stat(armyUi.life, u.hp)}</span>`
 
-function garrisonTab(slice: ArmyState, view: ArmyView) {
+function garrisonTab(slice: ArmyState, view: ArmyView, militia?: Militia) {
   const entries = Object.entries(slice.garrison)
   const land = entries.some(([id]) => units[id].category !== 'naval')
   const sea = entries.some(([id]) => units[id].category === 'naval')
@@ -80,7 +102,7 @@ function garrisonTab(slice: ArmyState, view: ArmyView) {
       </div>
       ${u.upgradesTo && up ? `<p class="hint">${armyUi.cost}: <span class="costs">${stockString(up)}</span></p>` : ''}</article>`
   })
-  return `<section><h3>${armyUi.garrison}</h3>${rows.length ? `<div class="unit-list">${rows.join('')}</div>` : `<p class="empty">${armyUi.noUnits}</p>`}
+  return `${militiaBlock(militia)}<section><h3>${armyUi.garrison}</h3>${rows.length ? `<div class="unit-list">${rows.join('')}</div>` : `<p class="empty">${armyUi.noUnits}</p>`}
     <div class="button-row form-row">
       ${land ? btn(armyUi.form, 'army-form', 'army', 'primary') : ''}
       ${sea ? btn(armyUi.formFleet, 'army-form', 'fleet', 'primary') : ''}
@@ -157,10 +179,10 @@ const forcesTab = (slice: ArmyState, kind: 'army' | 'fleet', view: ArmyView, env
 
 export function armyPanel(slice: ArmyState, view: ArmyView, env: ArmyEnv) {
   const tabs: [ArmyTab, string][] = [['garrison', armyUi.garrison], ['recruit', armyUi.recruit], ['armies', armyUi.armies], ['fleets', armyUi.fleets]]
-  const content = view.tab === 'garrison' ? garrisonTab(slice, view) : view.tab === 'recruit' ? recruitTab(slice, view, env) :
+  const content = view.tab === 'garrison' ? garrisonTab(slice, view, env.militia) : view.tab === 'recruit' ? recruitTab(slice, view, env) :
     view.tab === 'armies' ? forcesTab(slice, 'army', view, env) : forcesTab(slice, 'fleet', view, env)
   return `<div class="army"><div class="panel-top"><span class="overline">${armyUi.title}</span></div>
-    ${summary(slice, env.mods)}
+    ${summary(slice, env.mods, env.militia)}
     <nav class="army-tabs" aria-label="${armyUi.title}">${tabs.map(([id, label]) => `<button type="button" data-action="army-tab" data-value="${id}" aria-pressed="${view.tab === id}">${label}</button>`).join('')}</nav>
     ${content}</div>`
 }
