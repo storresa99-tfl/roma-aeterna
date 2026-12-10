@@ -33,6 +33,7 @@ export type WorldState = {
   nextArmy: number
   /** Último año en que cada potencia avisó de su malestar (para no repetirse). */
   warned: Partial<Record<FactionId, number>>
+  campaignNews?: Chronicle[]
 }
 /** Lo que el motor aporta a la IA (los sistemas dueños de esos datos están fuera de este módulo). */
 export type WorldFacts = {
@@ -52,6 +53,7 @@ export type WorldOutcome = YearOutcome<WorldState> & { lost: RegionId[]; spawned
 export const worldRules = {
   /** Fracción de la distancia a su fuerza «objetivo» que recupera cada región al año. */
   growth: 0.1,
+  campaign: { strengthScale: 6.5, annualGrowth: 0.009, growthCap: 1.65, walls: 3 },
   /** Años de asedio tras los cuales, si nadie responde, la plaza se resuelve sola. */
   siegeYears: 2,
   /** Un ejército sin objetivo se disuelve tras tantos años. */
@@ -294,6 +296,9 @@ export function resolveWorldYear(ctx: YearContext, previous: WorldState, facts: 
 
 /** Problemas de coherencia del estado del mundo; vacío si está bien. */
 export function validateWorld(world: WorldState): string[] {
+  if (world.campaignNews !== undefined && (!Array.isArray(world.campaignNews) ||
+    !world.campaignNews.every(item => item && typeof item.text === 'string' && ['good', 'bad', 'neutral'].includes(item.tone ?? 'neutral'))))
+    return ['Crónica de campaña inválida']
   const problems: string[] = []
   const known = new Set<string>(regionIds)
   for (const id of regionIds) {

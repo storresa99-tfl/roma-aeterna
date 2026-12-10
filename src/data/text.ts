@@ -1,7 +1,7 @@
 export const t = {
   name: 'Roma Aeterna', city: 'Ciudad', build: 'Construir', journal: 'Diario', games: 'Partidas',
   end: 'Año siguiente', fast: 'Avanzar ▸▸',
-  fastNote: (years: number) => `hasta ${years} años · se detiene si pasa algo importante`, saving: 'Guardando…', saved: 'Guardado automático',
+  fastNote: (years: number) => `hasta ${years} años · pausa si hace falta intervenir`, saving: 'Guardando…', saved: 'Guardado automático',
   fallback: 'Guardado local', memory: 'Guardado solo en esta sesión', storageError: 'No se pudo guardar. Exporta una copia antes de cerrar.',
   why: 'Desglose', close: 'Cerrar', overview: 'Vista general', population: 'Habitantes', capacity: 'Aforo',
   happiness: 'Felicidad', labor: 'Trabajadores', taxation: 'Impuestos', treasury: 'Tesoro',

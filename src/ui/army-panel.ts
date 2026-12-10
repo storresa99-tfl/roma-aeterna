@@ -1,8 +1,12 @@
 // Panel del ejército y la flota (HTML en cadenas, como panels.ts). Acciones con prefijo `army-`.
+import { regionName } from '../data/text-world'
 import type { Era, Mods } from '../game/contracts'
 import { armyUi, categoryText, errorText, orderText, unitText } from '../data/text-army'
 import { retrainCost, units, type UnitData } from '../data/units'
 import type { Stock } from '../data/rules'
+import { eraText } from '../data/text'
+import { armyTechAliases, type TechId } from '../data/techs'
+import { techText } from '../data/text-research'
 import {
   armyPower, assignGeneral, availableUnits, canAfford, countUnits, disband, dissolveForce, formArmy, formFleet, legacyTroops, maxSize, mergeForces, orderForce, population,
   recruit, retrain, selectionCost, splitForce, unitLock, upkeep, type ArmyState, type Caps, type Force, type Generals, type Orders, type Units,
@@ -84,7 +88,22 @@ function militiaBlock(militia: Militia | undefined) {
 }
 const unitStats = (u: UnitData) => `<span class="unit-stats">${stat(armyUi.attack, u.attack)}${stat(armyUi.defense, u.defense)}${stat(armyUi.life, u.hp)}</span>`
 
-function garrisonTab(slice: ArmyState, view: ArmyView, militia?: Militia) {
+const militaryBuildingText: Record<string, string> = {
+  barracks: 'Cuartel', stables: 'Establos', range: 'Campo de tiro', siegeWorkshop: 'Taller de asedio', shipyard: 'Astillero',
+}
+function unitLockText(unit: UnitData, env: ArmyEnv) {
+  switch (unitLock(unit, env.caps)) {
+    case 'era': return `Disponible desde ${eraText[unit.era]}.`
+    case 'tech': {
+      const tech = unit.tech ? armyTechAliases[unit.tech] ?? unit.tech : ''
+      return `${errorText.tech}${techText[tech as TechId] ? `: ${techText[tech as TechId][0]}` : ''}`
+    }
+    case 'building': return `${armyUi.needs} ${militaryBuildingText[unit.building.id]} ${armyUi.level} ${unit.building.level}`
+    default: return ''
+  }
+}
+
+function garrisonTab(slice: ArmyState, view: ArmyView, env: ArmyEnv) {
   const entries = Object.entries(slice.garrison)
   const land = entries.some(([id]) => units[id].category !== 'naval')
   const sea = entries.some(([id]) => units[id].category === 'naval')
@@ -92,17 +111,22 @@ function garrisonTab(slice: ArmyState, view: ArmyView, militia?: Militia) {
   const rows = entries.map(([id, n]) => {
     const u = units[id]
     const v = clampN(stepOf(view, `g:${id}`), 0, n)
-    const up = retrainCost(id, Math.max(1, v))
+    const base = retrainCost(id, Math.max(1, v))
+    const up = base ? Object.fromEntries(Object.entries(base).map(([key, amount]) =>
+      [key, Math.ceil(amount * (1 + (env.mods.recruitCost ?? 0)))])) as Partial<Stock> : undefined
+    const blocked = u.upgradesTo ? unitLockText(units[u.upgradesTo], env) || (up && !canAfford(env.stock, up) ? errorText.stock : '') : ''
     return `<article class="card unit-row"><div class="unit-head"><span class="badge-icon">${unitIcons[u.category]}</span>
       <div><h3>${name(id)}</h3><p>${categoryText[u.category]} · ${num(n)}</p></div></div>
       ${stepper(`g:${id}`, v, n)}
       <div class="button-row">
-        ${u.upgradesTo ? btn(`${armyUi.retrain} → ${name(u.upgradesTo)}`, 'army-retrain', id, 'quiet') : ''}
+        ${u.upgradesTo ? `<button data-action="army-retrain" data-value="${id}" class="quiet" ${blocked || !v ? 'disabled' : ''}>
+          ${armyUi.retrain} → ${name(u.upgradesTo)}</button>` : ''}
         ${btn(armyUi.disband, 'army-disband', id, 'quiet danger')}
       </div>
-      ${u.upgradesTo && up ? `<p class="hint">${armyUi.cost}: <span class="costs">${stockString(up)}</span></p>` : ''}</article>`
+      ${u.upgradesTo && up ? `<p class="hint">${armyUi.cost}: <span class="costs">${stockString(up, env.stock)}</span></p>` : ''}
+      ${blocked ? `<p class="blocked">${blocked}</p>` : ''}</article>`
   })
-  return `${militiaBlock(militia)}<section><h3>${armyUi.garrison}</h3>${rows.length ? `<div class="unit-list">${rows.join('')}</div>` : `<p class="empty">${armyUi.noUnits}</p>`}
+  return `${militiaBlock(env.militia)}<section><h3>${armyUi.garrison}</h3>${rows.length ? `<div class="unit-list">${rows.join('')}</div>` : `<p class="empty">${armyUi.noUnits}</p>`}
     <div class="button-row form-row">
       ${land ? btn(armyUi.form, 'army-form', 'army', 'primary') : ''}
       ${sea ? btn(armyUi.formFleet, 'army-form', 'fleet', 'primary') : ''}
@@ -132,13 +156,9 @@ function recruitTab(slice: ArmyState, view: ArmyView, env: ArmyEnv) {
       ${afford ? '' : `<p class="blocked">${errorText.stock}</p>`}
       ${btn(`${armyUi.train} ${num(n)} · ${armyUi.years(1)}`, 'army-recruit', u.id, 'primary')}</article>`
   }
-  const lockReason = (u: UnitData) => {
-    const l = unitLock(u, env.caps)
-    return l === 'era' ? errorText.era : l === 'tech' ? `${errorText.tech}: ${u.tech}` : `${armyUi.needs} ${u.building.id} ${armyUi.level} ${u.building.level}`
-  }
   return `<section><h3>${armyUi.recruit}</h3><div class="unit-list">${open.map(card).join('') || `<p class="empty">${armyUi.noUnits}</p>`}</div>
     ${locked.length ? `<details class="locked"><summary>${armyUi.locked} (${locked.length})</summary><ul class="queue">${locked.map(u =>
-      `<li><span>${name(u.id)}</span><span class="blocked">${lockReason(u)}</span></li>`).join('')}</ul></details>` : ''}
+      `<li><span>${name(u.id)}</span><span class="blocked">${unitLockText(u, env)}</span></li>`).join('')}</ul></details>` : ''}
     ${queueList(slice)}</section>`
 }
 const superseded = (u: UnitData, caps: Caps) => {
@@ -157,7 +177,8 @@ function forceCard(slice: ArmyState, f: Force, kind: 'army' | 'fleet', view: Arm
     <span class="force-title"><strong>${f.name}</strong><small>${armyUi.size} ${num(size)} / ${num(max)} · ${orderText[f.orders]}</small></span></button>`
   const body = open ? `<div class="force-body">
     ${moraleBar(f.morale)}
-    <p>${armyUi.general}: <strong>${g ? (g.name ?? g.id) : f.general ?? armyUi.noGeneral}</strong> · ${armyUi.location}: ${f.location}</p>
+    ${btn('Elegir destino de campaña', 'army-campaign', f.id, 'primary', 'map')}
+    <p>${armyUi.general}: <strong>${g ? (g.name ?? g.id) : f.general ?? armyUi.noGeneral}</strong> · ${armyUi.location}: ${regionName(f.location)}</p>
     <ul class="queue">${Object.entries(f.units).map(([id, n]) => `<li><span>${name(id)}</span><span>${num(n)}</span></li>`).join('')}</ul>
     <h4>${armyUi.assign}</h4>
     <div class="button-row chips">${[btn(armyUi.none, 'army-general', `${f.id}:none`, `quiet ${f.general ? '' : 'on'}`),
@@ -174,12 +195,14 @@ function forceCard(slice: ArmyState, f: Force, kind: 'army' | 'fleet', view: Arm
 const forcesTab = (slice: ArmyState, kind: 'army' | 'fleet', view: ArmyView, env: ArmyEnv) => {
   const list = kind === 'army' ? slice.armies : slice.fleets
   return `<section><h3>${kind === 'army' ? armyUi.armies : armyUi.fleets}</h3>${list.length ? `<div class="unit-list">${list.map(f => forceCard(slice, f, kind, view, env)).join('')}</div>` :
-    `<p class="empty">${kind === 'army' ? armyUi.noArmies : armyUi.noFleets}</p>`}</section>`
+    `<p class="empty">${kind === 'army' ? armyUi.noArmies : armyUi.noFleets}</p>
+    ${btn('Ir a la guarnición para formar una fuerza', 'army-tab', 'garrison', 'quiet', 'army')}
+    ${btn(armyUi.recruit, 'army-tab', 'recruit', 'quiet')}`}</section>`
 }
 
 export function armyPanel(slice: ArmyState, view: ArmyView, env: ArmyEnv) {
   const tabs: [ArmyTab, string][] = [['garrison', armyUi.garrison], ['recruit', armyUi.recruit], ['armies', armyUi.armies], ['fleets', armyUi.fleets]]
-  const content = view.tab === 'garrison' ? garrisonTab(slice, view, env.militia) : view.tab === 'recruit' ? recruitTab(slice, view, env) :
+  const content = view.tab === 'garrison' ? garrisonTab(slice, view, env) : view.tab === 'recruit' ? recruitTab(slice, view, env) :
     view.tab === 'armies' ? forcesTab(slice, 'army', view, env) : forcesTab(slice, 'fleet', view, env)
   return `<div class="army"><div class="panel-top"><span class="overline">${armyUi.title}</span></div>
     ${summary(slice, env.mods, env.militia)}

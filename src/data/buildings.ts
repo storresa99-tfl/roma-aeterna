@@ -13,7 +13,7 @@ type BuildingData = {
 }
 export const buildings: Record<BuildingKind, BuildingData> = {
   forum: { cost: { wood: 48, stone: 34, coins: 40 }, copies: [1, 0], size: 2, maintenance: 4, storage: { wood: 135, stone: 135, iron: 90, coins: 2100 } },
-  house: { cost: { wood: 27, stone: 9, coins: 10 }, copies: [2, 2], size: 1, maintenance: 1, housing: 180 },
+  house: { cost: { wood: 27, stone: 9, coins: 10 }, copies: [3, 2], size: 1, maintenance: 1, housing: 180 },
   farm: { cost: { wood: 24, stone: 8, coins: 12 }, copies: [1, 3], size: 1, maintenance: 2, output: { resource: 'wheat', amount: 235, workers: 100 } },
   sawmill: { cost: { wood: 26, stone: 12, coins: 14 }, copies: [1, 4], size: 1, maintenance: 2, output: { resource: 'wood', amount: 32, workers: 55 } },
   quarry: { cost: { wood: 36, stone: 12, coins: 15 }, copies: [1, 4], size: 1, maintenance: 2, output: { resource: 'stone', amount: 27, workers: 55 } },

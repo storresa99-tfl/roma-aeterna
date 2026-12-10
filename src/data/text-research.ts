@@ -8,11 +8,11 @@ export const branchText: Record<Branch, string> = {
 }
 
 /** Valores planos (suma directa); el resto de modificadores son porcentajes. */
-export const flatMods: readonly ModKey[] = ['happiness', 'builders', 'influence', 'loyalty', 'morale', 'tradeCapacity']
+export const flatMods: readonly ModKey[] = ['ironIncome', 'happiness', 'builders', 'influence', 'loyalty', 'morale', 'tradeCapacity']
 
 export const modText: Record<ModKey, string> = {
   'production.wheat': 'Trigo', 'production.wood': 'Madera', 'production.stone': 'Piedra', 'production.iron': 'Hierro',
-  'production.coins': 'Denarios producidos', taxes: 'Impuestos', happiness: 'Felicidad', growth: 'Crecimiento',
+  'production.coins': 'Denarios producidos', ironIncome: 'Hierro anual de la mina', taxes: 'Impuestos', happiness: 'Felicidad', growth: 'Crecimiento',
   research: 'Investigación', builders: 'Constructores', buildTime: 'Tiempo de obra', storage: 'Almacén',
   culture: 'Cultura', influence: 'Influencia anual', loyalty: 'Lealtad', diplomacy: 'Diplomacia',
   'attack.infantry': 'Ataque de infantería', 'attack.cavalry': 'Ataque de caballería', 'attack.ranged': 'Ataque a distancia',

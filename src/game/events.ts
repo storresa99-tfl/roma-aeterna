@@ -8,7 +8,7 @@ import { eras, type Stock } from '../data/rules'
 import { eventText, wt } from '../data/text-world'
 import type { Signal } from './types'
 
-export type PendingEvent = { id: string; year: number; adapted: boolean }
+export type PendingEvent = { id: string; year: number; adapted: boolean; treasury?: number }
 export type EventLogEntry = { id: string; year: number; option?: string }
 export type EventsState = {
   /** Históricos ya resueltos u omitidos. */
@@ -21,6 +21,7 @@ export type EventsState = {
   /** Años que faltan para el siguiente aleatorio. */
   cooldown: number
   log: EventLogEntry[]
+  followups?: { id: string; due: number }[]
 }
 /** Lo que el motor aporta para evaluar las condiciones. */
 export type EventFacts = {
@@ -53,6 +54,13 @@ export const scaleEffects = (fx: Effects, era: Era): Effects => {
   if (!fx.stock) return fx
   const k = eventRules.eraScale[era]
   return { ...fx, stock: Object.fromEntries(Object.entries(fx.stock).map(([r, n]) => [r, Math.round(n * k)])) }
+}
+export function pricedEffects(fx: Effects, era: Era, treasury = 0): Effects {
+  const scaled = scaleEffects(fx, era)
+  const coins = scaled.stock?.coins ?? 0
+  if (coins >= 0) return scaled
+  const charge = Math.max(-coins, Math.min(-coins * eventRules.maximumCostFactor, Math.round(treasury * eventRules.reserveCostShare)))
+  return { ...scaled, stock: { ...scaled.stock, coins: -charge } }
 }
 const sum = (a?: number, b?: number) => (a === undefined && b === undefined ? undefined : (a ?? 0) + (b ?? 0))
 export function mergeEffects(...all: Effects[]): Effects {
@@ -108,7 +116,7 @@ export function resolveEventsYear(ctx: YearContext, previous: EventsState, facts
     chronicle.push({ text: `${c.title}. ${c.text}`, tone: tone(fx) })
   }
   const ask = (def: EventDef) => {
-    s.pending.push({ id: def.id, year: ctx.year, adapted: false })
+    s.pending.push({ id: def.id, year: ctx.year, adapted: false, treasury: facts.stock.coins })
     if (!signals.includes('choice')) signals.push('choice')
     chronicle.push({ text: `${copy(def, false).title}: ${wt.event.pending.toLowerCase()}.`, tone: 'neutral' })
   }
@@ -132,10 +140,19 @@ export function resolveEventsYear(ctx: YearContext, previous: EventsState, facts
     historic = true
   }
 
+  const followup = s.followups?.find(item => item.due <= ord(ctx.year))
+  if (followup && !s.pending.length) {
+    const next = eventById(followup.id)
+    if (next) ask(next)
+    s.followups = s.followups?.filter(item => item !== followup)
+  }
   s.cooldown = Math.max(0, s.cooldown - 1)
   if (s.cooldown === 0 && !historic && !s.pending.length) {
     const x = check()
-    const pool = randomEvents.filter(def => def.tag !== s.lastTag && holds(def.when, x))
+    const candidates = randomEvents.filter(def => def.tag !== s.lastTag && holds(def.when, x))
+    const recent = s.log.filter(item => ord(ctx.year) - ord(item.year) < eventRules.randomRepeatYears)
+    const fresh = candidates.filter(def => !recent.some(item => eventById(item.id)?.tag === def.tag))
+    const pool = fresh.length ? fresh : candidates
     const total = pool.reduce((n, def) => n + (def.weight ?? 1), 0)
     if (pool.length) {
       let r = ctx.roll() * total
@@ -143,7 +160,7 @@ export function resolveEventsYear(ctx: YearContext, previous: EventsState, facts
       s.lastTag = def.tag
       s.cooldown = eventRules.randomGap[0] + (ctx.roll() < 0.5 ? 0 : 1)
       if (def.options.length) ask(def)
-      else auto(def, def.auto ?? {}, false)
+      else { auto(def, def.auto ?? {}, false); s.log = [...s.log, { id: def.id, year: ctx.year }].slice(-eventRules.logSize) }
     }
   }
   const effects = mergeEffects(...autos)
@@ -156,27 +173,35 @@ export function describeEvent(pending: PendingEvent, stock?: Partial<Stock>): Ev
   if (!def) throw new Error(`esdeveniment desconocido: ${pending.id}`)
   const c = copy(def, pending.adapted)
   const era = eraAtYear(pending.year)
-  return { id: def.id, kind: def.kind, year: pending.year, legend: !!def.legend, adapted: pending.adapted, title: c.title, text: c.text,
-    options: def.options.map(o => {
-      const effects = scaleEffects(o.effects, era)
+  const options = def.options.map(o => {
+      const effects = pricedEffects(o.effects, era, pending.treasury)
       const [label, detail] = eventText[def.id].options?.[o.id] ?? [o.id, '']
       return { id: o.id, label, detail, effects, affordable: stock ? affordable(effects, stock) : true }
-    }) }
+    })
+  if (stock && options.length && options.every(option => !option.affordable))
+    options.push({ id: 'postpone-emergency', label: 'Aplazar por falta de recursos',
+      detail: 'Roma pierde 2 puntos de felicidad durante tres años.', effects: { happiness: -2 }, affordable: true })
+  return { id: def.id, kind: def.kind, year: pending.year, legend: !!def.legend, adapted: pending.adapted, title: c.title, text: c.text, options }
 }
 /** Resuelve una decisión pendiente. Devuelve el nuevo estado y los efectos (ya escalados) que el motor debe aplicar. */
-export function chooseOption(previous: EventsState, eventId: string, optionId: string): { slice: EventsState; effects: Effects; chronicle: Chronicle[] } {
+export function chooseOption(previous: EventsState, eventId: string, optionId: string, stock?: Partial<Stock>, year?: number): { slice: EventsState; effects: Effects; chronicle: Chronicle[] } {
   const pending = previous.pending.find(p => p.id === eventId)
   const def = eventById(eventId)
   const option = def?.options.find(o => o.id === optionId)
-  if (!pending || !def || !option) throw new Error(`decisión desconocida: ${eventId}/${optionId}`)
-  const effects = scaleEffects(option.effects, eraAtYear(pending.year))
+  const view = pending && describeEvent(pending, stock).options.find(o => o.id === optionId)
+  if (!pending || !def || !view || !view.affordable) throw new Error(`decisión no disponible: ${eventId}/${optionId}`)
+  const effects = view.effects
+  const playedYear = year ?? pending.year
+  const followups = previous.followups ?? []
+  const followup = option?.followup
   const slice: EventsState = {
     ...previous,
     pending: previous.pending.filter(p => p !== pending),
     done: def.kind === 'historic' ? [...previous.done, def.id] : previous.done,
+    ...(followup ? { followups: [...followups, { id: followup.id, due: ord(playedYear) + followup.years }] } : {}),
     flags: [...previous.flags, ...(effects.unlock ?? [])],
     log: [...previous.log, { id: eventId, year: pending.year, option: optionId }].slice(-eventRules.logSize),
   }
-  const label = eventText[eventId].options?.[optionId]?.[0] ?? optionId
+  const label = view.label
   return { slice, effects, chronicle: [{ text: `${eventText[eventId].title}: ${label}.`, tone: tone(effects) }] }
 }

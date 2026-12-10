@@ -196,6 +196,7 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
   let lastFrame = 0
   let animTime = 0
   let onScreen = true
+  let obscured = false
   const frame = (now: number) => {
     pending = 0
     const idle = animating && !dirty && now - lastFrame < 31
@@ -212,7 +213,7 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
     if (!pending) pending = requestAnimationFrame(frame)
   }
   const sync = () => {
-    const next = ambientPreference && onScreen && document.visibilityState === 'visible'
+    const next = ambientPreference && onScreen && !obscured && document.visibilityState === 'visible'
     life.setEnabled(ambientPreference)
     atmosphere.setAmbient(ambientPreference)
     if (next === animating) { request(); return }
@@ -342,13 +343,16 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
   return {
     pick,
     setAmbientLife,
+    setObscured(hidden: boolean) { obscured = hidden; sync() },
+    setNight(on: boolean) { atmosphere.setNight(on); request() },
     center(id: District = 'palatine') {
       resetCamera(id)
       request()
     },
     update(state: State) {
       const era = eraAt(state.year)
-      const key = JSON.stringify([state.buildings, state.districts, era])
+      const working = new Set(state.works.map(work => work.building))
+      const key = JSON.stringify([state.buildings, state.districts, [...working], era])
       const yearChanged = currentState?.year !== state.year
       currentState = state
       if (yearChanged) {
@@ -394,6 +398,12 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
         holder.rotation.y = slot.rot
         holder.scale.setScalar(b.kind === 'forum' ? 1 : 0.95 + luck * 0.11)
         holder.add(model(b))
+        if (b.level > 0 && working.has(b.id)) {
+          const materialSite = model({ ...b, level: 0 })
+          materialSite.scale.setScalar(0.52)
+          materialSite.position.set(0, 0, r * 0.9)
+          holder.add(materialSite)
+        }
         if (b.level) {
           const props = yardProps(b.kind, era, Math.floor(hash(slot.x, slot.z, 3) * yardSeeds), b.level > 16 ? 2 : b.level > 8 ? 1 : 0)
           if (props) holder.add(props)

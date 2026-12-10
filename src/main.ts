@@ -1,4 +1,5 @@
 import './style.css'
+import './ui/audit.css'
 import './systems'
 import { eraIndex, pageById, pageForAction, pendingDecisions, type PageResult, type UiContext } from './systems/registry'
 import type { BuildingKind } from './data/buildings'
@@ -13,6 +14,11 @@ import type { cityView } from './scene/city-view'
 import { btn, delta, num, percent } from './ui/format'
 import { icon, type Icon } from './ui/icons'
 import { buildingPanel, catalog, journal, metric, overview, revolt, slotPanel, taxes } from './ui/panels'
+import { handbook } from './data/text-audit'
+import { goalText } from './data/text-politics'
+import type { SenateState } from './game/senate'
+import { pendingCampaign, timedPolicyNews } from './systems/world'
+import { newsList } from './ui/news'
 import { tipText, tutorialUi } from './data/text-tutorial'
 import { createTutorial } from './ui/tutorial'
 import { browserStore, markTipSeen } from './ui/tutorial-state'
@@ -55,14 +61,14 @@ const navOf = (page: string, value: string) => {
   if (['more', 'journal', 'slots', 'settings'].includes(page)) return 'more'
   return 'overview'
 }
-const splashStart = performance.now()
+
 
 const app = document.querySelector<HTMLElement>('#app')!
 app.innerHTML = `<div class="game">
   <header class="masthead">
     <div class="brand"><span class="brand-mark">${icon('laurel')}</span><h1>${t.name}</h1></div>
     <div class="calendar"></div>
-    <div class="resources"></div>
+    <div class="resources"></div><div class="objective"></div>
     <div class="tools">${btn(t.settings, 'settings', '', 'icon-button settings-button', 'settings')}</div>
   </header>
   <div class="workspace">
@@ -84,7 +90,7 @@ app.innerHTML = `<div class="game">
     ${btn(sectionText.more, 'more', '', 'nav-button', 'more')}
     </nav></footer>
   <dialog class="sheet"><header class="sheet-header"><h2 id="sheet-title"></h2>
-    ${btn(t.close, 'close', '', 'icon-button close-button', 'close')}</header><div class="sheet-tip" hidden></div><div class="sheet-content"></div></dialog>
+    ${btn(t.close, 'close', '', 'icon-button close-button', 'close')}</header><div class="sheet-scroll"><div class="sheet-tip" hidden></div><div class="sheet-content"></div></div></dialog>
   <div class="toast" role="status" hidden></div>
 </div>`
 
@@ -92,6 +98,7 @@ const get = <E extends HTMLElement = HTMLElement>(selector: string) => app.query
 const dialog = get<HTMLDialogElement>('.sheet')
 dialog.setAttribute('aria-labelledby', 'sheet-title')
 const dialogBody = get('.sheet-content')
+const sheetScroll = get('.sheet-scroll')
 const saves = new Saves()
 const slots = new Map<Slot, State>()
 const seed = () => crypto.getRandomValues(new Uint32Array(1))[0]
@@ -138,11 +145,7 @@ function showTip(page: string) {
 /** Ofrece el tutorial en una partida nueva cuando ya no hay pantalla de carga ni hojas abiertas. */
 function offerTutorial() {
   if (state.journal.length) return
-  const tick = (tries = 0) => {
-    if (document.getElementById('splash') && tries < 20) { setTimeout(() => tick(tries + 1), 300); return }
-    if (!dialog.open && !running && !state.journal.length) tutorial.maybeStart(state.journal.length)
-  }
-  setTimeout(() => tick(), 500)
+  if (!dialog.open && !running) tutorial.maybeStart(state.journal.length)
 }
 
 let scene: ReturnType<typeof cityView> | undefined
@@ -150,6 +153,8 @@ async function loadScene() {
   try {
     const { cityView: createView } = await import('./scene/city-view')
     scene = createView(get('#scene'), selectPlot)
+    scene.setNight(dark)
+    scene.setObscured(dialog.open)
     if (ready) scene.update(state)
   } catch {
     get('#scene').innerHTML = `<p class="webgl-message">${t.webgl}</p>`
@@ -199,7 +204,15 @@ function updateStatus() {
   label.dataset.status = saveStatus
 }
 
-function render() {
+function render(paintSheet = true) {
+  const mission = (state.systems.senate as SenateState | undefined)?.mission
+  const quarry = state.buildings.find(b => b.kind === 'quarry')
+  const forum = state.buildings.find(b => b.kind === 'forum')!
+  get('.objective').innerHTML = mission
+    ? btn(`<strong>Misión del Senado</strong><span>${goalText(mission.goal)} · hasta ${t.monthless(mission.deadline)}</span>`, 'senate', 'state', 'objective-chip', 'senate')
+    : !quarry ? btn('<strong>Primer objetivo</strong><span>Construye una cantera</span>', 'catalog', 'quarry', 'objective-chip', 'build')
+    : forum.level < 2 ? btn(`<strong>Próximo objetivo</strong><span>Mejora el Foro · ${num(state.people)} / ${num(rules.forumSecondLevelPopulation)} habitantes</span>`, 'building', String(forum.id), 'objective-chip', 'city')
+    : btn('<strong>Objetivo de Roma</strong><span>Prospera y llega al 476 d. C.</span>', 'howto', '', 'objective-chip', 'laurel')
   const report = state.journal.at(-1)
   get('.calendar').innerHTML = btn(`<strong>${t.monthless(state.year)}</strong><small>${eraText[eraOf(state.year)]}</small>`, 'metric', 'year', 'calendar-button', 'time')
   get('.resources').innerHTML = resources.map(r => btn(
@@ -217,33 +230,38 @@ function render() {
     `${btn(`${t.fast}<small>${t.fastNote(state.fastLimit)}</small>`, 'fast', '', 'fast-turn', 'fast')}${btn(t.end, 'end', '', 'primary end-turn', 'flag')}`
   for (const button of get('.dock-turns').querySelectorAll('button')) button.disabled = running
   scene?.update(state)
-  if (sheet && dialog.open) renderSheet()
+  if (paintSheet && sheet && dialog.open) renderSheet()
   updateNav()
 }
 
 function open(page: string, value = '') {
+  if (playbackActive()) return
+  dialog.dataset.page = page
   sheet = { page, value }
   confirm = false
   if (page === 'journal') allYears = false
-  if (!dialog.open) dialog.showModal()
+  if (!dialog.open) { dialog.showModal(); scene?.setObscured(true) }
   showTip(page)
   renderSheet()
   const notice = get('.toast')
   if (!notice.hidden) dialog.append(notice)
-  dialogBody.scrollTop = 0
+  sheetScroll.scrollTop = 0
   updateNav()
 }
+const playbackActive = () => sheet?.page === 'battle' && (uiView.battle as { playbackUntil?: number } | undefined)?.playbackUntil !== undefined &&
+  (uiView.battle as { playbackUntil: number }).playbackUntil > Date.now()
 function close() {
+  if (playbackActive()) return
   sheet = undefined
   tipPage = undefined
   paintTip()
   if (unmount) { unmount(); unmount = undefined }
-  if (dialog.open) dialog.close()
+  if (dialog.open) { dialog.close(); scene?.setObscured(false) }
   const notice = get('.toast')
   if (notice.parentElement !== game) game.append(notice)
   updateNav()
 }
-dialog.addEventListener('cancel', close)
+dialog.addEventListener('cancel', event => { event.preventDefault(); close() })
 dialog.addEventListener('click', event => { if (event.target === dialog) close() })
 
 function renderSheet() {
@@ -253,10 +271,15 @@ function renderSheet() {
     overview: [t.city, () => overview(state)],
     more: [sectionText.more, moreGrid],
     soon: [sections[value]?.label ?? sectionText.soon, () => soonPanel(value)],
-    catalog: [t.buildings, () => catalog(state)],
+    catalog: [t.buildings, () => catalog(state, value)],
+    howto: [tutorialUi.howto, () => `<section class="handbook">${handbook.map(([title, detail]) =>
+      `<article class="card"><h3>${title}</h3><p>${detail}</p></article>`).join('')}${btn('Repetir el tutorial guiado', 'replay-tutorial', '', 'quiet', 'info')}</section>`],
     building: [t.details, () => buildingPanel(state, Number(value), confirm)],
     taxes: [t.taxation, () => taxes(state)],
-    journal: [t.journal, () => journal(state, advance, allYears)],
+    journal: [t.journal, () => {
+      const current = [...pendingCampaign(state), ...timedPolicyNews(state)]
+      return journal(state, advance, allYears, current.length ? `<section><h3>Efectos activos y novedades de este año</h3>${newsList(current)}</section>` : '')
+    }],
     slots: [t.slots, () => slotPanel(slots, slot)],
     metric: [`${t.why} · ${value === 'year' ? t.calendar : value === 'population' ? t.population : value === 'happiness' ? t.happiness : value === 'builders' ? t.builders : resourceText[value as keyof typeof resourceText]}`, () => metric(state, value)],
     revolt: [t.revolt, () => revolt(state)],
@@ -275,13 +298,14 @@ function renderSheet() {
   const registered = panels[page] ? undefined : pageById(page)
   if (!panels[page] && !registered) return
   const [title, body] = registered ? [registered.title(state, value), () => registered.render(state, value, ui())] : panels[page]
-  const scroll = dialogBody.scrollTop
+  const scroll = sheetScroll.scrollTop
   get('#sheet-title').textContent = title
   if (unmount) { unmount(); unmount = undefined }
   dialogBody.innerHTML = body()
   if (registered?.mount) unmount = registered.mount(dialogBody, state, value, ui(), applyPage)
   if (page === 'export') dialogBody.querySelector('textarea')!.value = encode(slots.get(Number(value) as Slot)!)
-  dialogBody.scrollTop = scroll
+  sheetScroll.scrollTop = scroll
+  get<HTMLButtonElement>('.close-button').disabled = !!playbackActive()
 }
 
 function apply(action: Action) {
@@ -301,7 +325,10 @@ function applyPage(result: PageResult | undefined) {
   if (result.state) { state = result.state; void save() }
   if (result.toast) toast(result.toast.message, result.toast.kind)
   if (result.close) close()
-  if (result.open) open(result.open.page, result.open.value ?? '')
+  if (result.open) {
+    if (result.state) render(false)
+    open(result.open.page, result.open.value ?? '')
+  }
   else if (result.state || !result.close) render()
 }
 function showError(error: unknown) {
@@ -322,6 +349,8 @@ function selectPlot(plot: Plot) {
 async function turn(fast: boolean) {
   if (!ready || running) return
   if (state.revolt) { open('revolt'); return }
+  const unresolvedEvent = pendingDecisions(state).find(decision => decision.page === 'event')
+  if (unresolvedEvent) { open(unresolvedEvent.page, unresolvedEvent.value); return }
   advance = undefined
   close()
   running = true
@@ -341,7 +370,10 @@ async function turn(fast: boolean) {
       }
       await pending
       if (!fast) break
-      const stops = fastStop(state.journal.at(-1)!, count, state.fastLimit)
+      const report = state.journal.at(-1)!
+      const decisions = pendingDecisions(state).filter(d => d.page !== 'heroes')
+      const stops = fastStop(report, count, state.fastLimit)
+      if (!stops.length && decisions.length) { advance = { count, stops: [{ kind: 'choice' }] }; break }
       if (stops.length) { advance = { count, stops }; break }
       await new Promise(resolve => setTimeout(resolve, 210))
       if (cancelFast) advance = { count, stops: [{ kind: 'manual' }] }
@@ -363,6 +395,9 @@ function useSlot(target: Slot, next: State, saveNow: boolean) {
   state = next
   slots.set(slot, state)
   saves.select(slot)
+  delete uiView.battle
+  delete uiView.battleRequest
+  delete uiView.mapViewport
   advance = undefined
   district = 'palatine'
   close()
@@ -380,7 +415,7 @@ app.addEventListener('click', async event => {
   if (!node || !ready) return
   const { action, value = '' } = node.dataset
   if (action === 'stop') { cancelFast = true; return }
-  if (running) return
+  if (running || playbackActive()) return
   switch (action) {
     case 'overview': case 'catalog': case 'journal': case 'slots': case 'taxes': case 'settings':
     case 'metric': case 'building': case 'revolt': case 'export': case 'import':
@@ -395,7 +430,8 @@ app.addEventListener('click', async event => {
       break
     }
     case 'close': close(); break
-    case 'howto': close(); tutorial.start(0); break
+    case 'howto': open('howto'); break
+    case 'replay-tutorial': close(); tutorial.start(0); break
     case 'tip-dismiss': tipPage = undefined; paintTip(); break
     case 'end': void turn(false); break
     case 'fast': void turn(true); break
@@ -446,6 +482,7 @@ app.addEventListener('change', event => {
     case 'theme':
       dark = node.checked
       game.dataset.theme = dark ? 'dark' : 'light'
+      scene?.setNight(dark)
       try { localStorage.setItem('roma-aeterna:tema', dark ? 'dark' : 'light') } catch { /* Retain for session. */ }
       break
     default: {
@@ -470,11 +507,7 @@ async function init() {
     if (intact || empty) slot = intact ?? empty!
   }
   ready = true
-  setTimeout(() => {
-    const splash = document.getElementById('splash')
-    splash?.classList.add('done')
-    setTimeout(() => splash?.remove(), 700)
-  }, Math.max(0, 900 - (performance.now() - splashStart)))
+  document.getElementById('splash')?.remove()
   if (existing || slots.has(slot)) useSlot(slot, slots.get(slot)!, false)
   else if (loaded[rules.slots.indexOf(slot)].status === 'fulfilled') useSlot(slot, startGame(seed()), true)
   else {

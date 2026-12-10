@@ -119,6 +119,8 @@ export function createAtmosphere(scene: T.Scene, renderer: T.WebGLRenderer) {
   let baseSun = 2.2
   let baseHemi = 1.95
   let ambientOn = true
+  let night = false
+  let displayedYear = -753
 
   // Last pass: warm paper (cream wash, mottling, fine grain) plus an uneven sepia vignette like the edge of a gouache sheet.
   const vignetteScene = new T.Scene()
@@ -165,8 +167,19 @@ export function createAtmosphere(scene: T.Scene, renderer: T.WebGLRenderer) {
     skyUniforms,
     fogColor,
     setAmbient(on: boolean) { ambientOn = on },
+    setNight(on: boolean) {
+      night = on
+      api.setYear(displayedYear)
+    },
     /** Season is purely cosmetic (4-year cycle); the last era mutes colours a little. */
     setYear(year: number) {
+      displayedYear = year
+      hemi.color.setHex(night ? 0x9db6ed : 0xfff1d6)
+      hemi.groundColor.setHex(night ? 0x66678a : 0xc2ae72)
+      ;(skyUniforms.uTop.value as T.Color).setHex(night ? 0x111a40 : 0x86b4d2)
+      ;(skyUniforms.uMid.value as T.Color).setHex(night ? 0x4c5c8a : 0xc4d8d6)
+      ;(skyUniforms.uSunColor.value as T.Color).setHex(night ? 0xbfcdfb : 0xffcf94)
+      puffMaterial.opacity = night ? 0.2 : 0.8
       const season = ((Math.floor(year) % 4) + 4) % 4
       const s = seasons[season]
       const muted = smooth(235, 476, year) * 0.35
@@ -176,6 +189,12 @@ export function createAtmosphere(scene: T.Scene, renderer: T.WebGLRenderer) {
       sun.intensity = baseSun
       hemi.intensity = baseHemi
       fogColor.setHex(0xecdcb0).lerp(tmpColor.setHex(0xd6cfbc), muted)
+      if (night) {
+        sun.color.setHex(0xb7c9f8)
+        sun.intensity = baseSun * 0.32
+        hemi.intensity = baseHemi * 0.52
+        fogColor.setHex(0x44486a)
+      }
       ;(skyUniforms.uHorizon.value as T.Color).copy(fogColor)
     },
     /** Called every rendered frame: moves the shadow frustum with the view and drifts the clouds. */

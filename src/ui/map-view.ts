@@ -24,6 +24,7 @@ export type MapData = {
   selected?: RegionId | null
   /** Margen de error de las estimaciones de fuerza (0,3 por omisión; baja con tecnología y héroes). */
   scouting?: number
+  enemyStrength?: (id: RegionId) => number
   /** ¿Se ofrece «Atacar» / «Mover» en esta región? Por omisión: atacar si no es tuya, mover si lo es. */
   canAttack?: (id: RegionId) => boolean
   canMove?: (id: RegionId) => boolean
@@ -32,7 +33,9 @@ export type MapData = {
   /** Rasgos diplomáticos de una potencia (lealtad↔traición, pacifismo↔belicismo…) para las dos insignias de la ficha. */
   traits?: (faction: FactionId) => readonly MapTrait[]
 }
+export type MapViewport = { x: number; y: number; scale: number }
 export type MapController = {
+  viewport?: () => MapViewport
   update: (data: MapData) => void
   select: (id: RegionId | null) => void
   focus: (id: RegionId, zoom?: number) => void
@@ -175,7 +178,8 @@ export function regionSheet(data: MapData, id: RegionId): string {
   const faction = factionOf(st.owner)
   const here = armiesAt(data.world, id)
   const mine = (data.armies ?? []).filter(a => a.at === id)
-  const [lo, hi] = strengthEstimate(st.strength, data.scouting)
+  const strength = data.enemyStrength?.(id) ?? st.strength
+  const [lo, hi] = strengthEstimate(strength, data.scouting)
   const rel = relation(faction ? data.attitude?.[faction.id] : undefined, own, free)
   const traits = faction && data.traits ? data.traits(faction.id).slice(0, 2) : []
   const attack = data.canAttack ? data.canAttack(id) : !own
@@ -189,13 +193,13 @@ export function regionSheet(data: MapData, id: RegionId): string {
       ${chipOf(rel.label, rel.kind, 'Relación')}
       <span class="map-traits" data-slot="traits">${traits.map(t => chipOf(t.label, t.kind ?? '', t.title ?? t.label)).join('')}</span>
     </div>
-    <div class="map-strength" title="${wt.map.strength}">${icon('shield')}${strengthBar(st.strength)}<b>${own ? wt.status[st.status] : wt.map.estimate(lo, hi)}</b></div>
-    <div class="map-chips">
+    <div class="map-strength" title="${wt.map.strength}">${icon('shield')}${strengthBar(strength)}<b>${own ? wt.status[st.status] : wt.map.estimate(lo, hi)}</b></div>
+    <details class="map-extra"><summary>Terreno y contingentes</summary><div class="map-chips">
       ${chipOf(`${terrainIcon[r.terrain] ?? ''}<span>${wt.terrain[r.terrain]}</span>`, '', wt.map.terrain)}
       ${chipOf(`${goodIcon[r.good] ?? ''}<span>${wt.good[r.good]}</span>`, '', wt.map.good)}
       ${r.yield ? chipOf(`${icon(r.resource)}<b>${r.yield}</b>`, '', wt.map.resource) : ''}
     </div>
-    ${here.length || mine.length ? `<div class="map-chips">${here.map(a => armyChip(a, data.scouting)).join('')}${mine.map(a => chipOf(`${icon('flag')}<b>${a.strength ?? ''}</b><span>${a.label ?? wt.map.garrison}</span>`, 'good', wt.map.garrison)).join('')}</div>` : ''}
+    ${here.length || mine.length ? `<div class="map-chips">${here.map(a => armyChip(a, data.scouting)).join('')}${mine.map(a => chipOf(`${icon('flag')}<b>${a.strength ?? ''}</b><span>${a.label ?? wt.map.garrison}</span>`, 'good', wt.map.garrison)).join('')}</div>` : ''}</details>
     <div class="map-actions">
       ${attack ? btn(wt.map.attack, 'map-attack', id, 'primary', 'sword') : ''}
       ${move ? btn('Mover', 'map-move', id, 'primary', 'arrow') : ''}
@@ -314,7 +318,7 @@ const chrome = `
  * Monta el mapa en `container`. `onAction` recibe 'map-attack' | 'map-move' | 'map-info' y el id de la región;
  * los clics de las fichas y los botones del mapa no se propagan al resto de la página.
  */
-export function mountMap(container: HTMLElement, initial: MapData, onAction: (action: MapAction, value: RegionId) => void): MapController {
+export function mountMap(container: HTMLElement, initial: MapData, onAction: (action: MapAction, value: RegionId) => void, saved?: MapViewport): MapController {
   let data = initial
   container.classList.add('map')
   container.innerHTML = chrome
@@ -363,6 +367,11 @@ export function mountMap(container: HTMLElement, initial: MapData, onAction: (ac
     const id = ++anim
     const from = v
     const goal = clamp(to)
+    if (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      v = goal
+      apply()
+      return
+    }
     const t0 = performance.now()
     const step = (now: number) => {
       if (id !== anim) return
@@ -401,7 +410,7 @@ export function mountMap(container: HTMLElement, initial: MapData, onAction: (ac
     const pts = [...set].map(spot)
     const x0 = Math.min(...pts.map(p => p.x)), x1 = Math.max(...pts.map(p => p.x)), y0 = Math.min(...pts.map(p => p.y)), y1 = Math.max(...pts.map(p => p.y))
     const fitS = Math.min((size.w - 70) / Math.max(1, x1 - x0), (size.h - 150) / Math.max(1, y1 - y0))
-    return viewOn({ x: (x0 + x1) / 2, y: (y0 + y1) / 2 }, Math.max(minS() * 1.5, Math.min(2.7, fitS)))
+    return viewOn({ x: (x0 + x1) / 2, y: (y0 + y1) / 2 }, Math.max(minS() * 1.5, Math.min(3.35, fitS)))
   }
   const focus = (id: RegionId, zoom = 4) => { stop(); v = clamp(viewOn(spot(id), Math.max(minS(), Math.min(maxS(), minS() * zoom)))); apply() }
 
@@ -452,7 +461,7 @@ export function mountMap(container: HTMLElement, initial: MapData, onAction: (ac
       // Fichas (con sus banderas) y rótulos ya colocados ocupan sitio.
       const free = (box: Box) => !placed.some(o => overlap(box, o)) && !taken.some(o => overlap(box, o))
       let pick = opts.find(o => free(boxOf(o)))
-      if (!pick && sl.always) pick = opts[0]
+      if (!pick && sl.always) pick = opts.find(o => !taken.some(box => overlap(boxOf(o), box)))
       sl.el.classList.toggle('off', !pick)
       if (pick) {
         sl.el.setAttribute('x', String(pick[1]))
@@ -477,13 +486,21 @@ export function mountMap(container: HTMLElement, initial: MapData, onAction: (ac
     sheet.hidden = !id
     sheet.innerHTML = id ? regionSheet(data, id) : ''
   }
-  const select = (id: RegionId | null) => { data = { ...data, selected: id }; draw() }
+  const select = (id: RegionId | null) => {
+    data = { ...data, selected: id }
+    draw()
+    if (!id) return
+    const marker = spot(id)
+    const py = marker.y * v.s + v.y
+    if (py > size.h * 0.53) tween({ ...v, y: v.y + size.h * 0.43 - py }, 180)
+  }
   const update = (next: MapData) => { data = { ...next, selected: next.selected === undefined ? data.selected : next.selected }; draw() }
 
   const resize = () => {
     size = { w: container.clientWidth, h: container.clientHeight }
     if (!size.w || !size.h) return
-    if (!fitted) { fitted = true; v = clamp(home()); apply() } else apply()
+    if (!fitted) { fitted = true; v = saved ? viewOn(saved, saved.scale) : home() }
+    apply()
   }
   const observer = new ResizeObserver(resize)
   observer.observe(container)
@@ -549,7 +566,7 @@ export function mountMap(container: HTMLElement, initial: MapData, onAction: (ac
     if (id && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); select(id) }
   })
   const zoomBy = (k: number) => tween({ s: v.s * k, x: size.w / 2 - (size.w / 2 - v.x) * k, y: size.h / 2 - (size.h / 2 - v.y) * k }, 260)
-  container.addEventListener('click', e => {
+  const onClick = (e: MouseEvent) => {
     const el = (e.target as Element).closest<HTMLElement>('[data-action^="map-"]')
     if (!el) return
     e.stopPropagation()
@@ -560,16 +577,26 @@ export function mountMap(container: HTMLElement, initial: MapData, onAction: (ac
     else if (action === 'map-zoom-out') zoomBy(1 / 1.7)
     else if (action === 'map-center') tween(home(), 420)
     else onAction(action as MapAction, value)
-  })
+  }
+  container.addEventListener('click', onClick)
 
   // Pintura base opcional: si el archivo carga, el CSS oculta el vector (costas, relieve, bosques, nombres) y solo queda la capa interactiva.
   if (typeof Image !== 'undefined') {
     const probe = new Image()
-    probe.onload = () => { svg.querySelector('.map-art')?.setAttribute('href', artUrl); container.classList.add('map-painted') }
+    probe.onload = () => { if (!container.contains(svg)) return; svg.querySelector('.map-art')?.setAttribute('href', artUrl); container.classList.add('map-painted') }
     probe.src = artUrl
   }
 
   draw()
   resize()
-  return { update, select, focus, destroy: () => { stop(); observer.disconnect(); container.classList.remove('map', 'map-far', 'map-near', 'map-painted'); container.innerHTML = '' } }
+  return { update, select, focus,
+    viewport: () => ({ scale: v.s, x: (size.w / 2 - v.x) / v.s, y: (size.h / 2 - v.y) / v.s }),
+    destroy: () => {
+      stop()
+      observer.disconnect()
+      container.removeEventListener('click', onClick)
+      container.classList.remove('map', 'map-far', 'map-near', 'map-painted')
+      container.innerHTML = ''
+    },
+  }
 }

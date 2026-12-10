@@ -1,6 +1,6 @@
 // Resolución de combate (§8.3), terrestre y naval. Pura y determinista: toda la aleatoriedad entra por `roll()`.
 import { chronicleLine, siegeChronicle } from '../data/text-army'
-import { combat, stances, stanceTerrain, tacticFit, tactics, terrainMods, type OutcomeId, type TacticFit, type TacticId } from '../data/tactics'
+import { combat, stances, stanceTerrain, tacticFit, tacticIds, tactics, terrainMods, type OutcomeId, type TacticFit, type TacticId } from '../data/tactics'
 import { defaultUnit, units } from '../data/units'
 import type { Stock } from '../data/rules'
 import type { Chronicle, Era, ModKey, Mods, Stance, Terrain, UnitCategory } from './contracts'
@@ -235,4 +235,20 @@ export function forceFromStrength(strength: number, comp: Partial<Composition>, 
     if (n > 0) out[u.id] = n
   }
   return out
+}
+
+/** Semilla estable por campaña, año, plaza y tipo de combate. No consume tiradas de la interfaz. */
+export function intelligenceSeed(seed: number, year: number, location: string, defense: boolean) {
+  let hash = (seed ^ year ^ (defense ? 0x9e3779b9 : 0)) >>> 0
+  for (const character of location) hash = Math.imul(hash ^ character.charCodeAt(0), 16777619) >>> 0
+  return hash
+}
+
+/** Límite conservador: incluso la peor táctica terrestre y el azar mínimo producen victoria. */
+export function overwhelmingOdds(setup: BattleSetup, player: Side) {
+  const available = tacticIds.filter(id => tactics[id].naval === setup.naval)
+  return available.every(tactic => stances.every(stance => resolveBattle({
+    player, enemy: setup.enemy, tactic, stance, terrain: setup.terrain, walls: setup.walls,
+    playerDefends: setup.playerDefends, roll: () => 0,
+  }).ratio >= 1))
 }

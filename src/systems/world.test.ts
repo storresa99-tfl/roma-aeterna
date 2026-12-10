@@ -95,7 +95,7 @@ describe('sistema world + events', () => {
     expect(activePrices(later)).toEqual([])
   })
 
-  it('un ataque desde el mapa crea una petición de batalla para la página battle', () => {
+  it('un ataque desde el mapa crea una petición y abre la elección de fuerza', () => {
     const state = startGame(1)
     const request = attackRequest(state, 'latium')!
     expect(request).toMatchObject({ kind: 'attack', region: 'latium' })
@@ -109,7 +109,7 @@ describe('sistema world + events', () => {
     const done: unknown[] = []
     const cleanup = pageById('map')!.mount!(root, state, '', context, r => done.push(r))
     mapActions!('map-attack', 'latium')
-    expect(done).toEqual([{ open: { page: 'battle' } }])
+    expect(done).toEqual([{ open: { page: 'battle-force' } }])
     expect(context.view.battleRequest).toMatchObject({ kind: 'attack', region: 'latium' } satisfies Partial<BattleRequest>)
     mapActions!('map-info', 'latium')
     expect(done.at(-1)).toEqual({ open: { page: 'region', value: 'latium' } })

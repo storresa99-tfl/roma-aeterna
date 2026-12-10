@@ -35,7 +35,7 @@ export const tactics: Record<TacticId, TacticData> = {
   testudo: { id: 'testudo', naval: false, base: true, good: ['charge'], bad: ['ambush'], req: {} },
   triplexAcies: { id: 'triplexAcies', naval: false, base: true, good: ['ambush'], bad: ['phalanx'], req: {} },
   cavalryFlank: { id: 'cavalryFlank', naval: false, base: true, good: ['phalanx'], bad: ['charge'], req: {} },
-  feignedRetreat: { id: 'feignedRetreat', naval: false, base: false, good: ['charge'], bad: [], req: { any: ['tactics.feignedRetreat', 'talent.feignedRetreat'] } },
+  feignedRetreat: { id: 'feignedRetreat', naval: false, base: false, good: ['charge'], bad: ['ambush'], risk: { chance: 0.2, mult: 0.8 }, req: { any: ['tactics.feignedRetreat', 'talent.feignedRetreat'] } },
   starvationSiege: { id: 'starvationSiege', naval: false, base: false, good: [], bad: [], siege: true, req: { any: ['siege.circumvallation', 'talent.starvationSiege'], walls: true, era: 1 } },
   nightAssault: { id: 'nightAssault', naval: false, base: false, good: [], bad: [], bonus: 1.2, risk: { chance: 0.3, mult: 0.7 }, req: { any: ['tactics.nightAssault', 'talent.nightAssault'] } },
   encirclement: { id: 'encirclement', naval: false, base: false, good: ['charge', 'ambush', 'phalanx'], bad: [], req: { any: ['tactics.encirclement', 'talent.encirclement'], cavalryRatio: 1.5 } },

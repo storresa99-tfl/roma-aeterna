@@ -89,7 +89,7 @@ export function heroesPanel(s: HeroesState, env: HeroEnv): string {
   const served = s.recruited.map(r => card(heroById[r.id], r, env, s.active.find(a => a.heroId === r.id)?.years)).join('')
   const avail = s.available.map(id => availableCard(heroById[id], env)).join('')
   const fallen = s.dead.length ? `<ul class="fallen">${s.dead.map(x => `<li>${heroById[x.id].name} · ${yearLabel(x.year)} · ${x.cause === 'battle' ? T.battle : T.age}</li>`).join('')}</ul>` : ''
-  return `<div class="heroes"><header class="panel-head"><h2>${T.title}</h2><p class="muted">${T.glory}: <strong>${env.glory}</strong></p></header>
+  return `<div class="heroes"><header class="panel-head"><h2>${T.title}</h2><p class="muted">${T.glory}: <strong>${env.glory}</strong></p><p>Gana gloria con victorias y misiones del Senado. Los héroes disponibles esperan hasta que puedas pagar su reclutamiento.</p></header>
     ${section(T.service, served || `<p class="muted">${T.noService}</p>`)}
     ${section(T.available, avail || `<p class="muted">${T.empty}</p>`)}
     ${fallen ? section(T.fallen, fallen) : ''}</div>`

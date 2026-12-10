@@ -69,18 +69,17 @@ function marketRow(view: TradeView, id: MarketId) {
   const sell = tryQuote(view, id, -lot)
   const base = goods[id].price
   const ratio = view.slice.prices[id] / base
-  return `<article class="trade-row card">
-    <div class="trade-name"><h4>${goodName(id)}</h4>
-      <p class="trade-meta">${tt.stock} · <b>${num(have(view, id))}</b></p></div>
-    <div class="trade-price" title="${tt.price}">
+  return `<tr class="trade-row">
+    <th scope="row">${goodName(id)}</th><td class="trade-stock">${num(have(view, id))}</td>
+    <td class="trade-price" title="Precio en denarios por unidad">
       <strong>${num(Math.round(unitPrice(view.slice, id) * 100) / 100)}</strong>
       <span class="trend ${css}" role="img" aria-label="${label}">${glyph}</span>
-      <small>${ratio >= 1 ? '+' : '−'}${Math.round(Math.abs(ratio - 1) * 100)} %</small>
-    </div>
-    <div class="trade-steppers">
-      ${action(tt.sellOne(lot), 'trade-sell', `${id}/${lot}`, { disabled: sell === undefined, small: sell === undefined ? '' : `+${num(sell)}` })}
-      ${action(tt.buyOne(lot), 'trade-buy', `${id}/${lot}`, { disabled: buy === undefined, small: buy === undefined ? '' : `−${num(buy)}`, css: 'primary' })}
-    </div></article>`
+      <small class="${ratio > 1 ? 'gain' : ratio < 1 ? 'loss' : 'flat'}">${delta(Math.round((ratio - 1) * 100))} %</small>
+    </td>
+    <td><div class="trade-steppers">
+      ${action('Vender', 'trade-sell', `${id}/${lot}`, { disabled: sell === undefined, small: sell === undefined ? '' : `+${num(sell)}` })}
+      ${action('Comprar', 'trade-buy', `${id}/${lot}`, { disabled: buy === undefined, small: buy === undefined ? '' : `−${num(buy)}`, css: 'primary' })}
+    </div></td></tr>`
 }
 export function marketPanel(view: TradeView) {
   const lot = view.lot ?? 10
@@ -90,8 +89,11 @@ export function marketPanel(view: TradeView) {
       `<button type="button" class="${l === lot ? 'primary' : 'quiet'}" data-action="trade-lot" data-value="${l}" aria-pressed="${l === lot}">${l}</button>`).join('')}</div>
     ${frozen ? `<p class="notice">${tt.frozen}</p>` : ''}
     <p class="trade-meta">${tt.spread}: ${percent(Math.round(spreadOf(view.mods, view.facts.marketLevel) * 100))} · ${tt.priceIndex}: ×${num(Math.round(priceIndex(view.slice) * 100) / 100)}</p>
-    <h3>${tt.basics}</h3>${baseGoods.map(id => marketRow(view, id)).join('')}
-    <h3>${tt.luxuries}</h3>${luxuryIds.map(id => marketRow(view, id)).join('')}
+    <p class="trade-meta">Lote de ${lot} unidades. Precios e importes en denarios.</p>
+    <table class="market-table"><thead><tr><th scope="col">Recurso</th><th scope="col">Stock</th><th scope="col">Precio</th><th scope="col">Operar</th></tr></thead>
+      <tbody><tr class="market-group"><th colspan="4" scope="rowgroup">${tt.basics}</th></tr>${baseGoods.map(id => marketRow(view, id)).join('')}</tbody>
+      <tbody><tr class="market-group"><th colspan="4" scope="rowgroup">${tt.luxuries}</th></tr>${luxuryIds.map(id => marketRow(view, id)).join('')}</tbody>
+    </table>
   </section>`
 }
 

@@ -40,7 +40,8 @@ describe('fundación y obras', () => {
     expect(after.works).toEqual([])
     expect(after.buildings.at(-1)?.level).toBe(1)
     expect(after.journal.at(-1)?.gross.stone).toBeGreaterThan(0)
-    expect(fastStop(after.journal.at(-1)!, 1, rules.fastYears)).toContainEqual({ kind: 'construction', building: 'quarry', level: 1 })
+    expect(after.journal.at(-1)!.stops).toContainEqual({ kind: 'construction', building: 'quarry', level: 1 })
+    expect(fastStop(after.journal.at(-1)!, 1, rules.fastYears)).toEqual([])
   })
 
   it('aplica huellas, límites de copias, niveles, costes y plazas de constructor', () => {
@@ -49,8 +50,9 @@ describe('fundación y obras', () => {
     expect(fits(state, 'house', { district: 'palatine', x: 1, z: 1 })).toBe(false)
     expect(fits(state, 'forum', plotOf(layout.house[2]))).toBe(false)
     expect(fits(state, 'farm', plotOf(layout.farm[2]))).toBe(false)
-    expect(copyLimit(state, 'house')).toBe(2)
-    expect(workError(state, 'house', 1)).toBe('copies')
+    expect(copyLimit(state, 'house')).toBe(3)
+    const expanded = dispatch(state, { kind: 'build', building: 'house' })
+    expect(workError(expanded, 'house', 1)).toBe('copies')
     expect(workError(state, 'farm', 2, state.buildings.find(b => b.kind === 'farm'))).toBe('forum')
     expect(duration('house', 5)).toBe(1)
     expect(duration('house', 6)).toBe(2)
@@ -192,15 +194,16 @@ describe('condiciones de parada', () => {
     expect(report.stops).toEqual([{ kind: 'zero', resource: 'wheat' }, { kind: 'full', resource: 'wood' }])
     expect(report.wasted.wood).toBeGreaterThan(0)
     expect(report.unmet.wheat).toBeGreaterThan(0)
-    expect(fastStop(report, 1, 10)).toEqual(report.stops)
+    expect(fastStop(report, 1, 10)).toEqual([{ kind: 'zero', resource: 'wheat' }])
     expect(advanceYear(next).journal.at(-1)?.stops).toEqual([])
   })
 
   it.each<Signal>(['research', 'hostileArmy', 'senate', 'choice', 'subjectRevolt', 'heroAppeared', 'heroDied'])(
-    'se detiene ante la señal %s y muestra un solo aviso por señal',
+    'registra la señal %s una vez y pausa si requiere respuesta',
     signal => {
       const report = advanceYear(startGame(42), [signal, signal]).journal.at(-1)!
-      expect(fastStop(report, 1, 10)).toEqual([{ kind: signal }])
+      expect(report.stops).toEqual([{ kind: signal }])
+      expect(fastStop(report, 1, 10)).toEqual(['hostileArmy', 'choice', 'subjectRevolt'].includes(signal) ? [{ kind: signal }] : [])
     },
   )
 
@@ -368,7 +371,7 @@ describe('edificios con posiciones fijas', () => {
 
   it('cada copia nueva va a su solar reservado, en orden', () => {
     let state = rich(startGame(7), 4)
-    const expected = layout.house.slice(2, 4)
+    const expected = layout.house.slice(2, 5)
     for (const slot of expected) {
       state = finish(dispatch(state, { kind: 'build', building: 'house' }))
       expect(state.buildings.at(-1)).toMatchObject({ kind: 'house', ...plotOf(slot) })

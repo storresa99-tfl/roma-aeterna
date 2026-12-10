@@ -86,7 +86,7 @@ registerPage({
   title: () => researchText.title,
   render: (state, _value, ui) => {
     const era = eraIndex(state.year)
-    return `${eraBanner(era as Era)}${researchPanel(slice(state), infoFor(state, ui, researchMods(slice(state))))}`
+    return `<div class="academy-banner">${eraBanner(era as Era)}</div>${researchPanel(slice(state), infoFor(state, ui, researchMods(slice(state))))}`
   },
   click: (action, value, state, ui) => {
     const branch = researchBranchAction(action, value)

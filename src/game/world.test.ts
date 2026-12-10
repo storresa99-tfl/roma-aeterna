@@ -301,7 +301,7 @@ describe('esdeveniments', () => {
 
   it('los aleatorios salen cada 3–4 años y nunca repiten tipo seguido', () => {
     const { seen } = play(-753, 476)
-    const randoms = seen.filter(e => eventById(e.id)!.kind === 'random').sort((a, b) => a.year - b.year)
+    const randoms = seen.filter(e => randomEvents.some(def => def.id === e.id)).sort((a, b) => a.year - b.year)
     for (let i = 1; i < randoms.length; i++) {
       expect(eventById(randoms[i].id)!.tag).not.toBe(eventById(randoms[i - 1].id)!.tag)
       expect(randoms[i].year - randoms[i - 1].year).toBeGreaterThanOrEqual(3)

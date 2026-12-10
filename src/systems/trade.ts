@@ -225,6 +225,8 @@ registerSystem({
 registerSystem({
   key: 'subjects',
   order: 90,
+  onBattle: (state, outcome) => outcome.kind === 'attack' && outcome.won
+    ? withSlice(state, 'subjects', syncSubjects(state)) : state,
   init: state => syncSubjects(state, { ...initialSubjects(), culture: 0 }),
   validate: value => object(value) && Array.isArray(value.cities) && Array.isArray(value.rebels) && typeof value.culture === 'number' &&
     value.culture >= 0 && validateSubjects(value as unknown as SubjectsState).length === 0,

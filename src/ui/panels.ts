@@ -3,7 +3,7 @@ import { districts } from '../data/districts'
 import { slotNumber } from '../data/layout'
 import { resources, rules, taxBands, type Resource } from '../data/rules'
 import { buildingText, districtText, eraText, errors, resourceText, t, taxText } from '../data/text'
-import { copyLimit, cost, duration, forumLevel, nextSlot, negotiationCost, requirements, salvage, workError, builderCount } from '../game/city'
+import { copyLimit, cost, duration, forumLevel, nextSlot, negotiationCost, requirements, salvage, workError, builderCount, buildingMaintenance } from '../game/city'
 import type { Slot, State, Stop, YearReport } from '../game/types'
 import { emptyArmy, upkeep as armyUpkeep, type ArmyState } from '../game/army'
 import { economy, eraOf, happinessFactor, populationForecast } from '../game/year'
@@ -55,8 +55,17 @@ const timeChip = (years: number) => `<span class="chip time"><span class="chip-i
 const stat = (ic: Icon, label: string, value: string | number) =>
   `<div class="stat-cell"><span class="stat-icon">${icon(ic)}</span><small>${label}</small><b>${typeof value === 'number' ? num(value) : value}</b></div>`
 
-export function catalog(state: State) {
-  return `<div class="catalog">${Object.entries(buildings).filter(([id]) => id !== 'forum').map(([id, data]) => {
+export function catalog(state: State, focus = '') {
+  const forum = state.buildings.find(b => b.kind === 'forum')!
+  const need = requirements(state, forum.level + 1)
+  const forumHint = forum.level < rules.buildingLevelLimit
+    ? `<div class="notice catalog-next"><strong>Próxima ampliación · Foro nivel ${forum.level + 1}</strong>
+       <p>${t.population}: ${num(state.people)} / ${num(need.people)}${need.buildings.filter(b => !b.met).map(b => ` · ${buildingText[b.kind][0]} nivel ${b.level}`).join('')}</p>
+       ${state.people < rules.thirdBuilderPopulation ? `<p>Tercer constructor con ${rules.thirdBuilderPopulation} habitantes.</p>` : ''}
+       ${btn('Consultar el Foro', 'building', String(forum.id), 'quiet', 'city')}</div>` : ''
+  const choices = Object.entries(buildings).filter(([id]) => id !== 'forum')
+    .sort(([a], [b]) => Number(b === focus) - Number(a === focus))
+  return `${forumHint}<div class="catalog">${choices.map(([id, data]) => {
     const kind = id as BuildingKind
     const used = state.buildings.filter(b => b.kind === kind).length
     const error = workError(state, kind, 1)
@@ -70,7 +79,7 @@ export function catalog(state: State) {
       <div class="item-body"><p class="item-text">${buildingText[kind][1]}</p>
         ${chips(cost(kind, 1), state.stock)}
         <div class="item-meta"><span>${icon('build')}${used}/${copyLimit(state, kind)}</span><span>${icon('map')}${data.size}×${data.size}</span>${timeChip(duration(kind, 1)).replace('chip time', 'meta-time')}</div>
-        ${blocked ? `<p class="blocked">${blocked}</p>` : `<button data-action="build" data-value="${kind}" class="quiet place-button primary">${icon('build')}<span>${t.build}</span></button>`}
+        ${blocked ? `<p class="blocked">${blocked}</p>${error === 'copies' ? btn('Consultar el Foro', 'building', String(forum.id), 'quiet') : ''}` : `<button data-action="build" data-value="${kind}" class="quiet place-button primary">${icon('build')}<span>${t.build}</span></button>`}
       </div></article>`
   }).join('')}</div>`
 }
@@ -93,7 +102,13 @@ export function buildingPanel(state: State, id: number, confirm: boolean) {
     : info.housing ? num(info.housing * b.level) : info.defense ? num(info.defense * b.level) : b.kind === 'forum' ? `×${num(b.level)}` : num((info.storage?.wheat ?? 0) * b.level)
   const gain = info.output ? `${num(info.output.amount * b.level)} → ${num(info.output.amount * next)} ${resourceText[info.output.resource]}`
     : info.housing ? `${num(info.housing * b.level)} → ${num(info.housing * next)} ${t.population.toLowerCase()}`
-    : info.defense ? `${num(info.defense * b.level)} → ${num(info.defense * next)}` : ''
+    : info.defense ? `${num(info.defense * b.level)} → ${num(info.defense * next)}`
+    : info.storage ? resources.flatMap(r => {
+      const current = caps?.[r] ?? 0
+      const amount = info.storage?.[r] ?? 0
+      const improved = amount * (b.kind === 'forum' ? Math.round(rules.costGrowth ** (next - 1)) : next)
+      return amount ? [`${resourceText[r]} ${num(current)} → ${num(improved)}`] : []
+    }).join(' · ') : ''
   const nextCost = cost(b.kind, next)
   const reqRows = [
     ...(req ? [row('people', t.population, `${mark(state.people >= req.people)} ${num(state.people)} / ${num(req.people)}`),
@@ -123,7 +138,7 @@ export function buildingPanel(state: State, id: number, confirm: boolean) {
       ${stat('build', t.level, b.level ? b.level : t.pending)}
       ${stat(outIcon, mainLabel, mainValue)}
       ${stat('people', info.output ? t.required : t.population, info.output ? info.output.workers * b.level : info.housing ? info.housing * b.level : '—')}
-      ${stat('coins', t.maintenance, num(info.maintenance * b.level))}
+      ${stat('coins', t.maintenance, num(buildingMaintenance(b.kind, b.level)))}
     </div>
     <div class="tabs">
       <input type="radio" class="tab-r" name="${tab('g')}" id="${tab('up')}" checked><input type="radio" class="tab-r" name="${tab('g')}" id="${tab('info')}"><input type="radio" class="tab-r" name="${tab('g')}" id="${tab('man')}">
@@ -135,7 +150,7 @@ export function buildingPanel(state: State, id: number, confirm: boolean) {
         ${info.housing ? row('people', t.housing, info.housing * b.level) : ''}
         ${caps ? row('wheat', t.caps, stockString(caps)) : ''}
         ${info.defense ? row('wall', t.defense, info.defense * b.level) : ''}
-        ${row('coins', t.maintenance, `${num(info.maintenance * b.level)} ${resourceText.coins}`)}
+        ${row('coins', t.maintenance, `${num(buildingMaintenance(b.kind, b.level))} ${resourceText.coins}`)}
         ${row('map', districtText[b.district], b.kind === 'wall' ? t.wallRing : `${t.plot} ${slotNumber(b.kind, b)}`)}</dl></div>
       <div class="tab-pane p-man">
         ${work || b.kind === 'forum' ? '' : `<div class="button-row">${btn(confirm ? t.confirmDemolition : t.demolish, confirm ? 'demolish' : 'confirm-demolition', String(id), 'quiet danger', 'close')}</div>
@@ -151,7 +166,7 @@ export function taxes(state: State) {
   </label>
   <div class="tax-options">${taxText.map((name, i) => `<button data-action="tax" data-value="${i}" aria-pressed="${i === state.tax}">
     <strong>${name}</strong><span>×${num(taxBands[i].rate)} · ${delta(taxBands[i].happiness)}</span></button>`).join('')}</div>
-  ${breakdown([line(t.forumTax, num(e.taxBase)), line(t.taxRate, `×${num(e.taxRate)}`), line(t.grossTaxes, e.taxes),
+  ${breakdown([line('Administración urbana (incluida en mantenimiento)', -e.administration), line(t.forumTax, num(e.taxBase)), line(t.taxRate, `×${num(e.taxRate)}`), line(t.grossTaxes, e.taxes),
     line(t.corruption, delta(-e.corruption)), line(t.taxPreview, e.netTaxes), line(t.maintenance, delta(-e.upkeep))])}`
 }
 
@@ -165,6 +180,7 @@ export function overview(state: State) {
       ${btn(`<small>${t.happiness}</small><strong>${percent(e.mood.score)}</strong>`, 'metric', 'happiness', 'stat', 'happy')}
     </div>
     ${btn(`<small>${t.taxation}</small><strong>${taxText[state.tax]}</strong>`, 'taxes', '', 'panel-action', 'coins')}
+    <div class="button-row">${btn('Fiesta pública', 'festival-open', '', 'quiet', 'happy')}${btn('Diario', 'journal', '', 'quiet', 'journal')}</div>
     <div class="work-section"><div class="section-title"><h3>${t.work}</h3>${btn(`${builderCount(state) - state.works.length} / ${builderCount(state)}`, 'metric', 'builders', 'builder-count')}</div>
     <p>${t.builders}</p>
     ${state.works.length ? state.works.map(w => {
@@ -174,6 +190,9 @@ export function overview(state: State) {
     </div>
     ${next ? `<div class="district-next"><span>${t.districts}</span><strong>${districtText[next.id]}</strong>
       <progress value="${state.people}" max="${next.population}"></progress>${btn(`${num(state.people)} / ${num(next.population)} ${t.population.toLowerCase()}`, 'plots', '', 'quiet', 'map')}</div>` : ''}
+    ${state.buildings.length ? `<details class="city-buildings"><summary>Edificios · ${state.buildings.length}</summary>
+      ${state.buildings.map(b => btn(`${buildingText[b.kind][0]} · ${b.level ? `${t.level} ${b.level}` : t.pending}`,
+        'building', String(b.id), 'quiet', buildingIcon[b.kind])).join('')}</details>` : ''}
     ${report ? btn(`${t.lastYear} · ${t.monthless(report.year)}`, 'journal', '', 'quiet latest', 'journal') : ''}`
 }
 
@@ -231,12 +250,12 @@ function yearEntry(report: YearReport) {
     ${report.stops.map(s => `<li>${stopLabel(s)}</li>`).join('')}${report.unlocked.map(d => `<li>${t.unlock} · ${districtText[d]}</li>`).join('')}
   </ul>` : ''}`
 }
-export function journal(state: State, advance: { count: number; stops: Stop[] } | undefined, all: boolean) {
+export function journal(state: State, advance: { count: number; stops: Stop[] } | undefined, all: boolean, currentEffects = '') {
   const last = state.journal.at(-1)
-  if (!last) return `<p>${t.noHistory}</p><div class="notice">${t.founding}</div>`
+  if (!last) return `${currentEffects}<p>${t.noHistory}</p><div class="notice">${t.founding}</div>`
   const chronicle = (entry: State['journal'][number]) => entry.news?.length ? journalNews(entry.news) : entry.chronicle?.length
     ? `<ul class="events chronicle">${entry.chronicle.map(c => `<li class="${c.tone ?? 'neutral'}">${c.text}</li>`).join('')}</ul>` : ''
-  return `${advance ? `<div class="notice"><strong>${t.advancedSummary} · ${t.turns(advance.count)}</strong>
+  return `${currentEffects}${advance ? `<div class="notice"><strong>${t.advancedSummary} · ${t.turns(advance.count)}</strong>
     <ul class="events">${advance.stops.map(s => `<li>${stopLabel(s)}</li>`).join('')}</ul>
     ${breakdown([...resources.map(r => line(resLabel(r), delta(state.journal.slice(-advance.count).reduce((n, entry) => n + entry.delta[r], 0)))),
       line(t.population, delta(state.journal.slice(-advance.count).reduce((n, entry) => n + entry.population, 0)))])}</div>` : ''}

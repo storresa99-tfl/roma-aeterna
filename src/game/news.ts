@@ -107,6 +107,8 @@ export type YearFacts = {
   population: number
   populationAfter: number
   housing: number
+  granaryId?: number
+  forumId?: number
   foodDeficit: boolean
   unmetWheat: number
   wasted: Record<Resource, number>
@@ -137,7 +139,11 @@ export function yearNews(f: YearFacts): NewsItem[] {
         detail: 'Las reservas se han agotado.', action: { page: 'metric', value: s.resource } })
     if (s.kind === 'full')
       out.push({ kind: 'storage', icon: s.resource, tone: 'bad', title: `Almacén lleno: ${resourceText[s.resource].toLowerCase()}`,
-        detail: f.wasted[s.resource] > 0 ? `Se pierden ${fmt(f.wasted[s.resource])}.` : 'Gástalo o amplía el almacén.', action: { page: 'catalog' } })
+        detail: `${f.wasted[s.resource] > 0 ? `Se pierden ${fmt(f.wasted[s.resource])}. ` : ''}${
+          s.resource === 'wheat' ? f.granaryId ? 'Mejorar el Granero' : 'Construir un Granero' : 'Ampliar el almacén en el Foro'}. También puedes vender el excedente.`,
+        action: (s.resource === 'wheat' ? f.granaryId : f.forumId) !== undefined
+          ? { page: 'building', value: String(s.resource === 'wheat' ? f.granaryId : f.forumId) }
+          : { page: 'catalog', value: s.resource === 'wheat' ? 'granary' : undefined } })
   }
   const change = f.population
   const before = f.populationAfter - change

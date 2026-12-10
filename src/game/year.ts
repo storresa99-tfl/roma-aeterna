@@ -1,7 +1,7 @@
 import { buildings } from '../data/buildings'
 import { districts } from '../data/districts'
 import { eras, productivityBands, resources, rules, taxBands, zeroStock } from '../data/rules'
-import { forumLevel, GameError, storageCaps } from './city'
+import { buildingMaintenance, forumLevel, GameError, storageCaps } from './city'
 import { eraText } from '../data/text'
 import { sortNews, yearNews } from './news'
 import type { Building, Signal, State, Stop, YearReport } from './types'
@@ -30,14 +30,16 @@ export function economy(state: State) {
   const soldiers = state.warriors + state.cavalry + state.garrison + systemSoldiers(state)
   const workers = Math.max(0, state.people - soldiers)
   let jobs = 0
-  let upkeep = soldiers * rules.upkeepPerSoldier
+  const administration = Math.round(state.people * rules.administrationPerPerson)
+  let upkeep = soldiers * rules.upkeepPerSoldier + administration
   const base = zeroStock()
   for (const b of state.buildings) {
     const data = buildings[b.kind]
     jobs += (data.output?.workers ?? 0) * b.level
-    upkeep += data.maintenance * b.level
+    upkeep += buildingMaintenance(b.kind, b.level)
     if (data.output) base[data.output.resource] += data.output.amount * b.level
   }
+  base.iron += mods.ironIncome ?? 0
   const cover = jobs > 0 ? Math.min(1, workers / jobs) : 1
   const mood = morale(state)
   const gross = zeroStock()
@@ -48,7 +50,7 @@ export function economy(state: State) {
   const taxes = Math.round(state.people * taxBase * taxRate * Math.max(0, 1 + (mods.taxes ?? 0)))
   const corruption = state.tax === taxBands.length - 1 ? Math.round(taxes * rules.corruption) : 0
   return { housing: housing(state), base, gross, grain, workers, soldiers, jobs, cover, mood, taxBase, taxRate,
-    taxes, corruption, netTaxes: taxes - corruption, upkeep: Math.round(upkeep * Math.max(0, 1 + (mods.upkeep ?? 0))), mods, caps: storageCaps(state) }
+    taxes, corruption, netTaxes: taxes - corruption, administration, upkeep: Math.round(upkeep * Math.max(0, 1 + (mods.upkeep ?? 0))), mods, caps: storageCaps(state) }
 }
 
 function populationFor(state: State, report: ReturnType<typeof economy>, producedWheat: number) {
@@ -113,16 +115,20 @@ export function advanceYear(previous: State, signals: readonly Signal[] = []): S
   }
   state.people = population.people
   state.foodDeficit = population.deficit
-  entry.happinessAfter = morale(state).score
-  entry.happiness = entry.happinessAfter - initialMood
   for (const district of districts) {
     if (state.people >= district.population && !state.districts.includes(district.id)) {
       state.districts.push(district.id)
       entry.unlocked.push(district.id)
     }
   }
+  const beforeSystems = { ...state.stock }
   const systemsYear = resolveSystems(state, entry.year)
   Object.assign(state, systemsYear.state)
+  for (const resource of resources) entry.delta[resource] += state.stock[resource] - beforeSystems[resource]
+  entry.populationAfter = state.people
+  entry.population = state.people - previous.people
+  entry.happinessAfter = morale(state).score
+  entry.happiness = entry.happinessAfter - initialMood
   if (systemsYear.chronicle.length) entry.chronicle = systemsYear.chronicle
   for (const kind of new Set([...signals, ...systemsYear.signals])) stops.push({ kind })
   if (state.year === rules.lastYear) stops.push({ kind: 'end' })
@@ -136,6 +142,8 @@ export function advanceYear(previous: State, signals: readonly Signal[] = []): S
   })
   entry.news = sortNews([...yearNews({
     finished, soon, stops, unlocked: entry.unlocked, population: entry.population, populationAfter: entry.populationAfter,
+    granaryId: state.buildings.find(b => b.kind === 'granary')?.id,
+    forumId: state.buildings.find(b => b.kind === 'forum')?.id,
     housing: report.housing, foodDeficit: population.deficit, unmetWheat: entry.unmet.wheat, wasted: entry.wasted,
     happinessAfter: entry.happinessAfter, plebs: morale(state).plebs, era: eraText[eraOf(state.year)],
   }), ...systemsYear.news])
@@ -144,5 +152,9 @@ export function advanceYear(previous: State, signals: readonly Signal[] = []): S
 }
 
 export function fastStop(report: YearReport, count: number, limit: number): Stop[] {
-  return report.stops.length ? report.stops : count >= limit ? [{ kind: 'limit' }] : []
+  const choices = report.stops.filter(s =>
+    s.kind === 'choice' || s.kind === 'revolt' || s.kind === 'hostileArmy' ||
+    s.kind === 'subjectRevolt' || s.kind === 'end' ||
+    (s.kind === 'zero' && (s.resource === 'wheat' || s.resource === 'coins')))
+  return choices.length ? choices : count >= limit ? [{ kind: 'limit' }] : []
 }

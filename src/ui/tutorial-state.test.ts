@@ -59,15 +59,16 @@ describe('progreso del tutorial', () => {
 })
 
 describe('contenido del tutorial', () => {
-  it('tiene los ocho pasos pedidos, cada uno con texto corto', () => {
-    expect(tutorialSteps.map(s => s.id)).toEqual(['welcome', 'resources', 'upkeep', 'build', 'taxes', 'turns', 'war', 'more'])
+  it('termina con el objetivo y mantiene los pasos breves', () => {
+    expect(tutorialSteps.map(s => s.id)).toEqual(['welcome', 'resources', 'upkeep', 'build', 'taxes', 'turns', 'war', 'more', 'objective'])
     for (const s of tutorialSteps) expect(s.text.length).toBeLessThan(260)
   })
   it('explica la diferencia entre Año siguiente y Avanzar y dónde repetir el tutorial', () => {
     const turns = tutorialSteps.find(s => s.id === 'turns')!
     expect(turns.text).toContain('Año siguiente')
     expect(turns.text).toContain('Avanzar')
-    expect(tutorialSteps.at(-1)!.text).toContain('Más → Cómo se juega')
+    expect(tutorialSteps.find(s => s.id === 'more')!.text).toContain('Más → Cómo se juega')
+    expect(tutorialSteps.at(-1)!.text).toContain('476 d. C.')
   })
   it('hay consejo para cada página registrada', () => {
     for (const id of ['academy', 'senate', 'diplomacy', 'trade', 'provinces', 'heroes', 'army', 'map', 'battle']) expect(tipText[id]).toBeTruthy()

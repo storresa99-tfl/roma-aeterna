@@ -82,7 +82,7 @@ describe('tácticas', () => {
 
   it('las avanzadas, con retirada fingida buena solo contra la carga y requisitos propios', () => {
     expect(tacticFit('feignedRetreat', 'charge')).toBe('good')
-    expect(tacticFit('feignedRetreat', 'ambush')).toBe('neutral')
+    expect(tacticFit('feignedRetreat', 'ambush')).toBe('bad')
     expect(tacticFit('feignedRetreat', 'phalanx')).toBe('neutral')
     const ctx = { era: 2, unlocked: [] as string[], playerUnits: { celeres: 100 }, enemyCavalry: 50, walls: 0, naval: false }
     const cav = (u: Record<string, number>) => Object.entries(u).reduce((s, [id, n]) => s + (units[id].category === 'cavalry' ? n : 0), 0)

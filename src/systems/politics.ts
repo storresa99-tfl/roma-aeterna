@@ -180,7 +180,6 @@ registerSystem({
     const y = lastYear(state)
     const list: { page: string; value?: string; label: string }[] = []
     for (const t of s.threats.filter(x => x.year === y)) list.push({ page: 'senate', value: 'rivals', label: `${uiText.senate.threat}: ${t.rival}` })
-    if (s.mission?.since === y) list.push({ page: 'senate', value: 'state', label: uiText.senate.mission })
     const imperial = eraIndex(state.year) >= succession.fromEra
     if (imperial && ((s.ruler.age === succession.designateFrom && !s.ruler.heir) || s.ruler.crisis === succession.crisisYears))
       list.push({ page: 'senate', value: 'ruler', label: uiText.senate.ruler })
@@ -199,7 +198,7 @@ registerSystem({
   },
   pending: state => {
     const y = lastYear(state)
-    return sliceOf<HeroesState>(state, 'heroes').available.filter(id => heroById[id]?.appears === y)
+    return sliceOf<HeroesState>(state, 'heroes').available.filter(id => heroById[id]?.appears === y && state.glory >= heroById[id].glory)
       .map(id => ({ page: 'heroes', value: '', label: heroById[id].name }))
   },
   onBattle: (state: State, outcome: BattleOutcome) => {

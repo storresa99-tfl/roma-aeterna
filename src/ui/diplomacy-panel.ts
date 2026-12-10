@@ -78,7 +78,7 @@ function actionButton(s: DiplomacyState, f: FactionId, a: DipAction, env: DipEnv
   const p = Math.round(100 * chanceFor(s, f, a, env.world, cond, env.year))
   const sure = a === 'embassy' || a === 'payTribute' || a === 'annex'
   const chance = sure ? '' : p < 15 ? ` · ${T.unlikely}` : ` · ${T.chance(p)}`
-  const text = `${label ?? uiText.dipAction[a]}${cost ? ` · ${cost}` : ''}${chance}`
+  const text = `${label ?? uiText.dipAction[a]}${cost ? ` · ${cost} denarios` : ''}${chance}`
   return act(text, 'diplo-act', `${f}/${a}${cond !== 'none' ? `/${cond}` : ''}`, `quiet ${sure ? '' : `chance-${chanceClass(p)}`}`, !!why, why)
 }
 

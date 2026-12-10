@@ -12,6 +12,9 @@ export const eventRules = {
   defaultWindow: 3,
   eraScale: [1, 2, 4, 8, 14, 18, 22] as readonly number[],
   logSize: 120,
+  randomRepeatYears: 15,
+  reserveCostShare: 0.06,
+  maximumCostFactor: 3,
 } as const
 
 export type SpawnSpec = { faction: FactionId; strength: number; at: RegionId; target?: RegionId }
@@ -47,7 +50,7 @@ export type Cond = {
   minYear?: number
   minPeople?: number
 }
-export type EventOption = { id: string; effects: Effects }
+export type EventOption = { id: string; effects: Effects; followup?: { id: string; years: number } }
 export type EventDef = {
   id: string
   kind: 'historic' | 'random'
@@ -72,7 +75,7 @@ const h = (id: string, year: number, def: Partial<EventDef> & { options?: readon
   ({ id, kind: 'historic', tag: id, year, options: [], ...def })
 const r = (id: string, def: Partial<EventDef> & { options?: readonly EventOption[] }, tag = id): EventDef =>
   ({ id, kind: 'random', tag, year: 0, weight: 1, options: [], ...def })
-const o = (id: string, effects: Effects): EventOption => ({ id, effects })
+const o = (id: string, effects: Effects, followup?: EventOption['followup']): EventOption => ({ id, effects, followup })
 
 export const historicEvents: readonly EventDef[] = [
   // Época 1 · Monarquía (tradición)
@@ -219,16 +222,29 @@ export const historicEvents: readonly EventDef[] = [
   h('romulus-augustulus', 476, { adapt: { if: { heldCount: 8 }, auto: { happiness: 6, influence: 3, unlock: ['empire-holds'] } }, auto: { happiness: -10, unlock: ['end-476'] } }),
 ]
 
+export const followupEvents: readonly EventDef[] = [
+  r('fire-watch', { options: [
+    o('found', { stock: { coins: -75 }, mods: [{ mods: { upkeep: -0.12, happiness: 2 }, years: 15 }] }),
+    o('volunteers', { mods: [{ mods: { happiness: -2 }, years: 6 }] }),
+  ] }),
+  r('river-banks', { options: [
+    o('reinforce', { stock: { coins: -65, stone: -25 }, mods: [{ mods: { growth: 0.1, 'production.wheat': 0.1 }, years: 12 }] }),
+    o('repair', { mods: [{ mods: { 'production.wheat': -0.1 }, years: 5 }] }),
+  ] }),
+]
+
 export const randomEvents: readonly EventDef[] = [
   r('plague', { options: [
     o('isolate', { stock: { coins: -30 }, people: -0.03, happiness: -2 }),
     o('pray', { people: -0.08, happiness: -5 })] }),
   r('fire', { options: [
-    o('rebuild', { stock: { wood: -40, stone: -20 }, happiness: -1 }),
-    o('leave', { stock: { wood: -20 }, people: -0.01, happiness: -6 })] }),
+    o('rebuild', { stock: { wood: -40, stone: -20 }, happiness: -1, mods: [{ mods: { upkeep: -0.07 }, years: 8 }] },
+      { id: 'fire-watch', years: 3 }),
+    o('leave', { stock: { wood: -20 }, people: -0.01, happiness: -6, mods: [{ mods: { upkeep: 0.1 }, years: 8 }] },
+      { id: 'fire-watch', years: 3 })] }),
   r('flood', { options: [
-    o('evacuate', { stock: { wheat: -30, coins: -20 }, happiness: -1 }),
-    o('wait', { stock: { wheat: -70, wood: -30 }, happiness: -3 })] }),
+    o('evacuate', { stock: { wheat: -30, coins: -20 }, happiness: -1 }, { id: 'river-banks', years: 2 }),
+    o('wait', { stock: { wheat: -70, wood: -30 }, happiness: -3 }, { id: 'river-banks', years: 2 })] }),
   r('harvest-good', { auto: { stock: { wheat: 80 }, happiness: 2, prices: { wheat: { pct: -0.2, years: 2 } } } }, 'harvest'),
   r('drought', { options: [
     o('granaries', { stock: { wheat: -60 }, happiness: -1, prices: { wheat: { pct: 0.3, years: 3 } } }),
@@ -246,7 +262,7 @@ export const randomEvents: readonly EventDef[] = [
     o('patrol', { stock: { wood: -40, coins: -30 }, mods: [{ mods: { tradeRisk: -0.1 }, years: 5 }] }),
     o('ransom', { stock: { coins: -70 }, mods: [{ mods: { tradeRisk: 0.1 }, years: 3 }] })] }),
   r('mine', { options: [
-    o('exploit', { stock: { coins: -50 }, mods: [{ mods: { 'production.iron': 0.1 }, years: 20 }] }),
+    o('exploit', { stock: { coins: -50 }, mods: [{ mods: { ironIncome: 6 }, years: 20 }] }),
     o('sell', { stock: { coins: 80 } })] }),
   r('strike', { when: { minYear: -493 }, options: [
     o('concede', { stock: { wheat: -40 }, happiness: 4, influence: -1 }),
@@ -259,5 +275,5 @@ export const randomEvents: readonly EventDef[] = [
     o('ignore', {})] }),
 ]
 
-export const allEvents: readonly EventDef[] = [...historicEvents, ...randomEvents]
+export const allEvents: readonly EventDef[] = [...historicEvents, ...randomEvents, ...followupEvents]
 export const eventById = (id: string) => allEvents.find(e => e.id === id)

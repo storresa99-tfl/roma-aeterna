@@ -69,7 +69,7 @@ export type SubjectErrorCode = keyof typeof subjectErrors
 const name = (id: MarketId) => goodText[id][0].toLowerCase()
 export const tt = {
   // Comercio
-  trade: 'Comercio', denarii: 'denarios', market: 'Mercado', routes: 'Rutas', policy: 'Política', subjects: 'Ciudades sometidas',
+  trade: 'Comercio', denarii: 'denarios', market: 'Mercado', routes: 'Rutas', policy: 'Política', subjects: 'Provincias',
   buy: 'Comprar', sell: 'Vender', buyOne: (n: number) => `Comprar ${n}`, sellOne: (n: number) => `Vender ${n}`,
   lot: 'Lote', price: 'Precio', stock: 'Existencias', spread: 'Diferencia compra/venta',
   up: 'Sube', down: 'Baja', flat: 'Estable', inflationLabel: 'Inflación', priceIndex: 'Índice de precios',

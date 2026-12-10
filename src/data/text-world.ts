@@ -12,7 +12,7 @@ export const wt = {
   terrain: { plain: 'Llanura', hills: 'Colinas', forest: 'Bosque', mountain: 'Montaña', river: 'Valle fluvial', city: 'Ciudad', coast: 'Costa', desert: 'Desierto' } as Record<Terrain, string>,
   terrainNote: {
     plain: 'La caballería rinde mejor.', hills: 'Terreno quebrado, favorece la defensa.', forest: 'Favorece la emboscada; la caballería sufre.',
-    mountain: 'Favorece la emboscada; la caballería sufre.', river: 'Los cruces de río frenan al atacante.', city: 'Plaza amurallada: hace falta asedio.',
+    mountain: 'Favorece la emboscada; la caballería sufre.', river: 'Los cruces de río frenan al atacante.', city: 'Plaza amurallada: el asalto pierde fuerza sin máquinas de asedio.',
     coast: 'Abierta al mar: llegan flotas y comerciantes.', desert: 'Marchas duras y poca agua.',
   } as Record<Terrain, string>,
   good: { wine: 'Vino', oil: 'Aceite', garum: 'Garum', marble: 'Mármol', silk: 'Seda', spices: 'Especias', tin: 'Estaño', silver: 'Plata' } as Record<GoodId, string>,
@@ -23,16 +23,16 @@ export const wt = {
   tendency: { aggressive: 'Agresivo', merchant: 'Comerciante', defensive: 'Defensivo' } as Record<Tendency, string>,
   mod: {
     'production.wheat': 'Producción de trigo', 'production.wood': 'Producción de madera', 'production.stone': 'Producción de piedra',
-    'production.iron': 'Producción de hierro', 'production.coins': 'Producción de denarios', taxes: 'Impuestos', happiness: 'Felicidad',
+    'production.iron': 'Producción de hierro', ironIncome: 'Hierro anual de la mina', 'production.coins': 'Producción de denarios', taxes: 'Impuestos', happiness: 'Felicidad',
     growth: 'Crecimiento', research: 'Investigación', builders: 'Constructores', buildTime: 'Tiempo de obra', storage: 'Almacén',
     culture: 'Cultura', influence: 'Influencia al año', loyalty: 'Lealtad', diplomacy: 'Diplomacia', 'attack.infantry': 'Ataque de infantería',
     'attack.cavalry': 'Ataque de caballería', 'attack.ranged': 'Ataque a distancia', 'attack.siege': 'Ataque de asedio',
     'attack.naval': 'Ataque naval', defense: 'Defensa', morale: 'Moral', scouting: 'Exploración', recruitCost: 'Coste de reclutamiento',
-    upkeep: 'Mantenimiento de tropas', armySize: 'Tamaño de los ejércitos', tradeIncome: 'Beneficio comercial', tradeRisk: 'Riesgo comercial',
+    upkeep: 'Mantenimiento', armySize: 'Tamaño de los ejércitos', tradeIncome: 'Beneficio comercial', tradeRisk: 'Riesgo comercial',
     tradeCapacity: 'Capacidad comercial', inflation: 'Inflación', plague: 'Riesgo de peste', cityDefense: 'Defensa de la ciudad',
   } as Record<ModKey, string>,
   /** Modificadores «planos» (suma directa); el resto son fracciones y se muestran en %. */
-  flatMods: ['happiness', 'builders', 'influence', 'loyalty', 'morale', 'tradeCapacity'] as readonly ModKey[],
+  flatMods: ['ironIncome', 'happiness', 'builders', 'influence', 'loyalty', 'morale', 'tradeCapacity'] as readonly ModKey[],
   noPassive: 'Sin pasivo propio',
   // Mapa
   map: {
@@ -92,6 +92,12 @@ export type EventCopy = {
   options?: Record<string, readonly [label: string, detail: string]>
 }
 export const eventText: Record<string, EventCopy> = {
+  'fire-watch': { title: 'La guardia del fuego', text: 'Después del incendio, los vecinos piden que Roma organice una guardia estable.',
+    options: { found: ['Pagar una guardia', 'Reduce el mantenimiento y mejora la felicidad durante quince años.'],
+      volunteers: ['Depender de voluntarios', 'La preocupación resta felicidad durante seis años.'] } },
+  'river-banks': { title: 'Los diques del Tíber', text: 'Tras la crecida, los agricultores han traído un plan para proteger los campos y las reservas.',
+    options: { reinforce: ['Reforzar los diques', 'Mejora el crecimiento demográfico y la producción de trigo durante doce años.'],
+      repair: ['Reparar lo imprescindible', 'La producción de trigo sufre durante cinco años.'] } },
   // Época 1
   'sabine-women': { title: 'El rapto de las sabinas', text: 'Según la tradición, los primeros romanos carecían de mujeres y las tomaron de sus vecinos sabinos durante unas fiestas. Los sabinos piden cuentas.',
     adapt: 'Según la tradición, Roma tomó mujeres sabinas en sus primeros años. En tu historia la Sabina ya es tuya y el relato queda como mito fundacional.',
@@ -226,7 +232,7 @@ export const eventText: Record<string, EventCopy> = {
   pirates: { title: 'Piratas', text: 'Los piratas hostigan tus rutas de comercio.',
     options: { patrol: ['Armar patrullas', 'Cuesta madera y denarios; baja el riesgo.'], ransom: ['Pagar rescate', 'Cuesta denarios; el riesgo sube después.'] } },
   mine: { title: 'Descubrimiento de una mina', text: 'Unos pastores descubren una veta de mineral cerca de tus tierras.',
-    options: { exploit: ['Explotar la mina', 'Cuesta denarios; sube la producción de hierro.'], sell: ['Vender los derechos', 'Ingresos inmediatos.'] } },
+    options: { exploit: ['Explotar la mina', 'Costea una explotación que aporta hierro durante veinte años.'], sell: ['Vender los derechos', 'Ingresos inmediatos.'] } },
   strike: { title: 'Agitación de la plebe', text: 'La plebe amenaza con abandonar el trabajo hasta que se atiendan sus quejas.',
     options: { concede: ['Atender sus quejas', 'Cuesta trigo; la plebe se calma.'], repress: ['Reprimir', 'El orden vuelve, el rencor también.'] } },
   vestal: { title: 'Vestal acusada', text: 'Una vestal es acusada de faltar a sus votos. La ciudad espera una decisión.',

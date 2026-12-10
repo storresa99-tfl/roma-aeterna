@@ -3,26 +3,29 @@ import '../ui/army.css'
 // Contrato de batalla: quien la origina guarda un `BattleRequest` en `ui.view.battleRequest` y devuelve `{ open: { page: 'battle' } }`.
 import { factions } from '../data/factions'
 import { heroById } from '../data/heroes'
+import { regionName } from '../data/text-world'
+import { resourceText } from '../data/text'
 import { regions } from '../data/regions'
 import { resources, type Stock } from '../data/rules'
 import { requiredIds } from '../data/units'
 import { outcomeText, systemUi } from '../data/text-army'
 import {
-  addUnits, applyLosses, countUnits, emptyArmy, legacyTroops, population, resolveArmyYear, validateArmy,
+  addUnits, applyLosses, countUnits, relocateForce, emptyArmy, legacyTroops, population, resolveArmyYear, validateArmy,
   type ArmyState, type Caps, type Force, type GeneralInfo, type Generals, type Units,
 } from '../game/army'
-import { forceFromStrength, applyBattleResult, type BattleResult, type Composition, type Side, type StanceWeights } from '../game/combat'
+import { forceFromStrength, applyBattleResult, intelligenceSeed, type BattleResult, type Composition, type Side, type StanceWeights } from '../game/combat'
 import { storageCaps } from '../game/city'
 import { sumMods, type Era, type Mods } from '../game/contracts'
 import { generalBonus } from '../game/heroes'
 import type { HeroesState } from '../game/heroes'
+import { distance, worldRules, type WorldState } from '../game/world'
 import type { State } from '../game/types'
 import { armyPanel, handleArmyAction, initialArmyView, type ArmyEnv, type ArmyView } from '../ui/army-panel'
 import { btn } from '../ui/format'
 import { battlePanel, handleBattleAction, startBattle, type BattleEnv, type BattleFlow } from '../ui/battle-panel'
 import {
   applyBattle, globalMods, registerPage, registerSystem, withSlice,
-  type BattleOutcome, type BattleRequest, type PageResult, type UiContext,
+  seededRoll, type BattleOutcome, type BattleRequest, type PageResult, type UiContext,
 } from './registry'
 import { armyUnlockedIds, hasTech } from './research'
 
@@ -109,6 +112,12 @@ registerPage({
   },
   click: (action, value, state, ui): PageResult | undefined => {
     const slice = army(state)
+    if (action === 'army-campaign') {
+      const force = [...slice.armies, ...slice.fleets].find(item => item.id === value)
+      if (!force) return { toast: { message: systemUi.noTroops, kind: 'error' } }
+      ui.view.preferredCampaignForce = force.id
+      return { open: { page: 'map', value: force.location } }
+    }
     const res = handleArmyAction(slice, viewOf(ui), action, value, armyEnv(state, ui))
     if (!res) return undefined
     ui.view.army = res.view
@@ -123,10 +132,12 @@ registerPage({
 /* ───────────── Página de batalla ───────────── */
 
 type Combatant = { forceId: string; kind: 'force' | 'garrison' }
-type BattleSession = { flow: BattleFlow; request: BattleRequest; combatant: Combatant; generalId?: string }
+type BattleSession = { flow: BattleFlow; request: BattleRequest; combatant: Combatant; generalId?: string; playbackUntil?: number }
 const sessionOf = (ui: UiContext) => ui.view.battle as BattleSession | undefined
-const battleEnv = (state: State, ui: UiContext, session?: BattleSession): BattleEnv =>
-  ({ era: ui.era, unlocked: unlockedOf(state, session?.generalId), roll: ui.roll })
+const battleEnv = (state: State, ui: UiContext, session?: BattleSession, resolution = false): BattleEnv =>
+  ({ era: ui.era, unlocked: unlockedOf(state, session?.generalId), roll: session
+    ? seededRoll(intelligenceSeed(state.seed, state.year, session.request.region, session.request.kind === 'defend') ^ (resolution ? 0x7f4a7c15 : 0)).roll
+    : ui.roll })
 
 /** Fuerza propia a la que se refiere la petición: id de texto ('a1'), o número (n → 'a<n>' / 'f<n>' si es naval). */
 function findForce(slice: ArmyState, request: BattleRequest): Force | undefined {
@@ -141,6 +152,7 @@ const defaultMix = { infantry: 0.7, cavalry: 0.2, ranged: 0.1 }
 function buildSession(state: State, ui: UiContext, request: BattleRequest): BattleSession | undefined {
   const slice = army(state)
   const force = findForce(slice, request)
+  if ((request.force !== undefined && !force) || (request.naval && !force)) return undefined
   const militia = legacyTroops(state.warriors, state.cavalry, state.garrison)
   const own: Units = force ? force.units : addUnits(slice.garrison, militia)
   if (countUnits(own) === 0) return undefined
@@ -161,7 +173,7 @@ function buildSession(state: State, ui: UiContext, request: BattleRequest): Batt
     enemy: { units: enemyUnits, morale: 60 } satisfies Side,
     stanceWeights,
     terrain: naval ? 'coast' as const : regions[request.region].terrain,
-    walls: defends && request.region === 'roma' ? wallLevel(state) : 0,
+    walls: defends && request.region === 'roma' ? wallLevel(state) : !defends && !naval && regions[request.region].terrain === 'city' ? worldRules.campaign.walls : 0,
     playerDefends: defends,
     naval,
   }
@@ -221,10 +233,23 @@ function finishBattle(state: State, ui: UiContext, session: BattleSession): Page
     xp: result.xp,
     loot: result.loot,
   }
+  const credited = Object.fromEntries(resources.flatMap(r => next.stock[r] > state.stock[r] ? [[r, next.stock[r] - state.stock[r]]] : []))
+  outcome.loot = credited
   next = applyBattle(next, outcome)
-  delete ui.view.battle
-  delete ui.view.battleRequest
-  return { state: next, close: true, toast: { message: outcomeText[result.outcome][0], kind: won ? 'ok' : 'error' } }
+  const conquered = won && outcome.kind === 'attack'
+  if (conquered && session.combatant.kind === 'force') {
+    next = withSlice(next, 'army', relocateForce(army(next), session.combatant.forceId, outcome.region))
+  }
+  if (won) next = { ...next, glory: next.glory + (result.outcome === 'crushing' ? 8 : 5) }
+  const b = next.systems.world as WorldState | undefined
+  if (b) {
+    const loot = resources.flatMap(r => credited[r] ? [`${credited[r]} ${resourceText[r].toLowerCase()}`] : []).join(' · ')
+    const line = `${outcomeText[result.outcome][0]} en ${regionName(outcome.region)}${loot ? `. Botín ingresado: ${loot}` : ''}.`
+    next = withSlice(next, 'world', { ...b, campaignNews: [...(b.campaignNews ?? []), { text: line, tone: won ? 'good' : 'bad' }] })
+  }
+  ui.view.battle = { ...session, flow: { ...session.flow, credited, conquered: conquered ? regionName(outcome.region) : undefined },
+    playbackUntil: typeof matchMedia !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : Date.now() + 2300 }
+  return { state: next }
 }
 
 registerPage({
@@ -234,15 +259,73 @@ registerPage({
   render: (state, _value, ui) => {
     const session = ensureSession(state, ui)
     if (!session) return `<div class="battle"><p class="empty">${ui.view.battleEmpty ? systemUi.noTroops : systemUi.noBattle}</p><div class="battle-actions">${btn(systemUi.closeBattle, 'battle-close', '', 'quiet')}</div></div>`
-    return battlePanel(session.flow, battleEnv(state, ui, session))
+    return battlePanel(session.flow, battleEnv(state, ui, session), !!session.playbackUntil && Date.now() < session.playbackUntil)
+  },
+  mount: (_root, _state, _value, ui, done) => {
+    const left = (sessionOf(ui)?.playbackUntil ?? 0) - Date.now()
+    if (left <= 0) return
+    const timer = setTimeout(() => done({}), left + 20)
+    return () => clearTimeout(timer)
   },
   click: (action, _value, state, ui): PageResult | undefined => {
     const session = ensureSession(state, ui)
     if (!session) return action === 'battle-close' ? { close: true } : undefined
-    const res = handleBattleAction(session.flow, action, _value, battleEnv(state, ui, session))
+    if (session.flow.result) {
+      if (action !== 'battle-close') return undefined
+      delete ui.view.battle
+      return session.request.kind === 'attack' ? { open: { page: 'map', value: session.request.region } } : { close: true }
+    }
+    if (action === 'battle-close') {
+      delete ui.view.battle
+      return session.request.kind === 'attack' ? { open: { page: 'map', value: session.request.region } } : { close: true }
+    }
+    const res = handleBattleAction(session.flow, action, _value, battleEnv(state, ui, session, true))
     if (!res) return undefined
     const updated = { ...session, flow: res.flow }
     ui.view.battle = updated
-    return res.done && res.flow.result ? finishBattle(state, ui, updated) : {}
+    return res.flow.result ? finishBattle(state, ui, updated) : {}
+  },
+})
+
+/** Fuerzas aptas desde su ubicación actual. La guarnición solo hace salidas terrestres desde Roma. */
+export function campaignForces(state: State, request: BattleRequest) {
+  const slice = army(state)
+  const forces = (request.naval ? slice.fleets : slice.armies).filter(force =>
+    countUnits(force.units) > 0 && distance(force.location, request.region, request.naval) < Infinity)
+  const home = countUnits(addUnits(slice.garrison, legacyTroops(state.warriors, state.cavalry, state.garrison)))
+  return {
+    forces,
+    garrison: !request.naval && distance('roma', request.region) < Infinity && home > 0 ? home : 0,
+  }
+}
+
+registerPage({
+  id: 'battle-force',
+  title: () => 'Elegir fuerza de ataque',
+  prefixes: ['campaign-'],
+  render: (state, _value, ui) => {
+    const request = ui.view.battleRequest as BattleRequest | undefined
+    if (!request) return ''
+    const { forces, garrison } = campaignForces(state, request)
+    const faction = request.enemy.faction
+    const rel = faction ? (state.systems.diplomacy as { relations?: Record<string, { attitude?: number; treaties?: unknown[] }> } | undefined)?.relations?.[faction] : undefined
+    const warning = faction && ((rel?.attitude ?? 0) > 15 || (rel?.treaties?.length ?? 0) > 0)
+    return `<div class="battle"><h3>${regionName(request.region)}</h3>
+      ${warning ? '<p class="notice">Atacar a este pueblo deteriorará las relaciones y romperá los pactos vigentes.</p>' : ''}
+      ${forces.map(force => btn(`${force.name} · ${countUnits(force.units)} efectivos · ${regionName(force.location)}`, 'campaign-send', force.id, force.id === ui.view.preferredCampaignForce ? 'primary' : 'quiet', 'army')).join('')}
+      ${garrison ? btn(`${systemUi.garrisonName} · ${garrison} efectivos`, 'campaign-send', 'garrison', 'quiet', 'wall') : ''}
+      ${!forces.length ? '<p>Forma un ejército con las tropas de la guarnición, o prepara una flota para una campaña marítima.</p>' : ''}
+      <div class="button-row">${btn('Gestionar el ejército', 'army', '', 'quiet', 'army')}${btn('Volver al mapa', 'map-open', request.region, 'quiet', 'map')}</div></div>`
+  },
+  click: (action, value, state, ui) => {
+    if (action !== 'campaign-send') return
+    const request = ui.view.battleRequest as BattleRequest | undefined
+    if (!request) return
+    const { forces, garrison } = campaignForces(state, request)
+    if (!(value === 'garrison' ? garrison > 0 : forces.some(f => f.id === value)))
+      return { toast: { message: systemUi.noTroops, kind: 'error' } }
+    delete ui.view.preferredCampaignForce
+    ui.view.battleRequest = { ...request, force: value === 'garrison' ? undefined : value }
+    return { open: { page: 'battle' } }
   },
 })

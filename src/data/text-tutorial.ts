@@ -3,7 +3,7 @@
 export const tutorialUi = {
   guide: 'Rómulo', aria: 'Tutorial de Roma Aeterna', next: 'Siguiente', back: 'Atrás', skip: 'Saltar tutorial',
   finish: '¡A gobernar!', stepOf: (n: number, total: number) => `${n} de ${total}`,
-  howto: 'Cómo se juega', howtoNote: 'Repite el tutorial guiado.',
+  howto: 'Cómo se juega', howtoNote: 'Consulta las reglas y el significado de cada recurso.',
   tip: 'Consejo', gotIt: 'Entendido',
 } as const
 
@@ -32,27 +32,31 @@ export const tutorialSteps: TutorialStep[] = [
   },
   {
     id: 'build', target: ['.dock-nav [data-action="catalog"]'], title: 'Construir',
-    text: 'Abre el catálogo y encarga una casa o una granja. Cada obra ocupa a un constructor y puede durar varios años. El Foro limita hasta qué nivel puedes mejorar los demás edificios.',
+    text: 'Empieza con una cantera desde Construir. Toca un edificio en el paisaje o en Ciudad para abrir su ficha y mejorarlo. El Foro limita el nivel y las copias.',
   },
   {
     id: 'taxes', target: ['.dock-nav [data-action="overview"]', '.resource[data-value="happiness"]'], title: 'Impuestos y felicidad',
-    text: 'En Ciudad ajustas los impuestos: cuanto más cobras, más recaudas, pero más se enfada la plebe. Una felicidad baja reduce la producción y puede provocar una revuelta.',
+    text: 'Abre Ciudad y toca Impuestos: cuanto más cobras, más recaudas, pero más se enfada la plebe. Una felicidad baja reduce la producción y puede provocar una revuelta.',
   },
   {
     id: 'turns', target: ['.dock-turns'], title: 'Año siguiente o Avanzar',
-    text: '«Año siguiente» avanza un solo año. «Avanzar ▸▸» encadena varios y se detiene si pasa algo importante. Tras cada año, el Diario te cuenta qué ha ocurrido.',
+    text: '«Año siguiente» avanza un solo año. «Avanzar ▸▸» encadena varios y se detiene ante decisiones, peligros o al alcanzar el límite previsto. Tras cada año, el Diario te cuenta qué ha ocurrido.',
   },
   {
     id: 'war', target: ['.dock-nav [data-action="map"]', '.dock-nav [data-action="army"]'], title: 'Ejército y Mapa',
-    text: 'La milicia de Roma defiende la ciudad, y en Ejército puedes reclutar más tropas. Desde el Mapa atacas a los vecinos, y en la batalla eliges una táctica.',
+    text: 'La milicia de Roma defiende la ciudad, y en Ejército puedes reclutar más tropas. En el Mapa eliges la región y el ejército que atacará. La conquista da botín, gloria y un nuevo territorio.',
   },
   {
     id: 'more', target: ['.dock-nav [data-action="more"]'], title: 'Todo lo demás está en Más',
-    text: 'Aquí están el resto de secciones. Puedes repetir este tutorial en Más → Cómo se juega.',
+    text: 'Aquí están el resto de secciones. Consulta el glosario o repite el tutorial en Más → Cómo se juega.',
     list: [
       'Academia: investiga mejoras.', 'Senado: leyes y facciones.', 'Diplomacia: tratados y alianzas.',
       'Comercio: rutas y mercancías.', 'Provincias: gobierna lo conquistado.', 'Héroes: cónsules y generales.',
     ],
+  },
+  {
+    id: 'objective', target: ['.objective'], title: 'Tu objetivo',
+    text: 'Mantén Roma con vida hasta el 476 d. C. y mejora tu puntuación con territorios, población, cultura, gloria y felicidad. Las épocas cambian con el calendario. La barra señala qué hacer ahora y cuándo vence cada misión.',
   },
 ]
 

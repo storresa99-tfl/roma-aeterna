@@ -24,7 +24,9 @@ export function startGame(seed: number): State {
   })
 }
 
-export const builderCount = (state: State) => rules.builders + Math.max(0, Math.floor(globalMods(state).builders ?? 0))
+export const buildingMaintenance = (kind: BuildingKind, level: number) =>
+  Math.round(buildings[kind].maintenance * level ** rules.maintenanceExponent)
+export const builderCount = (state: State) => rules.builders + Number(state.people >= rules.thirdBuilderPopulation) + Math.max(0, Math.floor(globalMods(state).builders ?? 0))
 export const forumLevel = (state: State) => state.buildings.find(b => b.kind === 'forum')!.level
 export const cost = (kind: BuildingKind, level: number) => {
   const values = zeroStock()

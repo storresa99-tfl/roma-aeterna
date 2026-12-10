@@ -70,13 +70,15 @@ function summary(entries: YearReport[]) {
 export function newsTitle(state: State, view: NewsView) {
   const entries = entriesOf(state, view)
   if (!entries.length) return 'Novedades'
-  return entries.length === 1 ? `Novedades de ${yearLabel(entries[0].year)}` : `Novedades · ${t.turns(entries.length)}`
+  return entries.length === 1 ? `Año resuelto · ${yearLabel(entries[0].year)}` : `Novedades · ${t.turns(entries.length)}`
 }
 
 export function newsPanel(state: State, view: NewsView) {
   const entries = entriesOf(state, view)
   const multi = entries.length > 1
-  const flat = entries.flatMap((entry, y) => newsOf(entry).map((item, i) => ({ item, y, i })))
+  const works = multi ? entries.flatMap(entry => newsOf(entry).filter(item => item.kind === 'construction')) : []
+  const worksHtml = works.length ? `<section class="news-block"><h3>Obras terminadas · ${works.length}</h3>${newsList(works)}</section>` : ''
+  const flat = entries.flatMap((entry, y) => newsOf(entry).filter(item => !multi || item.kind !== 'construction').map((item, i) => ({ item, y, i })))
   // Visibles: las VISIBLE más importantes (estables por año y orden); se pintan en orden cronológico.
   const order = flat.map((f, n) => ({ f, n })).sort((a, b) => newsRank(a.f.item) - newsRank(b.f.item) || a.n - b.n)
   const shown = new Set(view.all ? flat : order.slice(0, VISIBLE).map(o => o.f))
@@ -84,7 +86,7 @@ export function newsPanel(state: State, view: NewsView) {
   const head = multi ? `<div class="notice news-stop"><strong>${yearLabel(entries[0].year)} → ${yearLabel(entries.at(-1)!.year)} · ${t.turns(entries.length)}</strong>
     ${view.stops.length ? `<ul class="events">${view.stops.map(s => `<li>${stopLabel(s)}</li>`).join('')}</ul>` : ''}</div>` : ''
   let body = ''
-  if (!flat.length) {
+  if (!flat.length && !works.length) {
     body = `<p class="news-calm">${icon('laurel')}<span>${multi ? 'Años tranquilos en Roma. Nada digno de mención.' : 'Un año tranquilo en Roma. Nada digno de mención.'}</span></p>`
   } else if (multi) {
     let quiet = 0
@@ -95,7 +97,7 @@ export function newsPanel(state: State, view: NewsView) {
     }
     if (quiet) body += `<p class="news-quiet">${quiet === 1 ? '1 año sin novedades.' : `${quiet} años sin novedades.`}</p>`
   } else body = newsList(flat.filter(f => shown.has(f)).map(f => f.item))
-  return `${head}${decisionHtml(state)}${body && decisions(state).length ? `<h3 class="news-sub">Novedades</h3>` : ''}${body}
+  return `${head}${decisionHtml(state)}${body && decisions(state).length ? `<h3 class="news-sub">Novedades</h3>` : ''}${worksHtml}${body}
     ${hidden > 0 ? `<button type="button" class="quiet news-more" data-action="news-all">Ver todo (${flat.length})</button>` : ''}
     ${summary(entries)}
     <div class="button-row news-actions"><button type="button" class="primary" data-action="close">Seguir</button>
