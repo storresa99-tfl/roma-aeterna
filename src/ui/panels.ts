@@ -234,14 +234,16 @@ function yearEntry(report: YearReport) {
 export function journal(state: State, advance: { count: number; stops: Stop[] } | undefined, all: boolean) {
   const last = state.journal.at(-1)
   if (!last) return `<p>${t.noHistory}</p><div class="notice">${t.founding}</div>`
+  const chronicle = (entry: State['journal'][number]) => entry.chronicle?.length
+    ? `<ul class="events chronicle">${entry.chronicle.map(c => `<li class="${c.tone ?? 'neutral'}">${c.text}</li>`).join('')}</ul>` : ''
   return `${advance ? `<div class="notice"><strong>${t.advancedSummary} · ${t.turns(advance.count)}</strong>
     <ul class="events">${advance.stops.map(s => `<li>${stopLabel(s)}</li>`).join('')}</ul>
     ${breakdown([...resources.map(r => line(resourceText[r], delta(state.journal.slice(-advance.count).reduce((n, entry) => n + entry.delta[r], 0)))),
       line(t.population, delta(state.journal.slice(-advance.count).reduce((n, entry) => n + entry.population, 0)))])}</div>` : ''}
-    <h3>${t.monthless(last.year)}</h3>${yearEntry(last)}
+    <h3>${t.monthless(last.year)}</h3>${yearEntry(last)}${chronicle(last)}
     ${state.journal.length > 1 && !all ? btn(t.readAll, 'all-years', '', 'quiet', 'journal') : ''}
     ${all ? state.journal.slice(0, -1).reverse().map(entry =>
-      `<details><summary>${t.monthless(entry.year)}</summary>${yearEntry(entry)}</details>`).join('') : ''}`
+      `<details><summary>${t.monthless(entry.year)}</summary>${yearEntry(entry)}${chronicle(entry)}</details>`).join('') : ''}`
 }
 export function slotPanel(states: Map<Slot, State>, selected: Slot) {
   return rules.slots.map(slot => {

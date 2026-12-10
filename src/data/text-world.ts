@@ -1,8 +1,12 @@
 // Textos en castellano del mapa, las potencias, los esdeveniments y el final. Solo texto: sin lógica de juego.
 // Fechas históricas solo las de DISSENY §20. Lo legendario va marcado «según la tradición». Sin citas inventadas.
-import type { ModKey, Stance, Terrain, GoodId } from '../game/contracts'
+import type { ModKey, RegionId, Stance, Terrain, GoodId } from '../game/contracts'
 import type { Status } from '../game/world'
 import type { Tendency } from './factions'
+import { regions } from './regions'
+
+/** Nombre en castellano de una región: única fuente para el mapa, el comercio y las provincias. */
+export const regionName = (id: RegionId): string => regions[id]?.name ?? id
 
 export const wt = {
   terrain: { plain: 'Llanura', hills: 'Colinas', forest: 'Bosque', mountain: 'Montaña', river: 'Valle fluvial', city: 'Ciudad', coast: 'Costa', desert: 'Desierto' } as Record<Terrain, string>,
@@ -273,3 +277,26 @@ export const epilogueText = {
   } as Record<string, string>,
   score: (n: number) => `${new Intl.NumberFormat('es-ES').format(n)} puntos`,
 }
+
+/** Textos de las páginas del sistema «world» (mapa, amenazas, esdeveniments, final). */
+export const worldUi = {
+  eventTitle: 'Suceso', noEvent: 'No hay decisiones pendientes.',
+  chosen: (title: string, label: string) => `${title}: ${label}.`,
+  cantAfford: 'No tienes recursos para esa opción.',
+  noBattle: 'El campo de batalla todavía no está preparado.',
+  noArmyPage: 'La gestión de ejércitos todavía no está disponible.',
+  badTarget: 'Esa región no se puede atacar.',
+  badRequest: 'Ese ejército ya no está en el mapa.',
+  threat: {
+    title: 'Ejército enemigo', kicker: 'Plaza asediada',
+    text: (faction: string, region: string, lo: number, hi: number) =>
+      `El ejército de ${faction}, de fuerza estimada ${lo === hi ? lo : `${lo}–${hi}`}, asedia ${region}.`,
+    auto: 'Si no actúas, tu guarnición resistirá por su cuenta y el resultado quedará en manos del azar.',
+    defend: 'Defender la plaza', ignore: 'Dejar que se resuelva solo',
+  },
+  region: { title: 'Ficha de región', back: 'Volver al mapa', garrison: 'Defensa estimada' },
+  ending: {
+    kicker: 'Epílogo', close: 'Cerrar', noMore: 'El calendario de la partida llega hasta el año 476; la historia ya no avanza más.',
+    rank: 'Rango', lines: 'Desglose',
+  },
+} as const

@@ -8,6 +8,7 @@ import {
   recruit, retrain, selectionCost, splitForce, unitLock, upkeep, type ArmyState, type Caps, type Force, type Generals, type Orders, type Units,
 } from '../game/army'
 import { btn, num, stockString } from './format'
+import { unitArt } from './art'
 
 export type ArmyTab = 'garrison' | 'recruit' | 'armies' | 'fleets'
 /** Estado de la interfaz (lo guarda el motor de pantallas; no va en la partida). Claves de `steps`: `r:unidad`, `g:unidad`, `s:unidad`. */
@@ -101,6 +102,7 @@ function recruitTab(slice: ArmyState, view: ArmyView, env: ArmyEnv) {
     const afford = canAfford(env.stock, cost)
     return `<article class="card unit-row"><div class="unit-head"><span class="badge-icon">${unitIcons[u.category]}</span>
       <div><h3>${name(u.id)}</h3><p>${unitText[u.id]?.[1] ?? ''}</p></div></div>
+      <div class="art-frame">${unitArt(u.category, u.era)}</div>
       ${unitStats(u)}
       <p class="hint">${armyUi.cost} × ${num(n)}: <span class="costs">${stockString(cost)}</span></p>
       <p class="hint">${armyUi.upkeep}: <span class="costs">${upkeepString({ [u.id]: n }, env.mods)}</span></p>

@@ -7,7 +7,7 @@ export const storage: Stock = { wheat: 480, wood: 850, stone: 850, iron: 600, co
 export const rules = {
   firstYear: -753, lastYear: 476, builders: 2, startingPeople: 300,
   initialArmy: { warriors: 50, cavalry: 10 },
-  startingTax: 2, startingInfluence: 0, forumSecondLevelPopulation: 350, populationPerForumLevel: 90,
+  startingTax: 2, startingInfluence: 10, forumSecondLevelPopulation: 350, populationPerForumLevel: 90,
   buildingLevelLimit: 25, costGrowth: 1.35, salvage: 0.5,
   levelsPerWorkYear: 5, largeBuildingExtraYears: 1,
   grainPerPerson: 0.55, grainPerSoldier: 0.4,

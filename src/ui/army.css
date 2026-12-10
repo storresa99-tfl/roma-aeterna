@@ -106,3 +106,7 @@
 @media (min-width: 420px) {
   .army .unit-list.two, .battle .result-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* Marco de las ilustraciones de la biblioteca de arte */
+.art-frame { border-radius: 10px; overflow: hidden; }
+.art-frame svg { display: block; width: 100%; height: auto; }

@@ -7,10 +7,13 @@ import {
   donative, designateHeir, factionsOf, lawStatus, missionProgress, proposeLaw, respondRival, spendToPass, voteForecast,
   type Facts, type SenateResult, type SenateState,
 } from '../game/senate'
+import { portrait as artPortrait } from './art'
 import { act, esc, meter } from './heroes-panel'
 
 const T = uiText.senate
-export type SenateEnv = { era: Era; year: number; facts: Facts; coins: number; roll: () => number }
+export type SenateEnv = { era: Era; year: number; facts: Facts; coins: number; roll: () => number
+  /** Pestaña abierta: 'state' | 'laws' | 'rivals' | 'ruler'. Sin ella se muestran todas las secciones. */
+  tab?: string }
 
 function lawCard(s: SenateState, law: Law, env: SenateEnv) {
   const status = lawStatus(s, law.id, env.year)
@@ -33,7 +36,7 @@ function rivalCard(s: SenateState, id: string, env: SenateEnv) {
   const status = r.status === 'away' ? `<p class="muted">${T.away}</p>` : r.status === 'allied' ? `<p class="muted">${T.allied}</p>` : ''
   const options = (Object.keys(responses) as RivalResponse[]).filter(k => responses[k].eras.includes(env.era)).map(k =>
     act(`${uiText.responseName[k]} · ${responses[k].cost}`, 'senate-respond', `${id}/${k}`, 'quiet', s.influence < responses[k].cost)).join('')
-  return `<article class="card rival ${threat ? 'alert' : ''}"><h3>${d.name}${d.uncertain ? ' *' : ''}</h3><p>${d.text}</p>
+  return `<article class="card rival ${threat ? 'alert' : ''}"><header class="who"><span class="ptw">${artPortrait('rival', { variant: id.length })}</span><h3>${d.name}${d.uncertain ? ' *' : ''}</h3></header><p>${d.text}</p>
     <p class="muted">${T.power}: ${Math.round(r.power)}</p>${meter(r.power, false, T.power)}${status}
     ${threat ? `<p class="blocked"><strong>${T.threat}:</strong> ${d.name} ${uiText.threatText[threat.action]} ${T.answerBy(threat.deadline)}</p>` : ''}
     ${r.status === 'active' ? `<div class="button-row responses">${options}</div>` : ''}</article>`
@@ -62,14 +65,23 @@ export function senatePanel(s: SenateState, env: SenateEnv): string {
   const open = laws.filter(l => l.from <= env.year && lawStatus(s, l.id, env.year) !== 'enacted')
   const done = s.laws.map(l => laws.find(x => x.id === l.id)!.name)
   const live = s.rivals.filter(r => r.status !== 'gone').map(r => rivalCard(s, r.id, env)).join('')
-  return `<div class="senate"><header class="panel-head"><h2>${T.title} · ${rulerTitles[env.era].title}</h2>
-      <p>${T.influence}: <strong>${Math.floor(s.influence)}</strong> <small class="muted">${T.income(income)}</small></p></header>
-    <section><h2>${T.factions}</h2><ul class="factions">${bars}</ul></section>
-    <section><h2>${T.mission}</h2>${mission}</section>
-    <section><h2>${T.laws}</h2>${open.map(l => lawCard(s, l, env)).join('') || ''}
-      ${done.length ? `<p class="muted">${T.enacted}: ${done.join(' · ')}</p>` : ''}</section>
-    <section><h2>${T.rivals}</h2>${live || `<p class="muted">${T.noRivals}</p>`}</section>
-    ${env.era >= succession.fromEra ? succession_(s, env) : ''}</div>`
+  const head = `<header class="panel-head"><h2>${T.title} · ${rulerTitles[env.era].title}</h2>
+      <p>${T.influence}: <strong>${Math.floor(s.influence)}</strong> <small class="muted">${T.income(income)}</small></p></header>`
+  const parts: Record<string, string> = {
+    state: `<section><h2>${T.factions}</h2><ul class="factions">${bars}</ul></section>
+    <section><h2>${T.mission}</h2>${mission}</section>`,
+    laws: `<section><h2>${T.laws}</h2>${open.map(l => lawCard(s, l, env)).join('') || ''}
+      ${done.length ? `<p class="muted">${T.enacted}: ${done.join(' · ')}</p>` : ''}</section>`,
+    rivals: `<section><h2>${T.rivals}</h2>${live || `<p class="muted">${T.noRivals}</p>`}</section>`,
+    ruler: env.era >= succession.fromEra ? succession_(s, env) : '',
+  }
+  const tabs = Object.keys(parts).filter(k => parts[k])
+  const tab = env.tab && tabs.includes(env.tab) ? env.tab : env.tab ? 'state' : undefined
+  const alerts = (k: string) => k === 'rivals' && s.threats.length ? ' •' : k === 'state' && s.mission ? ' •' : ''
+  const bar = env.tab === undefined ? '' : `<nav class="tabs" aria-label="${T.title}">${tabs.map(k =>
+    act(`${T.tabs[k]}${alerts(k)}`, 'senate-tab', k, k === tab ? 'primary tab' : 'quiet tab')).join('')}</nav>`
+  const body = tab ? parts[tab] : tabs.map(k => parts[k]).join('')
+  return `<div class="senate">${head}${bar}${body}</div>`
 }
 
 /** Gestiona los data-action `senate-*`. El motor descuenta `cost.coins` y aplica `happiness`. */
@@ -77,6 +89,7 @@ export function handleSenateAction(s: SenateState, command: string, value: strin
   const [a, b] = value.split('/')
   const ctx = { era: env.era, year: env.year, roll: env.roll }
   switch (command) {
+    case 'senate-tab': return { ok: true, slice: s, message: '' }
     case 'senate-propose': return proposeLaw(s, a, Number(b) || 0, ctx)
     case 'senate-respond': return respondRival(s, a, b as RivalResponse, ctx)
     case 'senate-heir': return designateHeir(s, a as HeirKind, env.era)

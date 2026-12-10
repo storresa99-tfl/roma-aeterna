@@ -175,11 +175,14 @@ export const uiText = {
     crisis: (n: number) => `En crisis ${n} ${n === 1 ? 'año' : 'años'}`, status: { early: 'Aún no', veto: 'Vetada', retry: 'Rechazada hace poco', needs: 'Falta otra ley' } as Record<string, string>,
     threat: 'Amenaza', power: 'Poder', away: 'Lejos de Roma', allied: 'Pactado', answerBy: (y: number) => `Responde antes del ${y < 0 ? `${-y} a. C.` : `${y} d. C.`}`,
     uncertain: 'Fecha aproximada', progress: 'Progreso', respond: 'Respuesta',
+    tabs: { state: 'Estado', laws: 'Leyes', rivals: 'Rivales', ruler: 'Gobierno' } as Record<string, string>,
   },
   diplo: {
     title: 'Diplomacia', attitude: 'Actitud', strength: 'Fuerza', weaker: 'Más débil', similar: 'Parecida', stronger: 'Más fuerte',
     war: 'En guerra', demands: 'Exigencias', accept: 'Aceptar', refuse: 'Rechazar', empty: 'Ningún pueblo a la vista.', coins: 'Denarios',
     chance: (p: number) => `${p} %`, tribute: (n: number) => `${n} denarios/año`, until: (y: number) => `hasta ${y < 0 ? `${-y} a. C.` : `${y} d. C.`}`,
     demandText: (n: string, a: number) => `${n} exige ${a} denarios al año.`, peaceWith: 'Paz con condiciones', troops: (n: number) => `${n} soldados`,
+    declareWar: 'Declarar la guerra', confirmWar: '¿Seguro? Confirmar la guerra', cancel: 'Cancelar',
+    warWarning: (n: string) => `Declarar la guerra a ${n} rompe todos los tratados y no se puede deshacer.`,
   },
 }

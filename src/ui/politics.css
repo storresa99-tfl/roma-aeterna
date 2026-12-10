@@ -65,3 +65,12 @@
 .diplo .chips { display: flex; flex-wrap: wrap; gap: .3rem; }
 .diplo .chip { padding: .15rem .55rem; border-radius: 99px; background: var(--subtle); border: 1px solid var(--line); font-size: .85rem; }
 .diplo .chip.bad { color: var(--danger); border-color: var(--danger); }
+
+/* Retratos de arte y pestañas */
+.heroes .ptw, .senate .ptw, .diplo .ptw { display: block; width: 56px; flex: 0 0 56px; }
+.heroes .ptw svg, .senate .ptw svg, .diplo .ptw svg { display: block; width: 100%; height: auto; }
+.senate .rival .who, .diplo .actor header { display: flex; align-items: center; gap: .6rem; }
+.senate .rival .who h3, .diplo .actor header h3 { flex: 1 1 auto; min-width: 0; }
+.senate .tabs { display: flex; flex-wrap: wrap; gap: .4rem; }
+.senate .tabs .tab { flex: 1 1 5.5rem; }
+.diplo .blocked, .senate .blocked { color: var(--danger); }

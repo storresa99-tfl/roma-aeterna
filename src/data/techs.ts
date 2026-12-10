@@ -178,3 +178,33 @@ export const unlockIds = {
     'antonineCitizenship', 'priceEdict', 'tetrarchy', 'edictOfMilan',
   ],
 } as const satisfies Record<keyof Unlocks, readonly string[]>
+
+/**
+ * Ids que usa el sistema de ejército (units.ts / tactics.ts) y la tecnología de la Academia que los concede.
+ * El ejército pregunta por «military.maniple»; la Academia lo da al completar «manipularLegion».
+ */
+export const armyTechAliases: Readonly<Record<string, TechId>> = {
+  'military.maniple': 'manipularLegion',
+  'military.veteranManiple': 'gladiusHispaniensis',
+  'military.marianReform': 'marianReforms',
+  'military.praetorians': 'praetorians',
+  'military.cretanArchers': 'cretanArchers',
+  'military.syrianArchers': 'auxiliaryArchers',
+  'military.gallienusCavalry': 'mobileCavalry',
+  'military.horseArchers': 'mobileCavalry',
+  'military.cataphracts': 'cataphracts',
+  'siege.ram': 'ramMachines',
+  'siege.ballista': 'siegeEngines',
+  'siege.tower': 'siegeEngines',
+  'siege.circumvallation': 'siegeEngines',
+  'siege.scorpion': 'scorpionOnager',
+  'siege.onager': 'scorpionOnager',
+  'naval.shipbuilding': 'quinquereme',
+  'naval.corvus': 'corvus',
+  'naval.liburna': 'liburnians',
+  'tactics.feignedRetreat': 'cohorts',
+  'tactics.nightAssault': 'exploratores',
+  'tactics.encirclement': 'gallicAuxiliaries',
+  'diplomacy.foederati': 'foederati',
+  'diplomacy.numidianAlliance': 'numidianCavalry',
+}

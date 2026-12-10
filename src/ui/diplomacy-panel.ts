@@ -5,10 +5,13 @@ import {
   actionCost, actorsOf, answerDemand, blocked, chanceFor, dipAction, powerRatio, relationOf,
   type DipAction, type DiplomacyState, type DipResult, type PeaceCondition, type World,
 } from '../game/diplomacy'
+import { portrait as artPortrait } from './art'
 import { act, meter } from './heroes-panel'
 
 const T = uiText.diplo
-export type DipEnv = { era: Era; year: number; coins: number; world: World; roll: () => number; mods?: Mods }
+export type DipEnv = { era: Era; year: number; coins: number; world: World; roll: () => number; mods?: Mods
+  /** Pueblo al que se va a declarar la guerra, pendiente de confirmar (segundo paso). */
+  confirmWar?: FactionId }
 
 const strengthLabel = (ratio: number) => ratio >= 1.25 ? T.weaker : ratio <= 0.8 ? T.stronger : T.similar
 const attitudeWord = (n: number) => n <= -60 ? 'Hostil' : n <= -20 ? 'Recelosa' : n < 20 ? 'Neutral' : n < 60 ? 'Amistosa' : 'Aliada'
@@ -26,16 +29,20 @@ function card(s: DiplomacyState, f: FactionId, env: DipEnv) {
     const cost = actionCost(a, env.era)
     const p = Math.round(100 * chanceFor(s, f, a, env.world, cond))
     const text = `${label ?? uiText.dipAction[a]}${cost ? ` · ${cost}` : ''}${a === 'embassy' || a === 'declareWar' ? '' : ` · ${T.chance(p)}`}`
-    return act(text, 'diplo-act', `${f}/${a}${cond ? `/${cond}` : ''}`, a === 'declareWar' ? 'quiet danger' : 'quiet', !!why, why)
+    if (a === 'declareWar') return act(`${T.declareWar}`, 'diplo-war', `${f}/ask`, 'quiet danger', !!why, why)
+    return act(text, 'diplo-act', `${f}/${a}${cond ? `/${cond}` : ''}`, 'quiet', !!why, why)
   }
+  const war = env.confirmWar === f
+    ? `<p class="blocked">${T.warWarning(dipText.actor[f])}</p><div class="button-row">${act(T.confirmWar, 'diplo-war', `${f}/yes`, 'primary danger')}${act(T.cancel, 'diplo-war', `${f}/no`, 'quiet')}</div>`
+    : `<div class="button-row">${button('declareWar')}</div>`
   const peace = r.war ? `<h4>${T.peaceWith}</h4><div class="button-row">${(['none', 'weTribute', 'theyTribute', 'hostages'] as PeaceCondition[]).map(c => button('peace', c, uiText.peaceCondition[c])).join('')}</div>` : ''
   const buttons = r.war ? '' : `<div class="button-row">${actionsFor(env.era).map(a => button(a)).join('')}</div>`
-  return `<article class="card actor ${r.war ? 'war' : ''}" data-faction="${f}"><header><h3>${dipText.actor[f]}</h3><span class="tag">${uiText.stance[stance]}</span></header>
+  return `<article class="card actor ${r.war ? 'war' : ''}" data-faction="${f}"><header><span class="ptw">${artPortrait(f)}</span><h3>${dipText.actor[f]}</h3><span class="tag">${uiText.stance[stance]}</span></header>
     <div class="row"><span>${T.attitude}: ${attitudeWord(r.attitude)}</span><strong>${r.attitude}</strong></div>${meter(r.attitude, true, T.attitude)}
     <p class="muted">${T.strength}: ${strengthLabel(ratio)}</p>
     <div class="chips">${r.war ? `<span class="chip bad">${T.war}</span>` : ''}${chips}</div>
     ${peace}${buttons}
-    ${r.war ? '' : `<div class="button-row">${button('declareWar')}</div>`}</article>`
+    ${r.war ? '' : war}</article>`
 }
 
 export function diplomacyPanel(s: DiplomacyState, env: DipEnv): string {

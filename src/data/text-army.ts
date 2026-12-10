@@ -190,3 +190,10 @@ export const chronicleLine = (tactic: TacticId, fit: TacticFit, outcome: Outcome
 }
 export const siegeChronicle = (years: number) =>
   `Tras ${years === 1 ? 'un año' : `${years} años`} de cerco, el hambre obligó a la ciudad a rendirse sin combate abierto.`
+
+/** Textos de la integración del ejército y la batalla en el motor (páginas `army` y `battle`). */
+export const systemUi = {
+  battleTitle: 'Batalla', noBattle: 'No hay ninguna batalla pendiente.', noTroops: 'No tienes tropas para librar esta batalla.',
+  enemyDefault: 'Enemigo', enemyFleet: 'Flota enemiga', garrisonName: 'Guarnición de Roma', closeBattle: 'Cerrar',
+  toastLoot: (loot: string) => `Botín: ${loot}`,
+}

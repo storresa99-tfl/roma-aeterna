@@ -191,7 +191,7 @@ const hairFront = (style: HairStyle, hg: string, hair: string) => {
 const beardSvg = (b: Beard, bg: string, hair: string) => {
   const top = 'C79 72 72 76 66 77Q60 73 54 77C48 76 42 72'
   const d: Record<string, string> = {
-    short: `M38 62C38 82 46 94 60 97C74 94 82 82 82 62${top.replace('C79', 'C79')}38 62Z`,
+    short: `M38 62C38 82 46 94 60 97C74 94 82 82 82 62${top} 38 62Z`,
     full: `M37 60C34 84 42 104 60 108C78 104 86 84 83 60C79 72 72 76 66 77Q60 73 54 77C48 76 41 72 37 60Z`,
     long: `M36 60C32 90 42 124 60 130C78 124 88 90 84 60C79 72 72 76 66 77Q60 73 54 77C48 76 41 72 36 60Z`,
     pointed: `M38 62C38 82 46 96 60 114C74 96 82 82 82 62C78 72 72 76 66 77Q60 74 54 77C48 76 42 72 38 62Z`,

@@ -1,6 +1,7 @@
 // Textos en castellano del comercio, la moneda y las ciudades sometidas. Solo texto: sin lógica de juego.
 import type { CollegiumId, MarketId } from './goods'
-import type { RegionId } from '../game/contracts'
+import { regionIds, type RegionId } from '../game/contracts'
+import { regionName } from './text-world'
 
 export const goodText: Record<MarketId, [string, string]> = {
   wheat: ['Trigo', 'Alimento de Roma y de sus legiones.'],
@@ -35,17 +36,9 @@ export const loyaltyText = {
   local: 'Templos y acueductos', overextended: 'Imperio sobreextendido', unrest: 'Propaganda enemiga',
 } as const
 
-export const regionNames: Record<RegionId, string> = {
-  roma: 'Roma', latium: 'Lacio', sabina: 'Sabinia', veii: 'Veyes', etruria: 'Etruria', umbria: 'Umbría', picenum: 'Piceno',
-  samnium: 'Samnio', campania: 'Campania', apulia: 'Apulia', lucania: 'Lucania', bruttium: 'Bruttium', tarentum: 'Tarento',
-  cisalpina: 'Galia Cisalpina', liguria: 'Liguria', sicilia: 'Sicilia', sardinia: 'Cerdeña', illyria: 'Iliria',
-  citerior: 'Hispania Citerior', ulterior: 'Hispania Ulterior', lusitania: 'Lusitania', africa: 'África', numidia: 'Numidia',
-  mauretania: 'Mauritania', macedonia: 'Macedonia', achaea: 'Acaya', epirus: 'Epiro', asia: 'Asia', pontus: 'Ponto',
-  cappadocia: 'Capadocia', cilicia: 'Cilicia', syria: 'Siria', judaea: 'Judea', aegyptus: 'Egipto', cyrenaica: 'Cirenaica',
-  narbonensis: 'Galia Narbonense', gallia: 'Galia', germania: 'Germania', britannia: 'Britania', raetia: 'Recia',
-  pannonia: 'Panonia', dacia: 'Dacia', thracia: 'Tracia', armenia: 'Armenia', mesopotamia: 'Mesopotamia', arabia: 'Arabia',
-}
-export const regionLabel = (id: RegionId) => regionNames[id] ?? id
+/** Nombres de región: los mismos que en el mapa (data/text-world.ts). */
+export const regionNames = Object.fromEntries(regionIds.map(id => [id, regionName(id)])) as Record<RegionId, string>
+export const regionLabel = (id: RegionId) => regionName(id)
 
 export const tradeErrors = {
   amount: 'La cantidad no es válida.', coins: 'No hay denarios suficientes.', goods: 'No hay existencias suficientes.',
@@ -123,5 +116,7 @@ export const tt = {
   revolt: (region: RegionId, troops: number) => `${regionLabel(region)} se rebela con ${troops} soldados y abandona Roma.`,
   unrest: (region: RegionId) => `La lealtad de ${regionLabel(region)} ha caído a niveles peligrosos.`,
   overextended: 'Roma gobierna más ciudades de las que su cultura sostiene: descontento en las provincias.',
+  cultureUp: (level: number) => `Tu cultura alcanza el nivel ${level}: Roma puede gobernar ${level} ${level === 1 ? 'ciudad' : 'ciudades'}.`,
+  storageFull: 'No hay sitio en los almacenes para esa carga.',
   tributeLine: (n: number) => `Tributo de las ciudades sometidas: ${n} denarios.`,
 }

@@ -6,6 +6,7 @@ import { units } from '../data/units'
 import { armyPower, countUnits, hasNaval, isNaval, type Units } from '../game/army'
 import { pickStance, resolveBattle, scoutReport, type BattleResult, type BattleSetup, type ScoutReport, type Side } from '../game/combat'
 import { btn, num, stockString } from './format'
+import { outcomeArt, tacticArt as artTactic } from './art'
 
 export type BattleStep = 'scout' | 'tactic' | 'result'
 /** Estado de la pantalla; es serializable (la postura real queda oculta hasta el resultado). */
@@ -17,29 +18,9 @@ export function startBattle(setup: BattleSetup, player: Side, env: BattleEnv): B
   return { step: 'scout', setup, player, stance, report: scoutReport(setup.enemy.units, setup.stanceWeights, player.mods ?? {}, env.roll, player.general) }
 }
 
-// ---------- Ilustraciones por táctica (SVG simple, 240 × 120) ----------
-const blocks = (x: number, y: number, cols: number, rows: number, cls: 'us' | 'them', gap = 9) =>
-  Array.from({ length: cols * rows }, (_, i) => `<rect class="${cls}" x="${x + (i % cols) * gap}" y="${y + Math.floor(i / cols) * gap}" width="6" height="6" rx="1"/>`).join('')
-const arrow = (d: string, dashed = false) => `<path class="arrow" d="${d}" ${dashed ? 'stroke-dasharray="4 3"' : ''} marker-end="url(#ah)"/>`
-const ship = (x: number, y: number, cls: 'us' | 'them') => `<path class="${cls}" d="M${x} ${y}h22l-4 8h-14z"/><path class="mast" d="M${x + 11} ${y}v-12m0 2 6 4h-6"/>`
-const art: Record<TacticId, string> = {
-  testudo: `${blocks(40, 40, 5, 4, 'us', 8)}<rect class="shield" x="36" y="36" width="44" height="36" rx="4"/>${blocks(180, 28, 3, 6, 'them', 9)}${arrow('M176 42 L86 48')}${arrow('M176 58 L86 56')}${arrow('M176 72 L86 64')}`,
-  triplexAcies: `${blocks(30, 30, 2, 6, 'us')}${blocks(60, 30, 2, 6, 'us')}${blocks(90, 30, 2, 6, 'us')}${blocks(170, 66, 4, 3, 'them')}${arrow('M180 14 L110 40')}${arrow('M200 14 L124 44')}`,
-  cavalryFlank: `${blocks(40, 46, 4, 3, 'us')}${blocks(170, 40, 3, 4, 'them')}${arrow('M70 44 C90 6 160 6 172 34')}${arrow('M70 76 C90 114 160 114 172 82')}`,
-  feignedRetreat: `${blocks(90, 46, 4, 3, 'us')}${blocks(190, 40, 3, 4, 'them', 9)}${arrow('M84 56 L28 56', true)}${arrow('M26 70 C60 100 120 100 150 70')}${arrow('M186 56 L130 56')}`,
-  starvationSiege: `<rect class="wall" x="92" y="36" width="56" height="48" rx="3"/><path class="wall" d="M92 36h8v-6h8v6h8v-6h8v6h8v-6h8v6h8v-6h8v6"/>${Array.from({ length: 14 }, (_, i) => {
-    const a = i / 14 * Math.PI * 2
-    return `<rect class="us" x="${(120 + Math.cos(a) * 56 - 3).toFixed(1)}" y="${(60 + Math.sin(a) * 44 - 3).toFixed(1)}" width="6" height="6" rx="1"/>`
-  }).join('')}`,
-  nightAssault: `<circle class="moon" cx="200" cy="26" r="12"/><circle class="star" cx="150" cy="18" r="1.6"/><circle class="star" cx="110" cy="30" r="1.6"/><circle class="star" cx="60" cy="14" r="1.6"/>${blocks(30, 70, 4, 2, 'us')}${blocks(170, 70, 3, 3, 'them')}${arrow('M80 80 L164 82', true)}`,
-  encirclement: `${blocks(106, 48, 3, 3, 'them')}${arrow('M30 20 C70 20 100 30 112 46')}${arrow('M210 20 C170 20 140 30 128 46')}${arrow('M30 100 C70 100 100 90 112 74')}${arrow('M210 100 C170 100 140 90 128 74')}`,
-  ram: `${ship(40, 64, 'us')}${ship(70, 84, 'us')}${ship(150, 64, 'them')}${ship(180, 84, 'them')}${arrow('M66 72 L146 72')}<path class="wave" d="M10 104q12-6 24 0t24 0t24 0t24 0t24 0t24 0t24 0t24 0"/>`,
-  boarding: `${ship(60, 70, 'us')}${ship(130, 70, 'them')}<path class="plank" d="M82 72 L132 72"/>${blocks(88, 60, 3, 1, 'us')}${blocks(110, 60, 3, 1, 'them')}<path class="wave" d="M10 104q12-6 24 0t24 0t24 0t24 0t24 0t24 0t24 0t24 0"/>`,
-  maneuver: `${ship(150, 62, 'them')}${ship(40, 84, 'us')}${arrow('M66 86 C100 112 190 112 196 82')}${arrow('M196 78 C190 50 170 44 164 52', true)}<path class="wave" d="M10 108q12-6 24 0t24 0t24 0t24 0t24 0t24 0t24 0t24 0"/>`,
-}
-export const tacticArt = (id: TacticId) => `<svg class="tactic-art" viewBox="0 0 240 120" role="img" aria-label="${tacticText[id][0]}">
-  <defs><marker id="ah" viewBox="0 0 6 6" refX="5" refY="3" markerWidth="5" markerHeight="5" orient="auto"><path d="M0 0 6 3 0 6z" fill="currentColor"/></marker></defs>
-  <rect class="ground" x="0" y="0" width="240" height="120" rx="6"/>${art[id]}</svg>`
+// Ilustraciones: biblioteca de arte (src/ui/art). El marco fija el ancho al de la columna.
+const frame = (svg: string, cls = '') => `<div class="art-frame ${cls}">${svg}</div>`
+export const tacticArt = (id: TacticId) => frame(artTactic(id))
 
 // ---------- Pantallas ----------
 const stanceName = (setup: BattleSetup, s: Stance) => (setup.naval ? navalStanceText : stanceText)[s][0]
@@ -102,6 +83,7 @@ function resultScreen(flow: BattleFlow) {
     [battleUi.luck, battleUi.mult(m.random)],
   ]
   return `<div class="battle"><div class="panel-top"><span class="overline">${battleUi.resultTitle}</span><h2 class="outcome outcome-${r.outcome}">${title}</h2><p>${subtitle}</p></div>
+    ${frame(outcomeArt(r.outcome), 'outcome-art')}
     ${tacticArt(r.tactic)}
     <p class="chronicle">${r.chronicle.text}</p>
     ${r.years ? `<p class="notice">${battleUi.years(r.years)}</p>` : ''}

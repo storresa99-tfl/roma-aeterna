@@ -21,7 +21,7 @@
 [data-theme="dark"] .map, .theme-dark .map {
   --map-sea-a: #34463f; --map-sea-b: #2b3a35; --map-land-a: #6b5a3c; --map-land-b: #54452c; --map-coast: #bda06a; --map-ink: #f6e5c7;
 }
-.map .map-svg { display: block; width: 100%; height: 100%; touch-action: none; cursor: grab; }
+.map .map-svg { display: block; position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; }
 .map .map-svg:active { cursor: grabbing; }
 .map .map-coast path { fill: none; stroke: var(--map-coast); stroke-width: 3; stroke-linejoin: round; opacity: .85; }
 .map .map-ground path { fill: url(#map-land-grad); stroke: none; }
@@ -104,3 +104,23 @@
 .event .event-effects .bad { color: var(--danger); }
 .event .event-warn { color: var(--danger); font-size: .875rem; font-weight: 700; }
 .event .event-ack { justify-self: end; }
+
+/* Páginas del sistema «world»: ficha de región, amenaza, esdeveniment con ilustración y epílogo (fuera del mapa vivo) */
+.map-detail, .threat, .ending { display: grid; gap: .6rem; color: var(--ink); }
+.map-detail h3, .threat h3, .ending h3 { margin: 0; font-size: 1.4rem; line-height: 1.15; }
+.map-detail p, .threat p, .ending p { margin: 0; }
+.map-detail .map-kicker, .threat .event-kicker, .ending .event-kicker { font-size: .8125rem; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.map-detail .map-rows, .ending .map-rows { display: grid; margin: .3rem 0 0; }
+.map-detail .map-row, .ending .map-row { display: grid; grid-template-columns: 7.5rem 1fr; gap: .6rem; padding: .35rem 0; border-top: 1px solid var(--line); }
+.map-detail .map-row dt, .ending .map-row dt { color: var(--muted); }
+.map-detail .map-row dd, .ending .map-row dd { margin: 0; }
+.map-detail .map-actions, .threat .map-actions, .ending .map-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .6rem; }
+.map-detail .map-actions button, .threat .map-actions button, .ending .map-actions button { flex: 1 1 8rem; min-height: 44px; }
+.threat { border-top: .35rem solid var(--danger); padding-top: .6rem; }
+.threat-note { color: var(--muted); }
+.ending-rank { font-size: 1.1rem; }
+.event-art { border-radius: .65rem; overflow: hidden; margin-bottom: .7rem; }
+.event-art svg { display: block; width: 100%; height: auto; }
+.events.chronicle { margin: .4rem 0 0; padding-left: 1.1rem; }
+.events.chronicle .good { color: var(--benefit); }
+.events.chronicle .bad { color: var(--danger); }

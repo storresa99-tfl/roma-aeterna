@@ -205,8 +205,8 @@ function open(page: string, value = '') {
   sheet = { page, value }
   confirm = false
   if (page === 'journal') allYears = false
-  renderSheet()
   if (!dialog.open) dialog.showModal()
+  renderSheet()
   const notice = get('.toast')
   if (!notice.hidden) dialog.append(notice)
   dialogBody.scrollTop = 0

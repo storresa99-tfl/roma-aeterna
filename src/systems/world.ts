@@ -1,2 +1,428 @@
-// Integración del sistema «world»: se rellena en la fase de integración.
-export {}
+// Sistema «world»: mapa, potencias extranjeras (IA), esdeveniments y final de la partida.
+// Dos slices: `world` (dueños, ejércitos extranjeros) y `events` (decisiones, marcas, modificadores con duración).
+// Páginas: 'map' (mapa vivo), 'region' (ficha), 'threat' (defensa de una plaza), 'event' (tarjeta) y 'ending' (epílogo).
+import '../ui/map.css'
+import { eventById, type Effects } from '../data/events'
+import { factions, likelyStance } from '../data/factions'
+import { isRelevant, regions } from '../data/regions'
+import { resources, rules } from '../data/rules'
+import { t } from '../data/text'
+import { eventText, modLine, regionName, wt, worldUi as ui_ } from '../data/text-world'
+import { allUnits, armyPower, legacyTroops, validateArmy, type ArmyState } from '../game/army'
+import { storageCaps } from '../game/city'
+import { sumMods, type Chronicle, type Mods, type RegionId } from '../game/contracts'
+import type { DiplomacyState } from '../game/diplomacy'
+import { earlyDefeat, endRules, endState, epilogue, eraScore, rankIndex, type EndFacts, type EraStats } from '../game/ending'
+import { chooseOption, describeEvent, initEvents, resolveEventsYear, type EventsState } from '../game/events'
+import type { State } from '../game/types'
+import {
+  applyWorldEffects, claimRegion, distance, heldRegions, initWorld, resolveBattle, resolveWorldYear, strengthEstimate, validateWorld,
+  worldRules, type ForeignArmy, type WorldFacts, type WorldState,
+} from '../game/world'
+import { eraBanner, eventArt, resolveEventArt } from '../ui/art'
+import { eventCard, parseChoice } from '../ui/event-panel'
+import { btn } from '../ui/format'
+import { mountMap, type MapData } from '../ui/map-view'
+import {
+  eraIndex, globalMods, pageById, pendingDecisions, registerPage, registerSystem, sliceOf, withSlice,
+  type BattleRequest, type PageResult, type UiContext,
+} from './registry'
+
+export const WORLD = 'world'
+export const EVENTS = 'events'
+
+/** Modificador activo con duración. `left` baja un año por turno; con 0 deja de contar. */
+export type TimedMod = { mods: Mods; left: number }
+/** Choque de precios en curso. Lo leerá el comercio con `activePrices`. */
+export type TimedPrice = { good: string; pct: number; left: number }
+export type EventsSlice = EventsState & { timed: TimedMod[]; prices: TimedPrice[]; ended: boolean }
+
+/** Años que dura el bonus/malus de felicidad de una decisión (la felicidad del motor se calcula cada año, no se acumula). */
+const happinessYears = 3
+
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
+const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n))
+
+// ── Acceso a los slices ─────────────────────────────────────────────────────
+export const worldOf = (state: State) => sliceOf<WorldState>(state, WORLD)
+const initEventsSlice = (): EventsSlice => ({ ...initEvents(), timed: [], prices: [], ended: false })
+export const eventsOf = (state: State): EventsSlice => ({ ...initEventsSlice(), ...sliceOf<Partial<EventsSlice> | undefined>(state, EVENTS) })
+
+/** Modificadores con duración que siguen activos (los lee `globalMods` a través del hook `mods`). */
+export const activeTimedMods = (state: State): Mods => sumMods(...eventsOf(state).timed.filter(m => m.left > 0).map(m => m.mods))
+/** Choques de precios activos: para que el comercio los aplique a los bienes y recursos. */
+export const activePrices = (state: State) => eventsOf(state).prices.filter(p => p.left > 0).map(({ good, pct }) => ({ good, pct }))
+/** Marcas desbloqueadas por esdeveniments (p. ej. 'sabine-alliance'). */
+export const eventFlags = (state: State): readonly string[] => eventsOf(state).flags
+
+// ── Lo que otros sistemas aportan al mundo ──────────────────────────────────
+const armySlice = (state: State): ArmyState | undefined => {
+  const slice = state.systems.army
+  return slice !== undefined && validateArmy(slice) ? slice : undefined
+}
+const diplomacySlice = (state: State) => {
+  const s = state.systems.diplomacy as Partial<DiplomacyState> | undefined
+  return isObject(s) && isObject(s.relations) ? s as DiplomacyState : undefined
+}
+/** Fuerza del ejército del jugador: la mayor entre la del sistema de ejército y la de la milicia heredada (evita contarla dos veces). */
+export function playerPower(state: State, mods: Mods = {}) {
+  const legacy = armyPower(legacyTroops(state.warriors, state.cavalry, state.garrison), mods)
+  const slice = armySlice(state)
+  return Math.max(legacy, slice ? armyPower(allUnits(slice), mods) : 0)
+}
+export function worldFacts(state: State, mods: Mods = {}): WorldFacts {
+  const slice = armySlice(state)
+  const attitude: WorldFacts['attitude'] = {}
+  for (const [id, rel] of Object.entries(diplomacySlice(state)?.relations ?? {}))
+    if (rel && id in factions) attitude[id as keyof typeof attitude] = rel.war ? Math.min(rel.attitude, -20) : rel.attitude
+  const garrisons: Partial<Record<RegionId, number>> = {}
+  if (slice) {
+    for (const force of slice.armies) {
+      const power = armyPower(force.units, mods)
+      if (power > 0) garrisons[force.location] = (garrisons[force.location] ?? 0) + power
+    }
+    const home = armyPower(slice.garrison, mods)
+    if (home > 0) garrisons.roma = (garrisons.roma ?? 0) + home
+  }
+  return { armyPower: playerPower(state, mods), attitude, garrisons, fleets: slice?.fleets.map(f => f.location) }
+}
+
+// ── Efectos de esdeveniments sobre el estado completo ───────────────────────
+const scaleUnits = (units: Record<string, number>, k: number, keep = 0) =>
+  Object.fromEntries(Object.entries(units).map(([id, n]) => [id, Math.max(n > 0 ? keep : 0, Math.round(n * k))]))
+/**
+ * Aplica unos efectos ya escalados: almacén (con el tope de los almacenes), influencia, población, tropas, modificadores con
+ * duración, precios y los efectos del mapa (`spawn`, `conquer`, `release`, `dismiss`). Las marcas `unlock` las guarda `game/events`.
+ * La felicidad se convierte en un modificador plano de `happinessYears` años.
+ * TODO(comercio): los choques de precios quedan en el slice `events` (`activePrices`); el comercio debe leerlos.
+ */
+export function applyEventEffects(state: State, fx: Effects): State {
+  let next: State = structuredClone(state)
+  if (fx.stock) {
+    const caps = storageCaps(next)
+    for (const r of resources) if (fx.stock[r]) next.stock[r] = clamp(Math.round(next.stock[r] + fx.stock[r]!), 0, caps[r])
+  }
+  if (fx.influence) next.influence = Math.max(0, Math.round(next.influence + fx.influence))
+  if (fx.people) next.people = Math.max(0, Math.round(next.people * (1 + fx.people)))
+  if (fx.army) {
+    const k = 1 + fx.army
+    next.warriors = Math.max(0, Math.round(next.warriors * k))
+    next.cavalry = Math.max(0, Math.round(next.cavalry * k))
+    next.garrison = Math.max(0, Math.round(next.garrison * k))
+    const slice = armySlice(next)
+    if (slice) {
+      next = withSlice<ArmyState>(next, 'army', {
+        ...slice, garrison: scaleUnits(slice.garrison, k),
+        armies: slice.armies.map(f => ({ ...f, units: scaleUnits(f.units, k, 1) })),
+        fleets: slice.fleets.map(f => ({ ...f, units: scaleUnits(f.units, k, 1) })),
+      })
+    }
+  }
+  const events = eventsOf(next)
+  const timed = [...events.timed]
+  if (fx.happiness) timed.push({ mods: { happiness: fx.happiness }, left: happinessYears })
+  for (const m of fx.mods ?? []) timed.push({ mods: m.mods, left: m.years })
+  const prices = [...events.prices]
+  for (const [good, shock] of Object.entries(fx.prices ?? {})) if (shock) prices.push({ good, pct: shock.pct, left: shock.years })
+  next = withSlice(next, EVENTS, { ...events, timed, prices })
+  if (fx.spawn?.length || fx.conquer?.length || fx.release?.length || fx.dismiss?.length)
+    next = withSlice(next, WORLD, applyWorldEffects(worldOf(next), fx, next.year))
+  return next
+}
+
+/** Añade líneas de crónica a la entrada más reciente del diario (para lo que ocurre entre turnos). */
+function addChronicle(state: State, lines: Chronicle[]): State {
+  if (!lines.length || !state.journal.length) return state
+  const journal = state.journal.slice()
+  const last = journal.at(-1)!
+  journal[journal.length - 1] = { ...last, chronicle: [...(last.chronicle ?? []), ...lines] }
+  return { ...state, journal }
+}
+
+// ── Final ───────────────────────────────────────────────────────────────────
+const culturePoints = (state: State) => {
+  const research = state.systems.research as { done?: Record<string, number> } | undefined
+  return isObject(research?.done) ? Object.keys(research.done).length : 0
+}
+const eraStats = (state: State): EraStats => {
+  const average = state.journal.length ? state.journal.reduce((n, e) => n + e.happinessAfter, 0) / state.journal.length : 50
+  return {
+    era: eraIndex(state.year), regions: heldRegions(worldOf(state)).length, people: state.people, culture: culturePoints(state),
+    glory: state.glory, happiness: Math.round(average), objectives: 0,
+  }
+}
+export function endFacts(state: State): EndFacts {
+  const stats = eraStats(state)
+  return {
+    year: state.year, held: heldRegions(worldOf(state)), people: state.people, happinessAvg: stats.happiness, culture: stats.culture,
+    glory: stats.glory, faith: 50, senate: clamp(state.influence, 0, 100), flags: eventsOf(state).flags, score: eraScore(stats).total,
+  }
+}
+/** ¿Ha terminado la partida? Victoria: ya se ha jugado el último año. Derrota: sin regiones ni población. */
+export function gameEnded(state: State) {
+  const last = state.journal.at(-1)
+  if (!last) return false
+  const facts = endFacts(state)
+  return earlyDefeat(facts) || (last.year >= rules.lastYear && endState({ ...facts, year: rules.lastYear }) !== 'playing')
+}
+
+// ── Registro de los sistemas ────────────────────────────────────────────────
+registerSystem({
+  key: WORLD,
+  order: 10,
+  init: state => initWorld(state.year),
+  validate: value => {
+    try { return isObject(value) && Array.isArray(value.armies) && validateWorld(value as unknown as WorldState).length === 0 } catch { return false }
+  },
+  year: (state, ctx) => {
+    const out = resolveWorldYear(ctx, worldOf(state), worldFacts(state, ctx.mods))
+    return { state: withSlice(state, WORLD, out.slice), chronicle: out.chronicle, signals: out.signals }
+  },
+  pending: state => {
+    const world = worldOf(state)
+    return world.armies
+      .filter(a => a.siege > 0 && a.target === a.at && world.regions[a.at].owner === 'rome')
+      .map(a => ({ page: 'threat', value: String(a.id), label: `${factions[a.faction].name} · ${regionName(a.at)}` }))
+  },
+  onBattle: (state, outcome) => {
+    let world = worldOf(state)
+    const lines: Chronicle[] = []
+    const army = outcome.foreignArmy !== undefined ? world.armies.find(a => a.id === outcome.foreignArmy) : undefined
+    if (outcome.kind === 'defend') {
+      if (outcome.foreignArmy !== undefined) world = resolveBattle(world, outcome.foreignArmy, outcome.won ? 'won' : 'lost')
+      if (army) lines.push(outcome.won
+        ? { text: wt.ai.repelled(factions[army.faction].name, regionName(outcome.region)), tone: 'good' }
+        : { text: wt.ai.lost(factions[army.faction].name, regionName(outcome.region)), tone: 'bad' })
+    } else if (outcome.won) {
+      if (outcome.foreignArmy !== undefined) world = resolveBattle(world, outcome.foreignArmy, 'won')
+      world = claimRegion(world, outcome.region)
+      lines.push({ text: wt.ai.claimed(regionName(outcome.region)), tone: 'good' })
+    }
+    return addChronicle(withSlice(state, WORLD, world), lines)
+  },
+})
+
+registerSystem({
+  key: EVENTS,
+  order: 20,
+  init: () => initEventsSlice(),
+  validate: value => isObject(value) && Array.isArray(value.done) && Array.isArray(value.pending) && Array.isArray(value.flags)
+    && Array.isArray(value.log) && typeof value.cooldown === 'number'
+    && (value.pending as { id: string }[]).every(p => !!eventById(p.id)),
+  mods: state => activeTimedMods(state),
+  year: (state, ctx) => {
+    const before = eventsOf(state)
+    // Los modificadores ya han contado en la economía de este año: se gasta un año de cada uno.
+    const timed = before.timed.map(m => ({ ...m, left: m.left - 1 })).filter(m => m.left > 0)
+    const prices = before.prices.map(p => ({ ...p, left: p.left - 1 })).filter(p => p.left > 0)
+    const out = resolveEventsYear(ctx, before, { held: heldRegions(worldOf(state)), people: state.people, stock: state.stock })
+    const slice: EventsSlice = { ...before, ...out.slice, timed, prices }
+    return { state: applyEventEffects(withSlice(state, EVENTS, slice), out.effects), chronicle: out.chronicle, signals: out.signals }
+  },
+  pending: state => {
+    const events = eventsOf(state)
+    const out: { page: string; value?: string; label: string }[] = []
+    if (!events.ended && gameEnded(state)) out.push({ page: 'ending', label: wt.end.title })
+    for (const p of events.pending) out.push({ page: 'event', value: p.id, label: eventText[p.id]?.title ?? p.id })
+    return out
+  },
+})
+
+// ── Batallas desde el mapa ──────────────────────────────────────────────────
+const scoutingError = (state: State) => clamp(worldRules.estimateError * (1 - clamp(globalMods(state).scouting ?? 0, 0, 0.8)), 0.05, 1)
+
+/** Petición de ataque a una región: la fuerza enemiga sale del mundo (región + ejércitos acampados allí). */
+export function attackRequest(state: State, region: RegionId): BattleRequest | undefined {
+  const world = worldOf(state)
+  const st = world.regions[region]
+  if (!st || st.owner === 'rome' || !isRelevant(region, eraIndex(state.year))) return undefined
+  const here = world.armies.filter(a => a.at === region)
+  const owner = st.owner === 'free' ? undefined : st.owner
+  const held = heldRegions(world)
+  return {
+    kind: 'attack', region,
+    enemy: { faction: owner, strength: Math.round(st.strength + here.reduce((n, a) => n + a.strength, 0)), name: owner ? factions[owner].name : wt.owner.free },
+    foreignArmy: here[0]?.id,
+    naval: held.length > 0 && held.every(h => distance(h, region) === Infinity),
+  }
+}
+export const defendRequest = (army: ForeignArmy): BattleRequest => ({
+  kind: 'defend', region: army.target ?? army.at,
+  enemy: { faction: army.faction, strength: army.strength, name: factions[army.faction].name },
+  foreignArmy: army.id,
+})
+const openBattle = (request: BattleRequest, ui: UiContext): PageResult => {
+  if (!pageById('battle')) return { toast: { message: ui_.noBattle, kind: 'error' } }
+  ui.view.battleRequest = request
+  return { open: { page: 'battle' } }
+}
+
+// ── Páginas ─────────────────────────────────────────────────────────────────
+function mapData(state: State, selected?: RegionId | null): MapData {
+  const slice = armySlice(state)
+  const era = eraIndex(state.year)
+  return {
+    year: state.year, era, world: worldOf(state), selected,
+    armies: slice?.armies.map(a => ({ id: a.id, at: a.location, strength: Math.round(armyPower(a.units)), label: a.name })),
+    fleets: slice?.fleets.map(f => f.location),
+    scouting: scoutingError(state),
+    canAttack: id => worldOf(state).regions[id].owner !== 'rome' && isRelevant(id, era),
+    canMove: id => !!slice && worldOf(state).regions[id].owner === 'rome',
+  }
+}
+
+registerPage({
+  id: 'map',
+  title: () => wt.map.title,
+  prefixes: ['map-'],
+  render: () => '',
+  // Las acciones de los botones del mapa las atiende `mount`; aquí solo se vuelve a él desde otras hojas.
+  click: (action, value) => (action === 'map-open' ? { open: { page: 'map', value } } : undefined),
+  mount: (root, state, value, ui, done) => {
+    const saved = { height: root.style.height, padding: root.style.padding }
+    root.style.height = 'min(68dvh, 36rem)'
+    root.style.padding = '0'
+    const known = value in regions ? value as RegionId : undefined
+    const controller = mountMap(root, mapData(state, known), (action, region) => {
+      if (action === 'map-attack') {
+        const request = attackRequest(state, region)
+        done(request ? openBattle(request, ui) : { toast: { message: ui_.badTarget, kind: 'error' } })
+      } else if (action === 'map-move') {
+        if (!pageById('army')) return done({ toast: { message: ui_.noArmyPage, kind: 'error' } })
+        ui.view.moveTarget = region
+        done({ open: { page: 'army', value: region } })
+      } else done({ open: { page: 'region', value: region } })
+    })
+    if (known) controller.focus(known, 3)
+    return () => { controller.destroy(); root.style.height = saved.height; root.style.padding = saved.padding }
+  },
+})
+
+const row = (label: string, value: string) => `<div class="map-row"><dt>${label}</dt><dd>${value}</dd></div>`
+registerPage({
+  id: 'region',
+  title: () => ui_.region.title,
+  render: (state, value) => {
+    const id = (value in regions ? value : 'roma') as RegionId
+    const r = regions[id]
+    const st = worldOf(state).regions[id]
+    const own = st.owner === 'rome'
+    const [lo, hi] = strengthEstimate(st.strength, scoutingError(state))
+    const owner = st.owner === 'rome' ? wt.owner.rome : st.owner === 'free' ? wt.owner.free : factions[st.owner].name
+    const faction = st.owner === 'rome' || st.owner === 'free' ? undefined : factions[st.owner]
+    const passive = Object.entries(r.passive).map(([k, v]) => modLine(k as keyof typeof wt.mod, v!))
+    return `<article class="map-detail"><p class="map-kicker">${wt.terrain[r.terrain]}</p><h3>${r.name}</h3>
+      <dl class="map-rows">
+        ${row(wt.map.owner, owner)}
+        ${own ? row(wt.map.status, wt.status[st.status]) : row(wt.map.strength, wt.map.estimate(lo, hi))}
+        ${faction ? row(wt.map.tendency, `${wt.tendency[faction.tendency]} · ${wt.map.stance}: ${wt.stance[likelyStance(faction.id)]}`) : ''}
+        ${row(wt.map.terrain, `${wt.terrain[r.terrain]}. ${wt.terrainNote[r.terrain]}`)}
+        ${row(wt.map.good, wt.good[r.good])}
+        ${row(wt.map.resource, r.yield ? `${wt.resource[r.resource]} · ${r.yield} ${wt.map.perYear}` : '—')}
+        ${row(wt.map.passive, passive.length ? passive.join(' · ') : wt.noPassive)}
+      </dl>
+      <div class="map-actions">${btn(ui_.region.back, 'map-open', id, 'primary')}</div></article>`
+  },
+})
+
+registerPage({
+  id: 'threat',
+  title: () => ui_.threat.title,
+  prefixes: ['threat-'],
+  render: (state, value) => {
+    const world = worldOf(state)
+    const army = world.armies.find(a => String(a.id) === value) ?? world.armies.find(a => a.siege > 0 && a.target === a.at)
+    if (!army) return `<p>${ui_.badRequest}</p>`
+    const [lo, hi] = strengthEstimate(army.strength, scoutingError(state))
+    return `<article class="threat" data-army="${army.id}">
+      <p class="event-kicker">${ui_.threat.kicker} · ${regionName(army.at)}</p>
+      <h3>${factions[army.faction].name}</h3>
+      <p>${ui_.threat.text(factions[army.faction].name, regionName(army.at), lo, hi)}</p>
+      <p class="threat-note">${ui_.threat.auto}</p>
+      <div class="map-actions">${btn(ui_.threat.defend, 'threat-defend', String(army.id), 'primary')}${btn(ui_.threat.ignore, 'threat-ignore', String(army.id), 'quiet')}</div>
+    </article>`
+  },
+  click: (action, value, state, ui) => {
+    if (action === 'threat-ignore') return { close: true }
+    if (action !== 'threat-defend') return undefined
+    const army = worldOf(state).armies.find(a => String(a.id) === value)
+    if (!army) return { toast: { message: ui_.badRequest, kind: 'error' }, close: true }
+    return openBattle(defendRequest(army), ui)
+  },
+})
+
+const artOf: Record<string, string> = {
+  'hannibal-alps': 'alps', 'gaul-sack': 'gallicSack', zama: 'zama', cannae: 'zama', rubicon: 'rubicon', actium: 'actium', alaric: 'sack410',
+  'romulus-augustulus': 'fall476', 'plebs-secession': 'secession', 'antonine-plague': 'plague', 'fire-rome': 'fire', 'harvest-good': 'harvest',
+  prodigy: 'omen', strike: 'secession',
+}
+const eventArtFor = (id: string, tag: string, year: number) => {
+  const kind = artOf[id] ?? [id, tag].find(k => resolveEventArt(k))
+  return kind ? eventArt(kind) : eraBanner(eraIndex(year))
+}
+
+registerPage({
+  id: 'event',
+  title: (_state, value) => eventText[value]?.title ?? ui_.eventTitle,
+  prefixes: ['event-'],
+  render: (state, value) => {
+    const events = eventsOf(state)
+    const pending = events.pending.find(p => p.id === value) ?? events.pending[0]
+    if (!pending) return `<p>${ui_.noEvent}</p>`
+    const def = eventById(pending.id)!
+    return `<div class="event-art" aria-hidden="true">${eventArtFor(def.id, def.tag, pending.year)}</div>${eventCard(describeEvent(pending, state.stock))}`
+  },
+  click: (action, value, state) => {
+    const events = eventsOf(state)
+    let next: State
+    let message: string
+    if (action === 'event-choose') {
+      const { event, option } = parseChoice(value)
+      const pending = events.pending.find(p => p.id === event)
+      if (!pending) return { toast: { message: ui_.noEvent }, close: true }
+      const chosen = describeEvent(pending, state.stock).options.find(o => o.id === option)
+      if (!chosen) return undefined
+      if (!chosen.affordable) return { toast: { message: ui_.cantAfford, kind: 'error' } }
+      const out = chooseOption(events, event, option)
+      next = addChronicle(applyEventEffects(withSlice(state, EVENTS, { ...events, ...out.slice }), out.effects), out.chronicle)
+      message = ui_.chosen(eventText[event].title, chosen.label)
+    } else if (action === 'event-ack') {
+      const pending = events.pending.find(p => p.id === value)
+      if (!pending) return { close: true }
+      const done = eventById(value)?.kind === 'historic' ? [...events.done, value] : events.done
+      next = withSlice(state, EVENTS, { ...events, pending: events.pending.filter(p => p !== pending), done })
+      message = eventText[value]?.title ?? ui_.eventTitle
+    } else return undefined
+    const more = pendingDecisions(next)[0]
+    return { state: next, toast: { message, kind: 'ok' }, ...(more ? { open: { page: more.page, value: more.value } } : { close: true }) }
+  },
+})
+
+registerPage({
+  id: 'ending',
+  title: () => wt.end.title,
+  prefixes: ['ending-'],
+  render: state => {
+    const e = epilogue(endFacts(state))
+    const stats = eraStats(state)
+    const score = eraScore(stats)
+    const rows = (Object.keys(endRules.points) as (keyof typeof endRules.points)[])
+      .map(k => row(wt.end.breakdown[k], score[k].toLocaleString('es-ES'))).join('')
+    return `<article class="ending ending-${e.state}">
+      <div class="event-art" aria-hidden="true">${eraBanner(stats.era)}</div>
+      <p class="event-kicker">${ui_.ending.kicker} · ${e.state === 'victory' ? wt.end.victory : wt.end.defeat} · ${t.monthless(state.year)}</p>
+      <h3>${e.title}</h3>
+      ${e.paragraphs.map(p => `<p>${p}</p>`).join('')}
+      <p class="ending-rank"><strong>${ui_.ending.rank}:</strong> ${wt.end.ranks[rankIndex(e.score)]}</p>
+      <dl class="map-rows">${rows}</dl>
+      ${e.state === 'victory' ? `<p class="threat-note">${ui_.ending.noMore}</p>` : ''}
+      <div class="map-actions">${btn(ui_.ending.close, 'ending-close', '', 'primary')}</div>
+    </article>`
+  },
+  click: (action, _value, state) => {
+    if (action !== 'ending-close') return undefined
+    const next = withSlice(state, EVENTS, { ...eventsOf(state), ended: true })
+    const more = pendingDecisions(next)[0]
+    return { state: next, ...(more ? { open: { page: more.page, value: more.value } } : { close: true }) }
+  },
+})
