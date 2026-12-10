@@ -1,0 +1,129 @@
+import { buildings } from '../data/buildings'
+import { districts } from '../data/districts'
+import { eras, productivityBands, resources, rules, taxBands, zeroStock } from '../data/rules'
+import { forumLevel, GameError, storageCaps } from './city'
+import type { Signal, State, Stop, YearReport } from './types'
+
+export const eraOf = (year: number) => eras.findLastIndex(start => year >= start)
+const clampHappiness = (n: number) => Math.max(0, Math.min(100, n))
+const housing = (state: State) => state.buildings.reduce((sum, b) => sum + (buildings[b.kind].housing ?? 0) * b.level, 0)
+export const happinessFactor = (score: number) => rules.happinessGrowthMin + score / 100
+
+export function morale(state: State, people = state.people, deficit = state.foodDeficit) {
+  const cap = housing(state)
+  const crowd = people > 0 && people >= cap * rules.overcrowdingAt ? -rules.overcrowdingPenalty : 0
+  const hunger = deficit ? -rules.faminePenalty : 0
+  const tax = taxBands[state.tax].happiness
+  const base = rules.baseHappiness + crowd + hunger
+  const plebs = clampHappiness(base + tax + state.relief.value)
+  const patricians = clampHappiness(base + tax * rules.patricianTaxSensitivity)
+  const score = Math.round(plebs * (1 - rules.patricianShare) + patricians * rules.patricianShare)
+  const productivity = productivityBands.find(b => score >= b.from)!.multiplier
+  return { score, plebs, patricians, crowd, hunger, tax, productivity }
+}
+export function economy(state: State) {
+  const soldiers = state.warriors + state.cavalry + state.garrison
+  const workers = Math.max(0, state.people - soldiers)
+  let jobs = 0
+  let upkeep = soldiers * rules.upkeepPerSoldier
+  const base = zeroStock()
+  for (const b of state.buildings) {
+    const data = buildings[b.kind]
+    jobs += (data.output?.workers ?? 0) * b.level
+    upkeep += data.maintenance * b.level
+    if (data.output) base[data.output.resource] += data.output.amount * b.level
+  }
+  const cover = jobs > 0 ? Math.min(1, workers / jobs) : 1
+  const mood = morale(state)
+  const gross = zeroStock()
+  for (const r of resources) gross[r] = Math.round(base[r] * cover * mood.productivity)
+  const grain = Math.ceil(state.people * rules.grainPerPerson + soldiers * rules.grainPerSoldier)
+  const taxBase = rules.baseTaxPerPerson + (forumLevel(state) - 1) * rules.taxPerForumLevel
+  const taxRate = taxBands[state.tax].rate
+  const taxes = Math.round(state.people * taxBase * taxRate)
+  const corruption = state.tax === taxBands.length - 1 ? Math.round(taxes * rules.corruption) : 0
+  return { housing: housing(state), base, gross, grain, workers, soldiers, jobs, cover, mood, taxBase, taxRate,
+    taxes, corruption, netTaxes: taxes - corruption, upkeep: Math.round(upkeep), caps: storageCaps(state) }
+}
+
+function populationFor(state: State, report: ReturnType<typeof economy>, producedWheat: number) {
+  const available = state.stock.wheat + producedWheat
+  const deficit = available < report.grain
+  const factor = deficit ? (available - report.grain) / report.grain : producedWheat > report.grain ? 1 : 0
+  const raw = Math.round(state.people * rules.growth * factor * happinessFactor(report.mood.score))
+  const growth = raw > 0 ? Math.min(raw, Math.max(0, report.housing - state.people)) : raw
+  return { deficit, factor, people: Math.max(0, state.people + growth) }
+}
+export const populationForecast = (state: State, report = economy(state)) => populationFor(state, report, report.gross.wheat)
+
+export function nextRandom(seed: number) {
+  const next = (Math.imul(seed, 1664525) + 1013904223) >>> 0
+  return { seed: next, roll: next / 0x100000000 }
+}
+
+export function advanceYear(previous: State, signals: readonly Signal[] = []): State {
+  if (previous.revolt) throw new GameError('decision')
+  if (previous.journal.at(-1)?.year === rules.lastYear) throw new GameError('end')
+  const state = structuredClone(previous)
+  const stops: Stop[] = []
+  state.works = state.works.filter(w => {
+    w.years--
+    if (w.years > 0) return true
+    const building = state.buildings.find(b => b.id === w.building)!
+    building.level = w.target
+    stops.push({ kind: 'construction', building: building.kind, level: building.level })
+    return false
+  })
+  const report = economy(state)
+  const initialMood = morale(previous).score
+  let population = populationFor(state, report, report.gross.wheat)
+  state.relief.years = Math.max(0, state.relief.years - 1)
+  if (!state.relief.years) state.relief.value = 0
+  const random = nextRandom(state.seed)
+  state.seed = random.seed
+  if (morale(state, population.people, population.deficit).plebs < rules.revoltThreshold && random.roll < rules.revoltChance) {
+    state.revolt = true
+    stops.push({ kind: 'revolt' })
+    report.gross = zeroStock()
+    population = populationFor(state, report, 0)
+  }
+  const entry: YearReport = {
+    year: state.year, gross: report.gross, delta: zeroStock(), wasted: zeroStock(), unmet: zeroStock(),
+    population: population.people - state.people, happiness: 0,
+    populationAfter: population.people, happinessAfter: 0, taxes: report.netTaxes,
+    upkeep: report.upkeep, grain: report.grain, unlocked: [], stops,
+  }
+  for (const r of resources) {
+    const old = state.stock[r]
+    const balance = old + report.gross[r] + (r === 'coins' ? report.netTaxes - report.upkeep : r === 'wheat' ? -report.grain : 0)
+    const cap = report.caps[r]
+    state.stock[r] = Math.max(0, Math.min(cap, balance))
+    entry.delta[r] = state.stock[r] - old
+    entry.wasted[r] = Math.max(0, balance - cap)
+    entry.unmet[r] = Math.max(0, -balance)
+    if (old > 0 && state.stock[r] === 0) stops.push({ kind: 'zero', resource: r })
+    if (old < cap && state.stock[r] === cap) stops.push({ kind: 'full', resource: r })
+  }
+  state.people = population.people
+  state.foodDeficit = population.deficit
+  entry.happinessAfter = morale(state).score
+  entry.happiness = entry.happinessAfter - initialMood
+  for (const district of districts) {
+    if (state.people >= district.population && !state.districts.includes(district.id)) {
+      state.districts.push(district.id)
+      entry.unlocked.push(district.id)
+    }
+  }
+  for (const kind of new Set(signals)) stops.push({ kind })
+  if (state.year === rules.lastYear) stops.push({ kind: 'end' })
+  else {
+    state.year = state.year === -1 ? 1 : state.year + 1
+    if (eraOf(state.year) !== eraOf(entry.year)) stops.push({ kind: 'era' })
+  }
+  state.journal.push(entry)
+  return state
+}
+
+export function fastStop(report: YearReport, count: number, limit: number): Stop[] {
+  return report.stops.length ? report.stops : count >= limit ? [{ kind: 'limit' }] : []
+}

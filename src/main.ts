@@ -1,0 +1,418 @@
+import './style.css'
+import { buildings, type BuildingKind } from './data/buildings'
+import type { District } from './data/districts'
+import { resources, rules } from './data/rules'
+import { buildingText, districtText, eraText, errors, resourceText, t } from './data/text'
+import { dispatch, GameError, startGame } from './game/city'
+import { decode, encode, Saves, type StorageStatus } from './game/save'
+import type { Action, Plot, Slot, State, Stop, Variant } from './game/types'
+import { advanceYear, eraOf, fastStop, morale } from './game/year'
+import type { cityView } from './scene/city-view'
+import { btn, delta, num, percent } from './ui/format'
+import { icon } from './ui/icons'
+import { buildingPanel, catalog, journal, metric, overview, plotsPanel, revolt, slotPanel, taxes, type Placement } from './ui/panels'
+
+const app = document.querySelector<HTMLElement>('#app')!
+app.innerHTML = `<div class="game">
+  <header class="masthead">
+    <div class="brand"><span class="brand-mark">${icon('laurel')}</span><h1>${t.name}</h1></div>
+    <div class="calendar"></div>
+    <div class="resources"></div>
+    <div class="tools">${btn(t.settings, 'settings', '', 'icon-button settings-button', 'settings')}</div>
+  </header>
+  <div class="workspace">
+    <section class="stage" aria-label="${t.ariaCity}">
+      <div id="scene"></div>
+      <div class="stage-top"><div class="stage-label"><span>${icon('pin')}${t.season}</span>
+      <h2 class="stage-title">${districtText.palatine}</h2></div>
+      ${btn(t.focus, 'camera', '', 'icon-button camera-button', 'target')}</div>
+      <div class="stage-bottom"><span class="gesture">${t.gestures}</span><div class="stage-actions"></div></div>
+      <div class="placement-bar" hidden></div>
+      <div class="fast-status" role="status" hidden></div>
+    </section>
+    <aside class="inspector"></aside>
+  </div>
+  <footer class="dock"><nav class="dock-nav" aria-label="${t.city}">
+    ${btn(t.city, 'overview', '', 'nav-button active', 'city')}
+    ${btn(t.build, 'catalog', '', 'nav-button', 'build')}
+    ${btn(t.journal, 'journal', '', 'nav-button', 'journal')}
+    ${btn(t.games, 'slots', '', 'nav-button', 'map')}
+    </nav><div class="dock-turns"></div></footer>
+  <dialog class="sheet"><header class="sheet-header"><h2 id="sheet-title"></h2>
+    ${btn(t.close, 'close', '', 'icon-button close-button', 'close')}</header><div class="sheet-content"></div></dialog>
+  <div class="toast" role="status" hidden></div>
+</div>`
+
+const get = <E extends HTMLElement = HTMLElement>(selector: string) => app.querySelector<E>(selector)!
+const dialog = get<HTMLDialogElement>('.sheet')
+dialog.setAttribute('aria-labelledby', 'sheet-title')
+const dialogBody = get('.sheet-content')
+const saves = new Saves()
+const slots = new Map<Slot, State>()
+const seed = () => crypto.getRandomValues(new Uint32Array(1))[0]
+let slot = saves.selected
+let state: State
+let placement: Placement | undefined
+let district: District = 'palatine'
+let sheet: { page: string; value: string } | undefined
+let advance: { count: number; stops: Stop[] } | undefined
+let running = false
+let ready = false
+let cancelFast = false
+let allYears = false
+let confirm = false
+let saveStatus: StorageStatus | 'saving' = 'saving'
+let saveRevision = 0
+let toastTimer: ReturnType<typeof setTimeout>
+let dark = false
+try { dark = (localStorage.getItem('roma-aeterna:tema') ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark' } catch { /* Optional preference. */ }
+const game = get('.game')
+game.dataset.theme = dark ? 'dark' : 'light'
+
+let scene: ReturnType<typeof cityView> | undefined
+async function loadScene() {
+  try {
+    const { cityView: createView } = await import('./scene/city-view')
+    scene = createView(get('#scene'), selectPlot)
+    if (ready) scene.update(state, placement)
+  } catch {
+    get('#scene').innerHTML = `<p class="webgl-message">${t.webgl}</p>`
+  }
+}
+void loadScene()
+
+function toast(message: string) {
+  const box = get('.toast')
+  const host = dialog.open ? dialog : game
+  if (box.parentElement !== host) host.append(box)
+  box.textContent = message
+  box.hidden = false
+  clearTimeout(toastTimer)
+  toastTimer = setTimeout(() => { box.hidden = true }, 4300)
+}
+
+function save() {
+  const revision = ++saveRevision
+  const destination = slot
+  saveStatus = 'saving'
+  slots.set(slot, state)
+  return saves.write(slot, state).then(status => {
+    if (revision !== saveRevision || destination !== slot) return
+    saveStatus = status
+    updateStatus()
+  })
+}
+function updateStatus() {
+  const label = get<HTMLElement>('.save-indicator')
+  label.textContent = t[saveStatus]
+  label.dataset.status = saveStatus
+}
+
+function render() {
+  const report = state.journal.at(-1)
+  get('.calendar').innerHTML = btn(`<strong>${t.monthless(state.year)}</strong><small>${eraText[eraOf(state.year)]}</small>`, 'metric', 'year', 'calendar-button', 'time')
+  get('.resources').innerHTML = resources.map(r => btn(
+    `<small>${resourceText[r]}</small><strong>${num(state.stock[r])}</strong><em class="${(report?.delta[r] ?? 0) < 0 ? 'negative' : 'positive'}">${report ? delta(report.delta[r]) : t.none}</em>`,
+    'metric', r, 'resource', r)).join('') + btn(
+      `<small>${t.happiness}</small><strong>${percent(morale(state).score)}</strong>`,
+      'metric', 'happiness', 'resource', 'happy')
+  get('.inspector').innerHTML = overview(state)
+  get('.stage-actions').innerHTML = `${btn(t.map, 'plots', '', 'quiet map-button', 'map')}<span class="save-indicator"></span>`
+  updateStatus()
+  get('.stage-title').textContent = districtText[district]
+  const end = report?.year === rules.lastYear
+  get('.dock-turns').innerHTML = end ? `<div class="notice">${t.finished}</div>` : state.revolt ?
+    btn(t.revolt, 'revolt', '', 'primary', 'arrow') :
+    `${btn(t.fast, 'fast', '', 'fast-turn', 'time')}${btn(t.end, 'end', '', 'primary end-turn', 'arrow')}`
+  for (const button of get('.dock-turns').querySelectorAll('button')) button.disabled = running
+  const bar = get('.placement-bar')
+  bar.hidden = !placement
+  if (placement) {
+    bar.innerHTML = `<div><strong>${buildingText[placement.kind][0]}</strong><p>${placement.id ? t.movePlot : t.choosePlot}</p></div>
+      <div class="button-row">${btn(t.map, 'plots', '', 'quiet', 'map')}${btn(t.cancel, 'cancel', '', 'quiet')}</div>`
+  }
+  scene?.update(state, placement)
+  if (sheet && dialog.open) renderSheet()
+}
+
+function open(page: string, value = '') {
+  sheet = { page, value }
+  confirm = false
+  if (page === 'journal') allYears = false
+  renderSheet()
+  if (!dialog.open) dialog.showModal()
+  const notice = get('.toast')
+  if (!notice.hidden) dialog.append(notice)
+  dialogBody.scrollTop = 0
+}
+function close() {
+  sheet = undefined
+  if (dialog.open) dialog.close()
+  const notice = get('.toast')
+  if (notice.parentElement !== game) game.append(notice)
+}
+dialog.addEventListener('cancel', close)
+dialog.addEventListener('click', event => { if (event.target === dialog) close() })
+
+function renderSheet() {
+  if (!sheet) return
+  const { page, value } = sheet
+  const panels: Record<string, [string, () => string]> = {
+    overview: [t.city, () => overview(state)],
+    catalog: [t.buildings, () => catalog(state)],
+    plots: [t.map, () => plotsPanel(state, district, placement)],
+    building: [t.details, () => buildingPanel(state, Number(value), confirm)],
+    taxes: [t.taxation, () => taxes(state)],
+    journal: [t.journal, () => journal(state, advance, allYears)],
+    slots: [t.slots, () => slotPanel(slots, slot)],
+    metric: [`${t.why} · ${value === 'year' ? t.calendar : value === 'population' ? t.population : value === 'happiness' ? t.happiness : value === 'builders' ? t.builders : resourceText[value as keyof typeof resourceText]}`, () => metric(state, value)],
+    revolt: [t.revolt, () => revolt(state)],
+    export: [`${t.export} · ${t.slot} ${value}`, () =>
+      `<textarea aria-label="${t.export}" spellcheck="false" readonly></textarea>${btn(t.copy, 'copy', '', 'primary')}`],
+    import: [`${t.import} · ${t.slot} ${value}`, () =>
+      `<p>${t.importWarn}</p><textarea aria-label="${t.paste}" placeholder="${t.paste}" spellcheck="false"></textarea>
+       ${btn(t.confirmImport, 'confirm-import', value, 'primary')}`],
+    settings: [t.settings, () => `
+      <label class="control check-control">${t.theme} <input type="checkbox" data-change="theme" ${dark ? 'checked' : ''}></label>
+      <label class="control">${t.fastLimit} <input type="number" inputmode="numeric" min="1" max="${rules.fastYears}" value="${state.fastLimit}" data-change="limit"></label>
+      ${btn(t.map, 'plots', '', 'quiet', 'map')}`],
+    resume: [t.resumed, () => `<div class="notice"><strong>${t.monthless(state.year)} · ${eraText[eraOf(state.year)]}</strong>
+      <p>${num(state.people)} ${t.population.toLowerCase()} · ${state.works.length ? t.work : t.ready}</p></div>
+      ${btn(t.journal, 'journal', '', 'quiet', 'journal')}`],
+  }
+  const [title, body] = panels[page]
+  const scroll = dialogBody.scrollTop
+  get('#sheet-title').textContent = title
+  dialogBody.innerHTML = body()
+  if (page === 'export') dialogBody.querySelector('textarea')!.value = encode(slots.get(Number(value) as Slot)!)
+  dialogBody.scrollTop = scroll
+}
+
+function apply(action: Action) {
+  try {
+    state = dispatch(state, action)
+    void save()
+    render()
+    return true
+  } catch (error) {
+    showError(error)
+    return false
+  }
+}
+function showError(error: unknown) {
+  if (error instanceof GameError) toast(errors[error.code])
+  else {
+    console.error(error)
+    toast(t.storageError)
+  }
+}
+function selectPlot(plot: Plot) {
+  if (!ready || running) return
+  district = plot.district
+  if (placement) {
+    const ok = placement.id ? apply({ kind: 'move', id: placement.id, plot }) :
+      apply({ kind: 'build', building: placement.kind as Exclude<BuildingKind, 'forum'>, plot, variant: 0 })
+    if (ok) {
+      const wasMove = !!placement.id
+      placement = undefined
+      close()
+      render()
+      if (!wasMove) toast(t.workQueued)
+    }
+    return
+  }
+  const b = state.buildings.find(b => b.district === plot.district && plot.x >= b.x && plot.z >= b.z &&
+    plot.x < b.x + buildings[b.kind].size && plot.z < b.z + buildings[b.kind].size)
+  if (b) open('building', String(b.id))
+  else open('catalog')
+}
+
+async function turn(fast: boolean) {
+  if (!ready || running) return
+  if (state.revolt) { open('revolt'); return }
+  advance = undefined
+  placement = undefined
+  close()
+  running = true
+  cancelFast = false
+  const progress = get('.fast-status')
+  const before = { people: state.people, coins: state.stock.coins }
+  let count = 0
+  try {
+    do {
+      state = advanceYear(state)
+      count++
+      const pending = save()
+      render()
+      if (fast) {
+        progress.hidden = false
+        progress.innerHTML = `<span><strong>${t.progress}</strong> ${t.monthless(state.year)} · ${count}/${state.fastLimit}<br>${t.population} ${delta(state.people - before.people)} · ${resourceText.coins} ${delta(state.stock.coins - before.coins)}</span>${btn(t.stop, 'stop', '', 'quiet')}`
+      }
+      await pending
+      if (!fast) break
+      const stops = fastStop(state.journal.at(-1)!, count, state.fastLimit)
+      if (stops.length) { advance = { count, stops }; break }
+      await new Promise(resolve => setTimeout(resolve, 210))
+      if (cancelFast) advance = { count, stops: [{ kind: 'manual' }] }
+    } while (!cancelFast)
+  } catch (error) { showError(error) }
+  finally {
+    progress.hidden = true
+    running = false
+    render()
+  }
+  if (state.revolt) open('revolt')
+  else if (count && (fast || state.journal.at(-1)!.stops.length || state.journal.at(-1)!.unlocked.length)) open('journal')
+}
+
+function useSlot(target: Slot, next: State, saveNow: boolean) {
+  slot = target
+  state = next
+  slots.set(slot, state)
+  saves.select(slot)
+  placement = undefined
+  advance = undefined
+  district = 'palatine'
+  close()
+  scene?.center()
+  if (saveNow) void save()
+  else saveStatus = saves.status(slot)
+  render()
+  if (state.revolt) open('revolt')
+  else if (!saveNow && state.journal.length) open('resume')
+}
+
+const placementStart = (kind: BuildingKind, id?: number) => {
+  placement = { kind, id }
+  close()
+  render()
+}
+app.addEventListener('click', async event => {
+  const node = (event.target as HTMLElement).closest<HTMLElement>('[data-action]')
+  if (!node || !ready) return
+  const { action, value = '' } = node.dataset
+  if (action === 'stop') { cancelFast = true; return }
+  if (running) return
+  switch (action) {
+    case 'overview': case 'catalog': case 'journal': case 'slots': case 'taxes': case 'settings':
+    case 'plots': case 'metric': case 'building': case 'revolt': case 'export': case 'import':
+      open(action, value)
+      break
+    case 'close': close(); break
+    case 'end': void turn(false); break
+    case 'fast': void turn(true); break
+    case 'camera': scene?.center(district); break
+    case 'center-district': scene?.center(value as District); close(); render(); break
+    case 'place': placementStart(value as BuildingKind); break
+    case 'move': {
+      const b = state.buildings.find(b => b.id === Number(value))!
+      placementStart(b.kind, b.id)
+      break
+    }
+    case 'plot': {
+      const [id, x, z] = value.split('/')
+      selectPlot({ district: id as District, x: Number(x), z: Number(z) })
+      break
+    }
+    case 'cancel': placement = undefined; close(); render(); break
+    case 'tax': apply({ kind: 'tax', value: Number(value) }); break
+    case 'upgrade': if (apply({ kind: 'upgrade', id: Number(value) })) toast(t.workQueued); break
+    case 'confirm-demolition': confirm = true; renderSheet(); break
+    case 'demolish': if (apply({ kind: 'demolish', id: Number(value) })) close(); break
+    case 'resolve':
+      if (apply({ kind: 'resolve', choice: value as 'negotiate' | 'repress' | 'concede' })) {
+        toast(t.revoltResolved)
+        open('journal')
+      }
+      break
+    case 'all-years': allYears = true; renderSheet(); break
+    case 'new-slot': useSlot(Number(value) as Slot, startGame(seed()), true); break
+    case 'load-slot': useSlot(Number(value) as Slot, slots.get(Number(value) as Slot)!, false); break
+    case 'confirm-import':
+      try { useSlot(Number(value) as Slot, decode(dialogBody.querySelector('textarea')!.value), true) }
+      catch (error) { showError(error) }
+      break
+    case 'copy': {
+      const area = dialogBody.querySelector('textarea')!
+      try { await navigator.clipboard.writeText(area.value); toast(t.copied) }
+      catch { area.select(); toast(t.oldBrowser) }
+      break
+    }
+  }
+})
+
+app.addEventListener('change', event => {
+  const node = event.target as HTMLInputElement
+  if (running || !ready) return
+  switch (node.dataset.change) {
+    case 'tax': apply({ kind: 'tax', value: Number(node.value) }); break
+    case 'limit': apply({ kind: 'limit', value: Number(node.value) }); break
+    case 'variant': apply({ kind: 'variant', id: Number(node.dataset.id), variant: Number(node.value) as Variant }); break
+    case 'district': district = node.value as District; render(); break
+    case 'theme':
+      dark = node.checked
+      game.dataset.theme = dark ? 'dark' : 'light'
+      try { localStorage.setItem('roma-aeterna:tema', dark ? 'dark' : 'light') } catch { /* Retain for session. */ }
+      break
+  }
+})
+
+// Keyboard/click placement shares the same map rules as mouse and touch dragging.
+let dragKind: BuildingKind | undefined
+let touchDrag: { id: number; x: number; y: number; kind: BuildingKind } | undefined
+app.addEventListener('dragstart', event => {
+  const node = (event.target as HTMLElement).closest<HTMLElement>('[draggable=true]')
+  if (!node || !event.dataTransfer || running) return
+  dragKind = node.dataset.value as BuildingKind
+  event.dataTransfer.setData('text/plain', buildingText[dragKind][0])
+  setTimeout(() => { if (dragKind) placementStart(dragKind) }, 0)
+})
+document.addEventListener('dragend', () => { dragKind = undefined })
+get('.stage').addEventListener('dragover', event => { if (dragKind) event.preventDefault() })
+get('.stage').addEventListener('drop', event => {
+  if (!dragKind) return
+  event.preventDefault()
+  const plot = scene?.pick(event.clientX, event.clientY)
+  if (plot) selectPlot(plot)
+})
+app.addEventListener('pointerdown', event => {
+  const node = (event.target as HTMLElement).closest<HTMLElement>('[draggable=true]')
+  if (event.pointerType === 'touch' && node && !running) {
+    touchDrag = { id: event.pointerId, x: event.clientX, y: event.clientY, kind: node.dataset.value as BuildingKind }
+  }
+})
+document.addEventListener('pointermove', event => {
+  if (!touchDrag || touchDrag.id !== event.pointerId || placement) return
+  if (Math.hypot(event.clientX - touchDrag.x, event.clientY - touchDrag.y) > 16) placementStart(touchDrag.kind)
+})
+document.addEventListener('pointerup', event => {
+  if (touchDrag?.id !== event.pointerId) return
+  const plot = placement ? scene?.pick(event.clientX, event.clientY) : undefined
+  touchDrag = undefined
+  if (plot) selectPlot(plot)
+})
+document.addEventListener('pointercancel', () => { touchDrag = undefined })
+
+async function init() {
+  const loaded = await Promise.allSettled(rules.slots.map(s => saves.read(s)))
+  loaded.forEach((result, index) => {
+    if (result.status === 'fulfilled' && result.value) slots.set(rules.slots[index], result.value)
+    if (result.status === 'rejected') showError(result.reason)
+  })
+  const existing = slots.get(slot)
+  if (!existing && loaded[rules.slots.indexOf(slot)].status === 'rejected') {
+    const empty = rules.slots.find((s, i) => loaded[i].status === 'fulfilled' && !slots.has(s))
+    const intact = rules.slots.find(s => slots.has(s))
+    if (intact || empty) slot = intact ?? empty!
+  }
+  ready = true
+  if (existing || slots.has(slot)) useSlot(slot, slots.get(slot)!, false)
+  else if (loaded[rules.slots.indexOf(slot)].status === 'fulfilled') useSlot(slot, startGame(seed()), true)
+  else {
+    state = startGame(seed())
+    saveStatus = 'memory'
+    render()
+    open('slots')
+  }
+}
+void init()

@@ -1,0 +1,38 @@
+export const resources = ['wheat', 'wood', 'stone', 'iron', 'coins'] as const
+export type Resource = typeof resources[number]
+export type Stock = Record<Resource, number>
+export const zeroStock = (): Stock => ({ wheat: 0, wood: 0, stone: 0, iron: 0, coins: 0 })
+export const initialStock: Stock = { wheat: 200, wood: 200, stone: 100, iron: 0, coins: 100 }
+export const storage: Stock = { wheat: 480, wood: 850, stone: 850, iron: 600, coins: 9500 }
+export const rules = {
+  firstYear: -753, lastYear: 476, builders: 2, startingPeople: 300,
+  initialArmy: { warriors: 50, cavalry: 10 },
+  startingTax: 2, startingInfluence: 0, forumSecondLevelPopulation: 350, populationPerForumLevel: 90,
+  buildingLevelLimit: 25, costGrowth: 1.35, salvage: 0.5,
+  levelsPerWorkYear: 5, largeBuildingExtraYears: 1,
+  grainPerPerson: 0.55, grainPerSoldier: 0.4,
+  upkeepPerSoldier: 0.15, baseTaxPerPerson: 0.34, taxPerForumLevel: 0.025,
+  overcrowdingAt: 0.9, overcrowdingPenalty: 8, faminePenalty: 22,
+  corruption: 0.12, baseHappiness: 50, patricianShare: 0.1,
+  patricianTaxSensitivity: 0.5, growth: 0.02, happinessGrowthMin: 0.5,
+  revoltChance: 0.15, revoltThreshold: 20, negotiateCost: 45,
+  repressionLoss: 8, repressionPenalty: 12, concessionCost: 12,
+  reliefBonus: 10, reliefYears: 3, fastYears: 10,
+  slots: [1, 2, 3], firstDistrict: 'palatine',
+} as const
+
+export const taxBands = [
+  { rate: 0.4, happiness: 10 },
+  { rate: 0.7, happiness: 5 },
+  { rate: 1, happiness: 0 },
+  { rate: 1.3, happiness: -8 },
+  { rate: 1.6, happiness: -18 },
+] as const
+
+export const productivityBands = [
+  { from: 80, multiplier: 1.2 }, { from: 60, multiplier: 1.1 },
+  { from: 40, multiplier: 1 }, { from: 20, multiplier: 0.75 },
+  { from: 0, multiplier: 0.5 },
+] as const
+
+export const eras = [-753, -509, -264, -133, -27, 235, 284] as const
