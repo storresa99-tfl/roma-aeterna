@@ -4,8 +4,9 @@ import { resources, rules, taxBands } from '../data/rules'
 import { stopText } from '../data/text'
 import { duration, fits, GameError, storageCaps } from './city'
 import type { Slot, State } from './types'
+import { initSystems, validateSystems } from '../systems/registry'
 
-const version = 2
+const version = 3
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
 const int = (value: unknown, min = 0, max = Number.MAX_SAFE_INTEGER): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max
@@ -21,6 +22,7 @@ export const encode = (state: State) => JSON.stringify({ version, state }, null,
 function report(value: unknown) {
   return object(value) && year(value.year) && stock(value.gross) && stock(value.delta, true) &&
     stock(value.wasted) && stock(value.unmet) &&
+    (value.chronicle === undefined || (Array.isArray(value.chronicle) && value.chronicle.every(c => object(c) && typeof c.text === 'string'))) &&
     int(value.population, -Number.MAX_SAFE_INTEGER) && int(value.populationAfter) &&
     int(value.happiness, -100, 100) && int(value.happinessAfter, 0, 100) &&
     ['taxes', 'upkeep', 'grain'].every(k => int(value[k])) &&
@@ -42,8 +44,12 @@ export function decode(text: string): State {
     s.fastLimit ??= rules.fastYears
     s.garrison ??= 0
   }
+  if (save.version < 3) {
+    s.glory ??= 0
+    s.systems ??= {}
+  }
   if (!year(s.year) || !int(s.seed, 0, 0xffffffff) || !stock(s.stock) ||
-    !['people', 'warriors', 'cavalry', 'garrison', 'influence'].every(k => int(s[k])) ||
+    !['people', 'warriors', 'cavalry', 'garrison', 'influence', 'glory'].every(k => int(s[k])) || !object(s.systems) ||
     !flag(s.foodDeficit) || !flag(s.revolt) || !int(s.tax, 0, taxBands.length - 1) ||
     !int(s.fastLimit, 1, rules.fastYears) || !int(s.nextId, 1) || !object(s.relief) ||
     !int(s.relief.value, -rules.repressionPenalty, rules.reliefBonus) || !int(s.relief.years, 0, rules.reliefYears) ||
@@ -59,7 +65,7 @@ export function decode(text: string): State {
     state.buildings.filter(b => b.kind === 'forum' && b.level > 0).length !== 1 ||
     state.buildings.filter(b => b.kind === 'forum').length !== 1 ||
     !state.buildings.every(b => fits(state, b.kind, b, b.id)) ||
-    state.works.length > rules.builders || new Set(state.works.map(w => w?.building)).size !== state.works.length ||
+    state.works.length > rules.builders + 5 || new Set(state.works.map(w => w?.building)).size !== state.works.length ||
     !state.works.every(w => {
       if (!object(w)) return false
       const building = state.buildings.find(b => b.id === w.building)
@@ -68,7 +74,9 @@ export function decode(text: string): State {
     }) ||
     state.buildings.some(b => b.level === 0 && !state.works.some(w => w.building === b.id)) ||
     resources.some(r => state.stock[r] > storageCaps(state)[r])) throw new GameError('invalidSave')
-  return state
+  const full = initSystems(state)
+  if (!validateSystems(full)) throw new GameError('invalidSave')
+  return full
 }
 
 const storeName = 'partidas'

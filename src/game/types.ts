@@ -28,6 +28,8 @@ export type YearReport = {
   grain: number
   unlocked: District[]
   stops: Stop[]
+  /** Líneas de crónica de los sistemas (desde la versión 3 del guardado). */
+  chronicle?: { text: string; tone?: 'good' | 'bad' | 'neutral' }[]
 }
 export type State = {
   year: number
@@ -39,6 +41,7 @@ export type State = {
   cavalry: number
   garrison: number
   influence: number
+  glory: number
   relief: { value: number; years: number }
   foodDeficit: boolean
   revolt: boolean
@@ -48,6 +51,8 @@ export type State = {
   districts: District[]
   nextId: number
   journal: YearReport[]
+  /** Slices de los sistemas registrados (src/systems). */
+  systems: Record<string, unknown>
 }
 export type Action =
   | { kind: 'build'; building: Exclude<BuildingKind, 'forum'>; plot: Plot; variant: Variant }

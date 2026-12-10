@@ -3,6 +3,7 @@ import { districts } from '../data/districts'
 import { eras, productivityBands, resources, rules, taxBands, zeroStock } from '../data/rules'
 import { forumLevel, GameError, storageCaps } from './city'
 import type { Signal, State, Stop, YearReport } from './types'
+import { globalMods, resolveSystems, systemSoldiers } from '../systems/registry'
 
 export const eraOf = (year: number) => eras.findLastIndex(start => year >= start)
 const clampHappiness = (n: number) => Math.max(0, Math.min(100, n))
@@ -14,15 +15,17 @@ export function morale(state: State, people = state.people, deficit = state.food
   const crowd = people > 0 && people >= cap * rules.overcrowdingAt ? -rules.overcrowdingPenalty : 0
   const hunger = deficit ? -rules.faminePenalty : 0
   const tax = taxBands[state.tax].happiness
-  const base = rules.baseHappiness + crowd + hunger
+  const extra = Math.round(globalMods(state).happiness ?? 0)
+  const base = rules.baseHappiness + crowd + hunger + extra
   const plebs = clampHappiness(base + tax + state.relief.value)
   const patricians = clampHappiness(base + tax * rules.patricianTaxSensitivity)
   const score = Math.round(plebs * (1 - rules.patricianShare) + patricians * rules.patricianShare)
   const productivity = productivityBands.find(b => score >= b.from)!.multiplier
-  return { score, plebs, patricians, crowd, hunger, tax, productivity }
+  return { score, plebs, patricians, crowd, hunger, tax, extra, productivity }
 }
 export function economy(state: State) {
-  const soldiers = state.warriors + state.cavalry + state.garrison
+  const mods = globalMods(state)
+  const soldiers = state.warriors + state.cavalry + state.garrison + systemSoldiers(state)
   const workers = Math.max(0, state.people - soldiers)
   let jobs = 0
   let upkeep = soldiers * rules.upkeepPerSoldier
@@ -36,21 +39,21 @@ export function economy(state: State) {
   const cover = jobs > 0 ? Math.min(1, workers / jobs) : 1
   const mood = morale(state)
   const gross = zeroStock()
-  for (const r of resources) gross[r] = Math.round(base[r] * cover * mood.productivity)
+  for (const r of resources) gross[r] = Math.round(base[r] * cover * mood.productivity * Math.max(0, 1 + (mods[`production.${r}`] ?? 0)))
   const grain = Math.ceil(state.people * rules.grainPerPerson + soldiers * rules.grainPerSoldier)
   const taxBase = rules.baseTaxPerPerson + (forumLevel(state) - 1) * rules.taxPerForumLevel
   const taxRate = taxBands[state.tax].rate
-  const taxes = Math.round(state.people * taxBase * taxRate)
+  const taxes = Math.round(state.people * taxBase * taxRate * Math.max(0, 1 + (mods.taxes ?? 0)))
   const corruption = state.tax === taxBands.length - 1 ? Math.round(taxes * rules.corruption) : 0
   return { housing: housing(state), base, gross, grain, workers, soldiers, jobs, cover, mood, taxBase, taxRate,
-    taxes, corruption, netTaxes: taxes - corruption, upkeep: Math.round(upkeep), caps: storageCaps(state) }
+    taxes, corruption, netTaxes: taxes - corruption, upkeep: Math.round(upkeep * Math.max(0, 1 + (mods.upkeep ?? 0))), mods, caps: storageCaps(state) }
 }
 
 function populationFor(state: State, report: ReturnType<typeof economy>, producedWheat: number) {
   const available = state.stock.wheat + producedWheat
   const deficit = available < report.grain
   const factor = deficit ? (available - report.grain) / report.grain : producedWheat > report.grain ? 1 : 0
-  const raw = Math.round(state.people * rules.growth * factor * happinessFactor(report.mood.score))
+  const raw = Math.round(state.people * rules.growth * (factor > 0 ? 1 + (report.mods.growth ?? 0) : 1) * factor * happinessFactor(report.mood.score))
   const growth = raw > 0 ? Math.min(raw, Math.max(0, report.housing - state.people)) : raw
   return { deficit, factor, people: Math.max(0, state.people + growth) }
 }
@@ -114,7 +117,10 @@ export function advanceYear(previous: State, signals: readonly Signal[] = []): S
       entry.unlocked.push(district.id)
     }
   }
-  for (const kind of new Set(signals)) stops.push({ kind })
+  const systemsYear = resolveSystems(state, entry.year)
+  Object.assign(state, systemsYear.state)
+  if (systemsYear.chronicle.length) entry.chronicle = systemsYear.chronicle
+  for (const kind of new Set([...signals, ...systemsYear.signals])) stops.push({ kind })
   if (state.year === rules.lastYear) stops.push({ kind: 'end' })
   else {
     state.year = state.year === -1 ? 1 : state.year + 1

@@ -2,7 +2,7 @@ import { buildings, type BuildingKind } from '../data/buildings'
 import { districts, type District } from '../data/districts'
 import { resources, rules, taxBands, type Resource } from '../data/rules'
 import { buildingText, districtText, eraText, errors, resourceText, t, taxText, variantText } from '../data/text'
-import { anyPlot, copyLimit, cost, duration, fits, forumLevel, negotiationCost, requirements, salvage, workError } from '../game/city'
+import { anyPlot, copyLimit, cost, duration, fits, forumLevel, negotiationCost, requirements, salvage, workError, builderCount } from '../game/city'
 import type { Slot, State, Stop, YearReport } from '../game/types'
 import { economy, eraOf, happinessFactor, populationForecast } from '../game/year'
 import './windows.css'
@@ -75,7 +75,7 @@ export function buildingPanel(state: State, id: number, confirm: boolean) {
     ...(req ? [row('people', t.population, `${mark(state.people >= req.people)} ${num(state.people)} / ${num(req.people)}`),
       ...req.buildings.map(r => row(buildingIcon[r.kind], buildingText[r.kind][0], `${mark(r.met)} ${t.level} ${r.level}`))]
       : b.kind !== 'forum' ? [row('city', buildingText.forum[0], `${mark(forumLevel(state) >= next)} ${t.level} ${next}`)] : []),
-    row('build', t.builders, `${mark(state.works.length < rules.builders)} ${rules.builders - state.works.length} / ${rules.builders}`),
+    row('build', t.builders, `${mark(state.works.length < builderCount(state))} ${builderCount(state) - state.works.length} / ${builderCount(state)}`),
   ]
   const upgrade = work ? `<div class="notice work-notice">${icon('build')}<div><strong>${t.pending} · ${t.level} ${work.target}</strong>
       <span>${icon('time')} ${t.turns(work.years)}</span></div></div>`
@@ -167,7 +167,7 @@ export function overview(state: State) {
       ${btn(`<small>${t.happiness}</small><strong>${percent(e.mood.score)}</strong>`, 'metric', 'happiness', 'stat', 'happy')}
     </div>
     ${btn(`<small>${t.taxation}</small><strong>${taxText[state.tax]}</strong>`, 'taxes', '', 'panel-action', 'coins')}
-    <div class="work-section"><div class="section-title"><h3>${t.work}</h3>${btn(`${rules.builders - state.works.length} / ${rules.builders}`, 'metric', 'builders', 'builder-count')}</div>
+    <div class="work-section"><div class="section-title"><h3>${t.work}</h3>${btn(`${builderCount(state) - state.works.length} / ${builderCount(state)}`, 'metric', 'builders', 'builder-count')}</div>
     <p>${t.builders}</p>
     ${state.works.length ? state.works.map(w => {
       const b = state.buildings.find(b => b.id === w.building)!
@@ -198,7 +198,7 @@ export function metric(state: State, id: string) {
     line(t.lastChange, last ? delta(last.happiness) : t.none),
   ])
   if (id === 'builders') return breakdown([
-    line(t.builders, `${rules.builders - state.works.length} / ${rules.builders}`),
+    line(t.builders, `${builderCount(state) - state.works.length} / ${builderCount(state)}`),
     ...state.works.map(work => {
       const building = state.buildings.find(b => b.id === work.building)!
       return line(`${buildingText[building.kind][0]} · ${t.level} ${work.target}`, t.turns(work.years))

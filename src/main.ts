@@ -1,4 +1,6 @@
 import './style.css'
+import './systems'
+import { eraIndex, pageById, pageForAction, pendingDecisions, type PageResult, type UiContext } from './systems/registry'
 import { buildings, type BuildingKind } from './data/buildings'
 import type { District } from './data/districts'
 import { resources, rules } from './data/rules'
@@ -31,9 +33,10 @@ const sections: Record<string, { label: string; icon: Icon; page?: string; note:
 const moreOrder = ['academy', 'senate', 'diplomacy', 'trade', 'provinces', 'heroes', 'journal', 'slots', 'settings']
 const moreGrid = () => `<div class="more-grid">${moreOrder.map(id => {
   const s = sections[id]
-  return `<button type="button" class="tile${s.page ? '' : ' soon'}" data-action="${id}">
+  const live = !!(s.page || pageById(id))
+  return `<button type="button" class="tile${live ? '' : ' soon'}" data-action="${id}">
     <span class="tile-icon">${icon(s.icon)}</span><span class="tile-label">${s.label}</span>
-    ${s.page ? '' : `<small class="tile-note">${icon('lock')}${sectionText.soon}</small>`}</button>`
+    ${live ? '' : `<small class="tile-note">${icon('lock')}${sectionText.soon}</small>`}</button>`
 }).join('')}</div>`
 const soonPanel = (id: string) => {
   const s = sections[id] ?? sections.army
@@ -41,6 +44,8 @@ const soonPanel = (id: string) => {
     <span class="chip gold">${icon('hourglass')}${sectionText.soon}</span><p>${s.note}</p></div>`
 }
 const navOf = (page: string, value: string) => {
+  if (page === 'map' || page === 'army') return page
+  if (pageById(page)) return 'more'
   if (page === 'soon') return value === 'army' || value === 'map' ? value : 'more'
   if (page === 'catalog') return 'catalog'
   if (page === 'plots') return 'map'
@@ -103,6 +108,13 @@ let saveStatus: StorageStatus | 'saving' = 'saving'
 let saveRevision = 0
 let toastTimer: ReturnType<typeof setTimeout>
 let dark = false
+const uiView: Record<string, unknown> = {}
+let uiCounter = 0
+const ui = (): UiContext => ({
+  view: uiView, year: state.year, era: eraIndex(state.year),
+  roll: () => { uiCounter = (Math.imul(uiCounter + state.seed, 1664525) + 1013904223) >>> 0; return uiCounter / 0x100000000 },
+})
+let unmount: (() => void) | void
 try { dark = (localStorage.getItem('roma-aeterna:tema') ?? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light')) === 'dark' } catch { /* Optional preference. */ }
 const game = get('.game')
 game.dataset.theme = dark ? 'dark' : 'light'
@@ -202,6 +214,7 @@ function open(page: string, value = '') {
 }
 function close() {
   sheet = undefined
+  if (unmount) { unmount(); unmount = undefined }
   if (dialog.open) dialog.close()
   const notice = get('.toast')
   if (notice.parentElement !== game) game.append(notice)
@@ -238,10 +251,14 @@ function renderSheet() {
       <p>${num(state.people)} ${t.population.toLowerCase()} · ${state.works.length ? t.work : t.ready}</p></div>
       ${btn(t.journal, 'journal', '', 'quiet', 'journal')}`],
   }
-  const [title, body] = panels[page]
+  const registered = panels[page] ? undefined : pageById(page)
+  if (!panels[page] && !registered) return
+  const [title, body] = registered ? [registered.title(state, value), () => registered.render(state, value, ui())] : panels[page]
   const scroll = dialogBody.scrollTop
   get('#sheet-title').textContent = title
+  if (unmount) { unmount(); unmount = undefined }
   dialogBody.innerHTML = body()
+  if (registered?.mount) unmount = registered.mount(dialogBody, state, value, ui(), applyPage)
   if (page === 'export') dialogBody.querySelector('textarea')!.value = encode(slots.get(Number(value) as Slot)!)
   dialogBody.scrollTop = scroll
 }
@@ -256,6 +273,15 @@ function apply(action: Action) {
     showError(error)
     return false
   }
+}
+/** Aplica el resultado de una página registrada (estado nuevo, aviso, navegación). */
+function applyPage(result: PageResult | undefined) {
+  if (!result) return
+  if (result.state) { state = result.state; void save() }
+  if (result.toast) toast(result.toast.message, result.toast.kind)
+  if (result.close) close()
+  if (result.open) open(result.open.page, result.open.value ?? '')
+  else if (result.state || !result.close) render()
 }
 function showError(error: unknown) {
   if (error instanceof GameError) toast(errors[error.code], 'error')
@@ -319,7 +345,9 @@ async function turn(fast: boolean) {
     running = false
     render()
   }
+  const decision = pendingDecisions(state)[0]
   if (state.revolt) open('revolt')
+  else if (decision) open(decision.page, decision.value ?? '')
   else if (count && (fast || state.journal.at(-1)!.stops.length || state.journal.at(-1)!.unlocked.length)) open('journal')
 }
 
@@ -359,7 +387,8 @@ app.addEventListener('click', async event => {
     case 'more': open('more'); break
     case 'map': case 'army': case 'academy': case 'senate': case 'diplomacy': case 'trade': case 'provinces': case 'heroes': {
       const target = sections[action]
-      if (target.page) open(target.page, value)
+      if (pageById(action)) open(action, value)
+      else if (target.page) open(target.page, value)
       else open('soon', action)
       break
     }
@@ -403,6 +432,11 @@ app.addEventListener('click', async event => {
       catch { area.select(); toast(t.oldBrowser) }
       break
     }
+    default: {
+      const page = pageForAction(action ?? '')
+      if (!page?.click) break
+      try { applyPage(page.click(action!, value, state, ui(), node)) } catch (error) { showError(error) }
+    }
   }
 })
 
@@ -419,6 +453,12 @@ app.addEventListener('change', event => {
       game.dataset.theme = dark ? 'dark' : 'light'
       try { localStorage.setItem('roma-aeterna:tema', dark ? 'dark' : 'light') } catch { /* Retain for session. */ }
       break
+    default: {
+      const action = node.dataset.change ?? ''
+      const page = pageForAction(action)
+      if (!page?.change) break
+      try { applyPage(page.change(action, node, state, ui())) } catch (error) { showError(error) }
+    }
   }
 })
 

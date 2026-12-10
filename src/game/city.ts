@@ -3,6 +3,7 @@ import { districts } from '../data/districts'
 import { initialStock, resources, rules, storage, taxBands, zeroStock } from '../data/rules'
 import type { Action, Building, Plot, State, Variant } from './types'
 import type { errors } from '../data/text'
+import { globalMods, initSystems } from '../systems/registry'
 
 export type ErrorCode = keyof typeof errors
 export class GameError extends Error {
@@ -10,18 +11,19 @@ export class GameError extends Error {
 }
 
 export function startGame(seed: number): State {
-  return {
+  return initSystems({
     year: rules.firstYear, seed: seed >>> 0, stock: { ...initialStock }, people: rules.startingPeople,
     warriors: rules.initialArmy.warriors, cavalry: rules.initialArmy.cavalry, garrison: 0,
-    influence: rules.startingInfluence, relief: { value: 0, years: 0 }, foodDeficit: false,
+    influence: rules.startingInfluence, glory: 0, relief: { value: 0, years: 0 }, foodDeficit: false,
     revolt: false, tax: rules.startingTax, fastLimit: rules.fastYears, districts: [rules.firstDistrict],
     buildings: startingBuildings.map(([kind, x, z], index) => ({
       id: index + 1, kind, x, z, district: rules.firstDistrict, level: 1, variant: index % 3 as Variant,
     })),
-    works: [], nextId: startingBuildings.length + 1, journal: [],
-  }
+    works: [], nextId: startingBuildings.length + 1, journal: [], systems: {},
+  })
 }
 
+export const builderCount = (state: State) => rules.builders + Math.max(0, Math.floor(globalMods(state).builders ?? 0))
 export const forumLevel = (state: State) => state.buildings.find(b => b.kind === 'forum')!.level
 export const cost = (kind: BuildingKind, level: number) => {
   const values = zeroStock()
@@ -83,7 +85,7 @@ export function workError(state: State, kind: BuildingKind, level: number, build
     const need = requirements(state, level)
     if (state.people < need.people || need.buildings.some(b => !b.met)) return 'prerequisites'
   }
-  if (state.works.length >= rules.builders) return 'builders'
+  if (state.works.length >= builderCount(state)) return 'builders'
   if (resources.some(r => state.stock[r] < cost(kind, level)[r])) return 'resources'
 }
 
