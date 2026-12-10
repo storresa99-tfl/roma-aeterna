@@ -82,6 +82,7 @@ const quat = new T.Quaternion()
 const euler = new T.Euler()
 const v3 = new T.Vector3()
 const v3b = new T.Vector3()
+const up = new T.Vector3(0, 1, 0)
 
 export class Kit {
   private parts = new Map<Surface, T.BufferGeometry[]>()
@@ -90,10 +91,12 @@ export class Kit {
 
   constructor(readonly rnd: () => number, private sat = 1) {}
 
-  /** Run `fn` in a local frame at (x, y, z) rotated by `ry` around Y. */
-  at(x: number, y: number, z: number, ry: number, fn: () => void) {
+  /** Run `fn` in a local frame at (x, y, z) rotated by `ry` around Y (and uniformly scaled by `scale`). */
+  at(x: number, y: number, z: number, ry: number, fn: () => void, scale = 1) {
     const previous = this.base
-    this.base = previous.clone().multiply(m4.makeRotationY(ry).setPosition(x, y, z))
+    this.base = previous.clone().multiply(scale === 1
+      ? m4.makeRotationY(ry).setPosition(x, y, z)
+      : m4.compose(v3.set(x, y, z), quat.setFromAxisAngle(up, ry), v3b.set(scale, scale, scale)))
     fn()
     this.base = previous
   }

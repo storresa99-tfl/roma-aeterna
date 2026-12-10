@@ -20,6 +20,9 @@ export type BattleInput = {
   /** Nivel de muralla de la ciudad defensora (0 = campo abierto). */
   walls?: number
   playerDefends?: boolean
+  /** Ventajas de héroes: multiplicador del botín y de la duración del asedio por hambre (por omisión 1). */
+  lootFactor?: number
+  siegeFactor?: number
   roll: () => number
 }
 export type BattleMods = { triangle: number; enemyTriangle: number; tactic: number; general: number; morale: number; terrain: number; walls: number; random: number }
@@ -140,23 +143,24 @@ export function resolveBattle(input: BattleInput): BattleResult {
   const general = generalMod(player, true)
   const morale = moraleMod(player)
   const defendBonus = defends ? 1 + (player.mods?.defense ?? 0) : 1
-  const playerForce = mine.total * tacticMod * general * morale * mine.terrain * wallsMod * defendBonus * random
-  const enemyForce = Math.max(1e-6, theirs.total * generalMod(enemy, false) * moraleMod(enemy) * theirs.terrain * enemyWalls)
+  const home = naval ? 1 : combat.defender
+  const playerForce = mine.total * tacticMod * general * morale * mine.terrain * wallsMod * defendBonus * (defends ? home : 1) * random
+  const enemyForce = Math.max(1e-6, theirs.total * generalMod(enemy, false) * moraleMod(enemy) * theirs.terrain * enemyWalls * (defends ? 1 : home))
   const mods: BattleMods = {
     triangle: triangleMod(player.units, enemy.units), enemyTriangle: triangleMod(enemy.units, player.units), tactic: tacticMod,
-    general, morale, terrain: mine.terrain, walls: defends ? wallsMod : enemyWalls, random,
+    general, morale, terrain: mine.terrain * (defends ? home : 1), walls: defends ? wallsMod : enemyWalls, random,
   }
   const rawRatio = playerForce / enemyForce
 
   // Asedio por hambre: sin batalla, años de cerco y bajas mínimas.
   if (t.siege && rawRatio >= combat.starvation.minRatio) {
     const ownLossPct = lerp(combat.starvation.own, roll())
-    const years = Math.ceil(walls / combat.starvation.yearsPerWall) + 1
+    const years = Math.max(1, Math.ceil((Math.ceil(walls / combat.starvation.yearsPerWall) + 1) * (input.siegeFactor ?? 1)))
     const playerLosses = scaleLosses(player.units, ownLossPct)
     const virtual = scaleLosses(enemy.units, 0.4)
     return {
       tactic, stance, fit: 'neutral', riskFailed: false, outcome: 'victory', ratio: rawRatio, playerForce, enemyForce, mods, ownLossPct, enemyLossPct: 0,
-      playerLosses, enemyLosses: {}, loot: lootOf(virtual), xp: Math.round(combat.bands[1].xp * 0.8), moraleDelta: combat.bands[1].morale, generalFate: 'safe', years,
+      playerLosses, enemyLosses: {}, loot: lootOf(virtual, input.lootFactor), xp: Math.round(combat.bands[1].xp * 0.8), moraleDelta: combat.bands[1].morale, generalFate: 'safe', years,
       chronicle: { text: siegeChronicle(years), tone: 'good' },
     }
   }
@@ -175,15 +179,15 @@ export function resolveBattle(input: BattleInput): BattleResult {
   const variant = Math.floor(roll() * 2)
   return {
     tactic, stance, fit, riskFailed, outcome: band.id, ratio: rawRatio, playerForce, enemyForce, mods, ownLossPct, enemyLossPct, playerLosses, enemyLosses,
-    loot: won ? lootOf(enemyLosses) : {}, xp: Math.round(band.xp * clamp(1 / rawRatio, 0.5, 2)), moraleDelta: band.morale, generalFate, years: 0,
+    loot: won ? lootOf(enemyLosses, input.lootFactor) : {}, xp: Math.round(band.xp * clamp(1 / rawRatio, 0.5, 2)), moraleDelta: band.morale, generalFate, years: 0,
     chronicle: { text: chronicleLine(tactic, fit, band.id, terrain, variant, riskFailed), tone: won ? 'good' : 'bad' },
   }
 }
 const tacticIsBoarding = (id: TacticId) => id === 'boarding'
-function lootOf(enemyLosses: Units): Partial<Stock> {
+function lootOf(enemyLosses: Units, factor = 1): Partial<Stock> {
   const value = Object.entries(enemyLosses).reduce((s, [id, n]) => s + units[id].attack * n, 0)
   return Object.fromEntries(([['coins', combat.loot.coins], ['wheat', combat.loot.wheat], ['iron', combat.loot.iron]] as const)
-    .map(([r, k]) => [r, Math.round(value * k)]).filter(([, v]) => (v as number) > 0))
+    .map(([r, k]) => [r, Math.round(value * k * factor)]).filter(([, v]) => (v as number) > 0))
 }
 
 /** Aplica el resultado a la fuerza propia: bajas, moral y destino del general. */

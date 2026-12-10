@@ -36,7 +36,14 @@
    SOMBRA   --shadow-1 (tarjeta) · --shadow-2 (hoja) · --shadow-gold (halo dorado)
    MOVIMIENTO  --ease · --dur (140 ms). Todo se anula con prefers-reduced-motion.
    TEXTURAS  --tex: sin textura (papel liso); se conserva el token por compatibilidad.
-   ICONOS  src/ui/icons.ts → icon('nombre'); tamaño por CSS (1.25rem; .icon-lg 1.75rem; .icon-xl 2.5rem).
+   ICONOS  src/ui/icons.ts → icon('nombre'); el tamaño sale SOLO de esta escala (nunca rem sueltos):
+     --ic-xs 14 px  micro (candado de nota, insignia)      --ic-sm 16 px  dentro de chips y texto pequeño (13 px)
+     --ic-md 20 px  por defecto: texto base, botones, costes, pictogramas de recurso
+     --ic-lg 24 px  pestañas del dock, cabecera, fichas del menú      --ic-xl 32 px  avisos, destacados      --ic-2xl 40 px  portadas vacías
+     --ic-gap 6 px  hueco icono–texto · --ic-nudge  ajuste de base (-.2em) para iconos entre texto (no afecta a flex).
+     Ayudas: .icon-sm/.icon-md/.icon-lg/.icon-xl (en el icono o en su contenedor) cambian --ic localmente.
+     Pictogramas pintados (public/art/icons/*.webp): lienzo 96 px, figura centrada en caja de 88 px (4 px de margen);
+     mantener esa caja al regenerarlos (ver docs/visual/README.md). Sin recortes a 360 px: contenedor ≥ icono + 2 px.
 
    COMPONENTES (clases genéricas)
      .card            tarjeta de papel. Variantes: .card.is-locked (gris, borde discontinuo) · .card.is-selected (filo dorado) · .card.is-ready
@@ -71,6 +78,11 @@
 
   --s-1: .25rem; --s-2: .5rem; --s-3: .75rem; --s-4: 1rem; --s-5: 1.5rem;
   --r-sm: .5rem; --r-md: .75rem; --r-lg: 1.125rem;
+
+  /* Escala de iconos (px a 16 px de base): ver cabecera. */
+  --ic-xs: .875rem; --ic-sm: 1rem; --ic-md: 1.25rem; --ic-lg: 1.5rem; --ic-xl: 2rem; --ic-2xl: 2.5rem;
+  --ic-gap: .375rem; --ic-nudge: -.2em;
+  --ic: var(--ic-md);
 
   --ink: #2a2320;
   --muted: #6a5e56;
@@ -205,7 +217,7 @@ body {
 button, select, input, textarea { font: inherit; }
 button, select, textarea { color: inherit; }
 button { touch-action: manipulation; user-select: none; -webkit-user-select: none; }
-svg { flex: 0 0 auto; width: 1.25rem; height: 1.25rem; }
+svg { flex: 0 0 auto; width: var(--ic); height: var(--ic); vertical-align: var(--ic-nudge); }
 h1, h2, h3, p, dl, dd, dt { margin: 0; }
 h1, h2, h3, .title, .brand {
   font-family: var(--font-title);
@@ -233,8 +245,10 @@ strong { font-weight: 650; }
   letter-spacing: .12em;
   text-transform: uppercase;
 }
-.icon-lg svg, svg.icon-lg { width: 1.75rem; height: 1.75rem; }
-.icon-xl svg, svg.icon-xl { width: 2.5rem; height: 2.5rem; }
+.icon-sm { --ic: var(--ic-sm); }
+.icon-md { --ic: var(--ic-md); }
+.icon-lg { --ic: var(--ic-lg); }
+.icon-xl { --ic: var(--ic-xl); }
 
 /* ---------- Color por recurso ---------- */
 .res-wheat { --rc: var(--res-wheat); --rc-ink: var(--res-wheat-ink); --rc-bg: var(--res-wheat-bg); }
@@ -368,7 +382,7 @@ button.danger svg, .btn-danger svg { color: currentColor; }
 }
 .brand h1 { font-size: inherit; letter-spacing: inherit; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--red); }
 .brand-mark { display: grid; place-items: center; }
-.brand-mark svg { width: 1.75rem; height: 1.75rem; color: var(--gold-deep); }
+.brand-mark svg { --ic: var(--ic-lg); color: var(--gold-deep); }
 .calendar { grid-row: 1; grid-column: 2; }
 .tools { grid-row: 1; grid-column: 3; display: flex; }
 .tools button {
@@ -379,7 +393,7 @@ button.danger svg, .btn-danger svg { color: currentColor; }
   padding: 0;
   box-shadow: none;
 }
-.tools button svg { color: var(--red); width: 1.375rem; height: 1.375rem; }
+.tools button svg { color: var(--red); --ic: var(--ic-lg); }
 
 /* Placa de año/época */
 .calendar-button {
@@ -421,7 +435,7 @@ button.danger svg, .btn-danger svg { color: currentColor; }
   background: none;
   box-shadow: none;
 }
-.resource > svg, .resource > img { width: 1.3rem; height: 1.3rem; }
+.resource > svg, .resource > img { --ic: var(--ic-md); }
 .resource > span { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; line-height: 1.1; }
 .resource strong { font-size: .9375rem; font-weight: 700; color: var(--ink); white-space: nowrap; }
 .resource em { font-style: normal; font-size: var(--fs-1); font-weight: 650; white-space: nowrap; }
@@ -462,7 +476,7 @@ button.danger svg, .btn-danger svg { color: currentColor; }
   backdrop-filter: blur(6px);
 }
 .stage-label > span { display: flex; align-items: center; gap: .35rem; color: var(--nav-muted); font-size: var(--fs-1); }
-.stage-label > span svg { width: 1rem; height: 1rem; color: var(--gold-deep); }
+.stage-label > span svg { --ic: var(--ic-sm); color: var(--gold-deep); }
 .stage-title { font-size: var(--fs-3); color: var(--red); letter-spacing: .06em; text-transform: uppercase; }
 .camera-button, .stage-bottom button {
   color: var(--nav-ink);
@@ -551,7 +565,7 @@ button.danger svg, .btn-danger svg { color: currentColor; }
   background: transparent;
   transition: color var(--dur), background-color var(--dur), transform var(--dur) var(--ease);
 }
-.nav-button svg { width: 1.5rem; height: 1.5rem; color: currentColor; transition: transform .2s var(--ease), color var(--dur); }
+.nav-button svg { --ic: var(--ic-lg); vertical-align: baseline; color: currentColor; transition: transform .2s var(--ease), color var(--dur); }
 .nav-button::before {
   content: "";
   position: absolute; top: 0; left: 28%; right: 28%;
@@ -655,7 +669,7 @@ button.danger svg, .btn-danger svg { color: currentColor; }
   color: var(--red);
   background: var(--red-bg);
 }
-.badge-icon svg { width: 1.5rem; height: 1.5rem; color: inherit; }
+.badge-icon svg { --ic: var(--ic-lg); color: inherit; }
 .row { display: flex; align-items: center; gap: var(--s-2); }
 .stack { display: grid; gap: var(--s-2); }
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-2); }
@@ -678,7 +692,7 @@ button.danger svg, .btn-danger svg { color: currentColor; }
 
 /* Chips */
 .chip {
-  display: inline-flex; align-items: center; gap: .3rem;
+  display: inline-flex; align-items: center; gap: var(--ic-gap);
   min-height: 1.5rem;
   padding: .1rem .6rem;
   font-size: var(--fs-1); font-weight: 650; line-height: 1.2;
@@ -688,7 +702,7 @@ button.danger svg, .btn-danger svg { color: currentColor; }
   background: var(--subtle);
   white-space: nowrap;
 }
-.chip svg { width: .95rem; height: .95rem; color: currentColor; }
+.chip svg, .chip img.pict { --ic: var(--ic-sm); color: currentColor; }
 .chip.gold { color: var(--accent-ink); border-color: var(--line-gold); background: color-mix(in srgb, var(--gold) 16%, var(--surface-hi)); }
 .chip.good { color: var(--good); border-color: color-mix(in srgb, var(--good) 45%, transparent); background: var(--good-bg); }
 .chip.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 45%, transparent); background: var(--bad-bg); }
@@ -732,17 +746,17 @@ progress::-moz-progress-bar { background: var(--gold); border-radius: 999px; }
 /* Costes y recursos: pictograma de color + cifra, sin caja. Si falta, la cifra va en rojo. */
 .costs { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-3); }
 .cost, .res {
-  display: inline-flex; align-items: center; gap: .25rem;
+  display: inline-flex; align-items: center; gap: var(--ic-gap);
   font-size: var(--fs-1); font-weight: 650; color: var(--ink);
   font-variant-numeric: tabular-nums; white-space: nowrap;
 }
-.cost svg, .res svg, .cost img, .res img { width: 1.35rem; height: 1.35rem; }
+.cost svg, .res svg, .cost img, .res img { --ic: var(--ic-md); }
 .res b { font-weight: 700; }
 .res .res-name { font-weight: 500; color: var(--muted); }
 .cost.lack, .res.lack { color: var(--bad); }
-.res-label { display: inline-flex; align-items: center; gap: .4rem; }
-.res-label svg, .res-label img { width: 1.35rem; height: 1.35rem; }
-svg.pict, img.pict { flex: 0 0 auto; width: 1.25rem; height: 1.25rem; object-fit: contain; color: initial; }
+.res-label { display: inline-flex; align-items: center; gap: var(--ic-gap); }
+.res-label svg, .res-label img { --ic: var(--ic-md); }
+svg.pict, img.pict { flex: 0 0 auto; width: var(--ic); height: var(--ic); aspect-ratio: 1; object-fit: contain; vertical-align: var(--ic-nudge); color: initial; }
 
 /* Datos */
 .stat, .panel-action, .work-row, .work-empty {
@@ -786,6 +800,11 @@ svg.pict, img.pict { flex: 0 0 auto; width: 1.25rem; height: 1.25rem; object-fit
 .line dt .res-label { color: var(--ink); font-weight: 500; }
 .control { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2); font-weight: 600; }
 .check-control { min-height: 44px; }
+.settings-note { font-size: var(--fs-1); margin-top: var(--s-1); }
+.settings-app { display: grid; gap: var(--s-2); margin-top: var(--s-4); padding-top: var(--s-3); border-top: 1px solid var(--line-soft); }
+.settings-app h3 { display: flex; align-items: center; gap: var(--ic-gap); font-size: var(--fs-2); }
+.settings-app h3 svg { color: var(--red); }
+.settings-app .settings-note { margin-top: 0; }
 select, textarea, input:not([type="range"]):not([type="checkbox"]) {
   display: block;
   min-height: 44px;
@@ -869,10 +888,10 @@ summary { min-height: 44px; padding: .6rem .25rem; cursor: pointer; font-weight:
   border: 1px solid var(--line-gold);
   background: var(--red-bg);
 }
-.tile-icon svg { width: 1.5rem; height: 1.5rem; color: inherit; }
+.tile-icon svg { --ic: var(--ic-lg); color: inherit; }
 .tile-label { font-size: var(--fs-1); font-weight: 650; line-height: 1.2; }
 .tile-note { display: inline-flex; align-items: center; gap: .2rem; color: var(--muted); font-size: var(--fs-1); line-height: 1.1; }
-.tile-note svg { width: .8rem; height: .8rem; color: currentColor; }
+.tile-note svg { --ic: var(--ic-xs); color: currentColor; }
 .tile.soon { background: var(--subtle); border-style: dashed; box-shadow: none; }
 .tile.soon .tile-icon { filter: grayscale(.7); opacity: .75; }
 .tile.soon .tile-label { color: var(--muted); }
@@ -881,7 +900,7 @@ summary { min-height: 44px; padding: .6rem .25rem; cursor: pointer; font-weight:
   display: grid; place-items: center; width: 5rem; height: 5rem; border-radius: 50%; color: var(--red);
   border: 1px solid var(--line-gold); background: var(--red-bg);
 }
-.soon-icon svg { width: 2.5rem; height: 2.5rem; color: inherit; }
+.soon-icon svg { --ic: var(--ic-2xl); color: inherit; }
 
 /* ---------- Avisos ---------- */
 .toast {
@@ -901,7 +920,7 @@ summary { min-height: 44px; padding: .6rem .25rem; cursor: pointer; font-weight:
   box-shadow: 0 10px 30px #3a241040;
   transform: translateX(-50%);
 }
-.toast > svg { width: 1.75rem; height: 1.75rem; padding: .25rem; border-radius: 50%; color: var(--accent-ink); background: color-mix(in srgb, var(--gold) 25%, transparent); }
+.toast > svg { --ic: var(--ic-xl); padding: .25rem; box-sizing: border-box; vertical-align: baseline; border-radius: 50%; color: var(--accent-ink); background: color-mix(in srgb, var(--gold) 25%, transparent); }
 .toast[data-kind="ok"] > svg { color: var(--good); background: var(--good-bg); }
 .toast[data-kind="error"] > svg { color: var(--bad); background: var(--bad-bg); }
 .toast[data-kind="error"] { border-color: var(--bad); }
@@ -922,7 +941,6 @@ summary { min-height: 44px; padding: .6rem .25rem; cursor: pointer; font-weight:
 }
 @media (max-width: 374px) {
   .resource { padding-right: .35rem; gap: .3rem; }
-  .resource > svg { width: 1.7rem; height: 1.7rem; }
   .brand { letter-spacing: .05em; }
   .calendar-button { padding-inline: .6rem; }
   .sheet-content { padding-inline: var(--s-4); }

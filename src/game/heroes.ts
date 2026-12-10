@@ -1,9 +1,10 @@
 import {
-  heroById, heroDefs, heroRules, shiftYear, talentById, yearsBetween,
+  heroById, heroDefs, heroRules, keyMods, keyTargets, shiftYear, talentById, yearsBetween,
   type AbilityEffect, type HeroBranch, type HeroDef, type HeroRole, type Named,
 } from '../data/heroes'
+import { edgeText, heroUi, modLines } from '../data/heroes-text'
 import { heroText } from '../data/text-politics'
-import { sumMods, type Chronicle, type Mods, type YearContext, type YearOutcome } from './contracts'
+import { sumMods, type Chronicle, type FactionId, type Mods, type YearContext, type YearOutcome } from './contracts'
 import type { Signal } from './types'
 
 export type HeroRecord = {
@@ -14,7 +15,7 @@ export type ActiveEffect = { heroId: string; years: number; effect: AbilityEffec
 export type HeroesState = {
   available: string[]
   recruited: HeroRecord[]
-  dead: { id: string; year: number; cause: 'age' | 'battle' }[]
+  dead: { id: string; year: number; cause: 'age' | 'battle'; /** Nivel que tenía al caer (para resucitarlo). */ level?: number }[]
   /** Año de muerte decidido al aparecer (fecha histórica ±5 años). */
   fates: Record<string, number>
   active: ActiveEffect[]
@@ -65,13 +66,51 @@ export function gainXp(s: HeroesState, id: string, amount: number): HeroesState 
   return replace(s, { ...r, level, xp })
 }
 
-export function recruit(s: HeroesState, id: string, glory: number): HeroResult {
+/** Lo que la Estatua del héroe permite: `level` (0 = no hay) y `cap` = héroes a la vez (lo calcula `heroCap` de game/city.ts). */
+export type StatueGate = { level: number; cap: number }
+/** Gloria que cuesta resucitar a un caído en batalla: más barato cuanto mayor es la Estatua. */
+export const reviveCost = (def: HeroDef, level: number) => {
+  const r = heroRules.statue.revive
+  return Math.ceil(def.glory * Math.max(r.min, r.base - r.perLevel * level))
+}
+/** Caídos en batalla que aún podrían vivir (su año histórico de muerte no ha llegado). */
+export const revivable = (s: HeroesState, year: number) =>
+  s.dead.filter(d => d.cause === 'battle' && (s.fates[d.id] ?? -Infinity) > year && !s.recruited.some(r => r.id === d.id))
+
+/** `statue` = Estatua del héroe; si no se indica no se aplica el límite (solo para pruebas). */
+export function recruit(s: HeroesState, id: string, glory: number, statue?: StatueGate): HeroResult {
   const def = heroById[id]
   if (!def || !s.available.includes(id)) return fail(s, heroText.notAvailable)
+  if (statue) {
+    if (statue.level < 1) return fail(s, heroUi.needStatue)
+    if (s.recruited.length >= statue.cap) return fail(s, heroUi.full(statue.cap))
+  }
   if (glory < def.glory) return fail(s, heroText.noGlory(def.glory))
   const rec: HeroRecord = { id, level: 1, xp: 0, talents: [], role: 'idle', cooldown: 0, deathYear: s.fates[id] }
   return { ok: true, spent: def.glory, message: heroText.recruited(def.name),
     slice: { ...s, available: s.available.filter(x => x !== id), recruited: [...s.recruited, rec] } }
+}
+
+/** Resucita a un héroe caído en batalla: vuelve con la mitad de su nivel y sin talentos. */
+export function revive(s: HeroesState, id: string, glory: number, statue: StatueGate, year: number): HeroResult {
+  const def = heroById[id]
+  const dead = s.dead.find(d => d.id === id && d.cause === 'battle')
+  if (!def || !dead || !revivable(s, year).includes(dead)) return fail(s, heroText.notAvailable)
+  if (statue.level < 1) return fail(s, heroUi.needStatue)
+  if (s.recruited.length >= statue.cap) return fail(s, heroUi.full(statue.cap))
+  const cost = reviveCost(def, statue.level)
+  if (glory < cost) return fail(s, heroText.noGlory(cost))
+  const level = Math.max(1, Math.ceil((dead.level ?? 1) * heroRules.statue.reviveLevelKept))
+  const rec: HeroRecord = { id, level, xp: 0, talents: [], role: 'idle', cooldown: 0, deathYear: s.fates[id] }
+  return { ok: true, spent: cost, message: `${def.name} vuelve a Roma. ${heroUi.reviveNote(level)}`,
+    slice: { ...s, dead: s.dead.filter(d => d !== dead), recruited: [...s.recruited, rec] } }
+}
+
+/** El mejor candidato en reserva para relevar a un general caído: rama militar y nivel alto. */
+export function successorFor(s: HeroesState): string | undefined {
+  const idle = s.recruited.filter(r => r.role === 'idle')
+  idle.sort((a, b) => Number(heroById[b.id].branch === 'military') - Number(heroById[a.id].branch === 'military') || b.level - a.level)
+  return idle[0]?.id
 }
 
 export function assign(s: HeroesState, id: string, role: HeroRole, assignment?: string): HeroResult {
@@ -109,7 +148,7 @@ export function heroFell(s: HeroesState, id: string, year: number): HeroResult {
   if (!r) return fail(s, heroText.notRecruited)
   return { ok: true, message: heroText.fell(heroById[id].name),
     slice: { ...s, recruited: s.recruited.filter(x => x.id !== id), active: s.active.filter(a => a.heroId !== id),
-      dead: [...s.dead, { id, year, cause: 'battle' }] } }
+      dead: [...s.dead, { id, year, cause: 'battle', level: r.level }] } }
 }
 
 const treeMods = (r: HeroRecord, trees: HeroBranch[], main: HeroBranch): Mods[] =>
@@ -118,33 +157,89 @@ const treeMods = (r: HeroRecord, trees: HeroBranch[], main: HeroBranch): Mods[] 
 const levelMods = (branch: HeroBranch, level: number, own: boolean): Mods =>
   scale(heroRules.perLevel[branch], (level - 1) * (own ? 1 : heroRules.offBranchFactor))
 
+/** Lo que aporta un héroe en un papel concreto (talentos del árbol del papel y nivel). Las habilidades activas van aparte, en heroMods. */
+export function roleMods(r: HeroRecord, role: HeroRole): Mods {
+  const main = heroById[r.id].branch
+  if (role === 'magistrate') return sumMods(...treeMods(r, ['government', 'politics'], main), ...(['government', 'politics'] as const).map(b => levelMods(b, r.level, main === b)))
+  if (role === 'governor') return sumMods(...treeMods(r, ['government'], main), levelMods('government', r.level, main === 'government'))
+  if (role === 'general') return sumMods(...treeMods(r, ['military'], main), levelMods('military', r.level, main === 'military'))
+  return {}
+}
+
 /** Modificadores globales: habilidades activas + héroes magistrados (gobierno y política) y gobernadores (gobierno). */
 export function heroMods(s: HeroesState): Mods {
   const out: Mods[] = s.active.map(a => a.effect.mods ?? {})
-  for (const r of s.recruited) {
-    const main = heroById[r.id].branch
-    if (r.role === 'magistrate') {
-      out.push(...treeMods(r, ['government', 'politics'], main))
-      for (const b of ['government', 'politics'] as const) out.push(levelMods(b, r.level, main === b))
-    } else if (r.role === 'governor') {
-      out.push(...treeMods(r, ['government'], main), levelMods('government', r.level, main === 'government'))
-    }
-  }
+  for (const k of activeKeys(s)) out.push(keyMods[k.key]?.(k.arg) ?? {})
+  for (const r of s.recruited) if (r.role === 'magistrate' || r.role === 'governor') out.push(roleMods(r, r.role))
   return sumMods(...out)
 }
 
 /** Bono del general al ejército que manda (talentos militares y nivel; no incluye habilidades activas, que van en heroMods). */
 export function generalBonus(s: HeroesState, heroId: string): Mods {
   const r = recordOf(s, heroId)
-  if (!r || r.role !== 'general') return {}
-  const main = heroById[heroId].branch
-  return sumMods(...treeMods(r, ['military'], main), levelMods('military', r.level, main === 'military'))
+  return r && r.role === 'general' ? roleMods(r, 'general') : {}
 }
 
 /** Efectos con nombre activos ahora (los aplica el motor). */
 export const activeKeys = (s: HeroesState): (Named & { heroId: string; years: number })[] =>
   s.active.flatMap(a => (a.effect.keys ?? []).map(k => ({ ...k, heroId: a.heroId, years: a.years })))
 export const hasKey = (s: HeroesState, key: Named['key']) => s.active.some(a => a.effect.keys?.some(k => k.key === key))
+
+/** Ventajas que dan las habilidades activas en una batalla concreta (las lee el sistema del ejército). */
+export type BattleEdges = {
+  /** Modificadores de ataque contra este enemigo (se suman a los de Side.mods). */
+  mods: Mods
+  /** Multiplicador del botín (1 = sin cambio). */
+  lootFactor: number
+  /** Multiplicador de la duración del asedio por hambre (1 = sin cambio). */
+  siegeFactor: number
+  /** Bono de ataque naval al abordar (0 = sin bono). */
+  corvus: number
+  /** Fracción de fuerza que pierde el enemigo antes de combatir. */
+  enemyWeaken: number
+  notes: { heroId: string; ability: string; text: string }[]
+}
+export const noEdges = (): BattleEdges => ({ mods: {}, lootFactor: 1, siegeFactor: 1, corvus: 0, enemyWeaken: 0, notes: [] })
+const pct = (n: number) => Math.round(n * 100)
+
+export function battleEdges(s: HeroesState | undefined, ctx: { faction?: FactionId; naval?: boolean }): BattleEdges {
+  const out = noEdges()
+  if (!s) return out
+  const mods: Mods[] = []
+  const note = (heroId: string, text: string) => out.notes.push({ heroId, ability: heroById[heroId].ability.name, text })
+  for (const a of s.active) {
+    const name = heroById[a.heroId]?.ability.name
+    if (!name) continue
+    for (const k of a.effect.keys ?? []) {
+      const arg = k.arg
+      const target = keyTargets[k.key as keyof typeof keyTargets]
+      if (target) {
+        const bonus = arg ?? 0.25
+        if (ctx.faction && (target.factions as readonly string[]).includes(ctx.faction)) {
+          mods.push(k.key === 'catalaunian' ? { 'attack.cavalry': bonus } : { 'attack.infantry': bonus, 'attack.cavalry': bonus, 'attack.ranged': bonus })
+          note(a.heroId, edgeText.vs(target.label, pct(bonus)))
+        }
+      } else if (k.key === 'loot' || k.key === 'twoBattles') { out.lootFactor += arg ?? 0; note(a.heroId, edgeText.loot(pct(arg ?? 0))) }
+      else if (k.key === 'halfSiege') { out.siegeFactor *= 1 - (arg ?? 0.5); note(a.heroId, edgeText.siege(pct(arg ?? 0.5))) }
+      else if (k.key === 'corvus' && ctx.naval) { out.corvus = Math.max(out.corvus, arg ?? 0.5); note(a.heroId, edgeText.corvus(pct(arg ?? 0.5))) }
+      else if (k.key === 'cunctator') { out.enemyWeaken = Math.min(0.5, out.enemyWeaken + (arg ?? 0.1)); note(a.heroId, edgeText.weaken(pct(arg ?? 0.1))) }
+    }
+  }
+  out.mods = sumMods(...mods)
+  return out
+}
+
+export type GeneralSummary = { id: string; name: string; level: number; xp: number; need: number; maxed: boolean; talents: string[]; mods: Mods; bonus: string[] }
+/** Lo que aporta un héroe general a su ejército (talentos militares y nivel), para mostrarlo en la batalla y en la pantalla del ejército. */
+export function generalSummary(s: HeroesState | undefined, heroId: string | undefined): GeneralSummary | undefined {
+  const r = heroId && s ? recordOf(s, heroId) : undefined
+  if (!r || !s) return undefined
+  const mods = roleMods(r, 'general')
+  return {
+    id: r.id, name: heroById[r.id].name, level: r.level, xp: r.xp, need: xpFor(r.level), maxed: r.level >= heroRules.maxLevel,
+    talents: r.talents.map(t => talentById[t]?.name).filter((x): x is string => !!x), mods, bonus: modLines(mods),
+  }
+}
 
 export function resolveHeroesYear(ctx: YearContext, s: HeroesState): YearOutcome<HeroesState> {
   const chronicle: Chronicle[] = [], signals: Signal[] = []
@@ -161,7 +256,7 @@ export function resolveHeroesYear(ctx: YearContext, s: HeroesState): YearOutcome
     slice = { ...slice,
       recruited: slice.recruited.filter(r => !old.includes(r)),
       active: slice.active.filter(a => !old.some(r => r.id === a.heroId)),
-      dead: [...slice.dead, ...old.map(r => ({ id: r.id, year: ctx.year, cause: 'age' as const }))] }
+      dead: [...slice.dead, ...old.map(r => ({ id: r.id, year: ctx.year, cause: 'age' as const, level: r.level }))] }
   }
   const gone = slice.available.filter(id => slice.fates[id] <= ctx.year)
   if (gone.length) slice = { ...slice, available: slice.available.filter(id => !gone.includes(id)),

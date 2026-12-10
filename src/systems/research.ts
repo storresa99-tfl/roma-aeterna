@@ -3,7 +3,7 @@
 import '../ui/research.css'
 import { armyTechAliases, type Branch } from '../data/techs'
 import { researchText } from '../data/text-research'
-import { forumLevel } from '../game/city'
+import { buildingLevel, hasBuilding } from '../game/city'
 import type { Era, Mods } from '../game/contracts'
 import {
   initResearch, researchMods, researchPoints, researchSlots, researchUnlocks, resolveResearchYear, validateResearch,
@@ -12,6 +12,8 @@ import {
 import type { State } from '../game/types'
 import { researchPanel, handleResearchAction, researchBranchAction } from '../ui/research-panel'
 import { eraBanner } from '../ui/art'
+import { gateText } from '../data/text-buildings'
+import { buildNotice } from '../ui/building-gate'
 import { eraIndex, registerPage, registerSystem, sliceOf, withSlice, type UiContext } from './registry'
 
 const KEY = 'research'
@@ -22,23 +24,19 @@ export const peoplePerPoint = 150
 
 /**
  * Puntos de investigación del año (documentado):
- *  - Con edificios `academy` / `library` en la ciudad (cuando existan): suman sus niveles (1,5 y 2 puntos por nivel).
- *  - Sin Academia construida, el Foro hace de sede de estudio: su nivel cuenta como nivel de Academia.
+ *  - Los edificios `academy` / `library` suman sus niveles (1,5 y 2 puntos por nivel).
+ *  - Sin Academia terminada no hay investigación: ni se puede encolar ni se acumulan puntos.
  *  - Siempre se suma 1 punto por cada 150 habitantes, además de la base de 2 puntos anuales.
  *  - Los modificadores `research` de otras tecnologías multiplican el total (en `researchPoints`).
  * Una ciudad recién fundada (300 habitantes, Foro 1) produce 5,5 puntos: la primera tecnología llega en 4-5 años.
  */
 export function researchInputs(state: State): ResearchInputs {
-  let academy = 0
-  let library = 0
-  for (const b of state.buildings) {
-    if ((b.kind as string) === 'academy') academy += b.level
-    else if ((b.kind as string) === 'library') library += b.level
-  }
-  if (academy === 0) academy = forumLevel(state)
+  const academy = buildingLevel(state, 'academy')
+  const library = buildingLevel(state, 'library')
   return { academy, library, bonus: state.people / peoplePerPoint }
 }
-export const yearlyResearchPoints = (state: State, mods: Mods = {}) => researchPoints(researchInputs(state), mods)
+export const yearlyResearchPoints = (state: State, mods: Mods = {}) =>
+  hasBuilding(state, 'academy') ? researchPoints(researchInputs(state), mods) : 0
 
 /** Ids de tecnología completados (nivel ≥ 1). */
 export const researchDone = (state: State): Set<string> => new Set(Object.keys(slice(state).done))
@@ -63,7 +61,7 @@ registerSystem({
   mods: state => researchMods(slice(state)),
   year: (state, ctx) => {
     const current = slice(state)
-    const points = researchPoints(researchInputs(state), ctx.mods)
+    const points = hasBuilding(state, 'academy') ? researchPoints(researchInputs(state), ctx.mods) : 0
     const out = resolveResearchYear(ctx, current, points, researchSlots(researchInputs(state).library))
     let next = withSlice(state, KEY, out.slice)
     if (out.stock) {
@@ -86,11 +84,13 @@ registerPage({
   title: () => researchText.title,
   render: (state, _value, ui) => {
     const era = eraIndex(state.year)
-    return `<div class="academy-banner">${eraBanner(era as Era)}</div>${researchPanel(slice(state), infoFor(state, ui, researchMods(slice(state))))}`
+    const lock = hasBuilding(state, 'academy') ? '' : buildNotice('academy', gateText.noAcademy, 'Construir la Academia')
+    return `<div class="academy-banner">${eraBanner(era as Era)}</div>${lock}${researchPanel(slice(state), infoFor(state, ui, researchMods(slice(state))))}`
   },
   click: (action, value, state, ui) => {
     const branch = researchBranchAction(action, value)
     if (branch) { ui.view['research-branch'] = branch; return {} }
+    if (!hasBuilding(state, 'academy')) return { toast: { message: gateText.noAcademy, kind: 'error' } }
     const current = slice(state)
     const next = handleResearchAction(action, value, current, infoFor(state, ui, researchMods(current)))
     if (!next) return { toast: { message: researchText.errors.requires, kind: 'error' } }

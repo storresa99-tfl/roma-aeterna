@@ -14,15 +14,17 @@ import {
   type ArmyState, type Caps, type Force, type GeneralInfo, type Generals, type Units,
 } from '../game/army'
 import { forceFromStrength, applyBattleResult, intelligenceSeed, type BattleResult, type Composition, type Side, type StanceWeights } from '../game/combat'
-import { storageCaps } from '../game/city'
+import { buildingLevel, storageCaps } from '../game/city'
 import { sumMods, type Era, type Mods } from '../game/contracts'
-import { generalBonus } from '../game/heroes'
-import type { HeroesState } from '../game/heroes'
+import { assign, battleEdges, generalBonus, generalSummary, hasKey, recordOf, xpFor, type BattleEdges, type GeneralSummary, type HeroesState } from '../game/heroes'
+import { reconcileGenerals, succeedGenerals } from '../game/generals'
+import { heroUi } from '../data/heroes-text'
 import { distance, worldRules, type WorldState } from '../game/world'
+import type { Chronicle } from '../game/contracts'
 import type { State } from '../game/types'
 import { armyPanel, handleArmyAction, initialArmyView, type ArmyEnv, type ArmyView } from '../ui/army-panel'
 import { btn } from '../ui/format'
-import { battlePanel, handleBattleAction, startBattle, type BattleEnv, type BattleFlow } from '../ui/battle-panel'
+import { animateResult, battlePanel, CLASH_MS, handleBattleAction, haptic, playClash, startBattle, type BattleEnv, type BattleFlow, type HeroGain } from '../ui/battle-panel'
 import {
   applyBattle, globalMods, registerPage, registerSystem, withSlice,
   seededRoll, type BattleOutcome, type BattleRequest, type PageResult, type UiContext,
@@ -54,16 +56,18 @@ function unlockedOf(state: State, generalId?: string): string[] {
 }
 
 /**
- * Niveles de edificios militares. Los cuarteles, establos, campos de tiro, talleres y astilleros aún no existen
- * como edificios del juego: mientras tanto se da por construido un nivel base que crece con la época (2·época + 1),
- * así que todas las unidades de la época en curso son reclutables (en 753 a. C. ya se reclutan guerreros de la curia,
- * guardia a caballo y honderos). Si algún día existen los edificios, manda el nivel real cuando es mayor.
+ * Niveles de edificios militares: salen de los edificios terminados.
+ *  - barracks (Cuartel) -> infantería y arqueros («range»); stables (Cuadras) -> caballería;
+ *  - smithy (Herrería) -> máquinas de asedio («siegeWorkshop») y reentrenamiento de tropas;
+ *  - port (Puerto, solo en Ostia) -> flota («shipyard»).
+ * Sin el edificio no se reclutan esas tropas (la milicia inicial de la ciudad no lo necesita).
  */
-const militaryBuildings = ['barracks', 'stables', 'range', 'siegeWorkshop', 'shipyard']
 function capsOf(state: State, era: Era): Caps {
-  const base = 2 * era + 1
-  const buildings: Record<string, number> = Object.fromEntries(militaryBuildings.map(id => [id, base]))
-  for (const b of state.buildings) if (b.kind in buildings || militaryBuildings.includes(b.kind)) buildings[b.kind] = Math.max(buildings[b.kind] ?? 0, b.level)
+  const barracks = buildingLevel(state, 'barracks')
+  const buildings: Record<string, number> = {
+    barracks, stables: buildingLevel(state, 'stables'), range: barracks,
+    siegeWorkshop: buildingLevel(state, 'smithy'), smithy: buildingLevel(state, 'smithy'), shipyard: buildingLevel(state, 'port'),
+  }
   const militia = state.warriors + state.cavalry + state.garrison
   const freePeople = Math.max(0, state.people - militia - population(army(state)))
   return { era, buildings, techs: unitTechs(state), freePeople }
@@ -82,6 +86,19 @@ const payStock = (stock: Stock, spend: Partial<Stock> = {}, gain: Partial<Stock>
   return next
 }
 
+/** Paz de Numa: mientras está activa, ningún ejército enemigo sigue su marcha contra Roma. */
+function applyPeace(state: State): { state: State; lines: Chronicle[] } {
+  const heroes = heroesOf(state)
+  const world = state.systems.world as WorldState | undefined
+  if (!heroes || !world || !hasKey(heroes, 'peace')) return { state, lines: [] }
+  const stopped = world.armies.filter(a => a.target === 'roma')
+  if (!stopped.length) return { state, lines: [] }
+  return {
+    state: withSlice(state, 'world', { ...world, armies: world.armies.filter(a => a.target !== 'roma') }),
+    lines: stopped.map(a => ({ text: heroUi.peaceNews(factions[a.faction].name), tone: 'good' as const })),
+  }
+}
+
 /* ───────────── Sistema ───────────── */
 
 registerSystem({
@@ -90,15 +107,30 @@ registerSystem({
   init: () => emptyArmy(),
   validate: value => validateArmy(value),
   soldiers: state => population(army(state)),
-  year: (state, ctx) => {
+  year: (before, ctx) => {
+    // Un general que murió de viejo es relevado por el mejor héroe en reserva; después se sincronizan los mandos.
+    const relieved = succeedGenerals(before)
+    const peace = applyPeace(relieved.state)
+    const state = reconcileGenerals(peace.state)
     const slice = army(state)
     const out = resolveArmyYear(ctx, slice, generalsOf(state))
     const stock = payStock(state.stock, Object.fromEntries(resources.map(r => [r, -(out.stock?.[r] ?? 0)])))
-    return { state: withSlice({ ...state, stock }, 'army', out.slice), chronicle: out.chronicle, signals: out.signals }
+    return { state: withSlice({ ...state, stock }, 'army', out.slice), chronicle: [...relieved.lines, ...peace.lines, ...out.chronicle], signals: out.signals }
   },
 })
 
 /* ───────────── Página del ejército ───────────── */
+
+/** Al elegir general en la pantalla del ejército, el héroe queda asignado a esa fuerza (y el anterior, en reserva). */
+function syncHeroCommand(state: State, before: ArmyState, value: string): State {
+  let heroes = heroesOf(state)
+  if (!heroes) return state
+  const [forceId, heroId] = value.split(':')
+  const prev = [...before.armies, ...before.fleets].find(f => f.id === forceId)?.general
+  if (prev && prev !== heroId && recordOf(heroes, prev)?.assignment === forceId) heroes = assign(heroes, prev, 'idle').slice
+  if (heroId && heroId !== 'none') heroes = assign(heroes, heroId, 'general', forceId).slice
+  return withSlice(state, 'heroes', heroes)
+}
 
 const viewOf = (ui: UiContext) => (ui.view.army as ArmyView | undefined) ?? initialArmyView()
 
@@ -124,7 +156,8 @@ registerPage({
     if (res.error) return { toast: { message: res.error, kind: 'error' } }
     if (res.slice === slice) return {}
     const stock = payStock(state.stock, res.spend)
-    const next = withSlice({ ...state, stock, people: state.people + (res.released ?? 0) }, 'army', res.slice)
+    let next = withSlice({ ...state, stock, people: state.people + (res.released ?? 0) }, 'army', res.slice)
+    if (action === 'army-general') next = syncHeroCommand(next, slice, value)
     return { state: next, toast: res.message ? { message: res.message, kind: 'ok' } : undefined }
   },
 })
@@ -132,10 +165,12 @@ registerPage({
 /* ───────────── Página de batalla ───────────── */
 
 type Combatant = { forceId: string; kind: 'force' | 'garrison' }
-type BattleSession = { flow: BattleFlow; request: BattleRequest; combatant: Combatant; generalId?: string; playbackUntil?: number }
+type BattleSession = { flow: BattleFlow; request: BattleRequest; combatant: Combatant; generalId?: string; playbackUntil?: number; edges?: BattleEdges; hero?: GeneralSummary; flown?: boolean }
 const sessionOf = (ui: UiContext) => ui.view.battle as BattleSession | undefined
 const battleEnv = (state: State, ui: UiContext, session?: BattleSession, resolution = false): BattleEnv =>
-  ({ era: ui.era, unlocked: unlockedOf(state, session?.generalId), roll: session
+  ({ era: ui.era, unlocked: unlockedOf(state, session?.generalId), edges: session?.edges, hero: session?.hero,
+    meta: session ? { era: ui.era, faction: session.request.enemy.faction, regionName: regionName(session.request.region) } : undefined,
+    roll: session
     ? seededRoll(intelligenceSeed(state.seed, state.year, session.request.region, session.request.kind === 'defend') ^ (resolution ? 0x7f4a7c15 : 0)).roll
     : ui.roll })
 
@@ -158,12 +193,14 @@ function buildSession(state: State, ui: UiContext, request: BattleRequest): Batt
   if (countUnits(own) === 0) return undefined
   const generals = generalsOf(state)
   const general = force?.general ? generals[force.general] : undefined
-  const mods: Mods = sumMods(globalMods(state), general ? generalBonus(heroesOf(state)!, general.id) : {})
-  const faction = request.enemy.faction ? factions[request.enemy.faction] : undefined
   const naval = !!request.naval
+  const edges = battleEdges(heroesOf(state), { faction: request.enemy.faction, naval })
+  const mods: Mods = sumMods(globalMods(state), general ? generalBonus(heroesOf(state)!, general.id) : {}, edges.mods)
+  const faction = request.enemy.faction ? factions[request.enemy.faction] : undefined
   const composition: Partial<Composition> = naval ? { naval: 1 } : faction?.mix ?? defaultMix
-  let enemyUnits = forceFromStrength(request.enemy.strength, composition, ui.era)
-  if (countUnits(enemyUnits) === 0) enemyUnits = forceFromStrength(request.enemy.strength, defaultMix, ui.era)
+  const enemyStrength = request.enemy.strength * (1 - edges.enemyWeaken)
+  let enemyUnits = forceFromStrength(enemyStrength, composition, ui.era)
+  if (countUnits(enemyUnits) === 0) enemyUnits = forceFromStrength(enemyStrength, defaultMix, ui.era)
   const player: Side = { units: own, morale: force?.morale ?? 60, general, mods, name: force?.name ?? systemUi.garrisonName }
   const stanceWeights: StanceWeights = faction ? { ...faction.stance } : { charge: 1, ambush: 1, phalanx: 1 }
   const defends = request.kind === 'defend'
@@ -178,7 +215,8 @@ function buildSession(state: State, ui: UiContext, request: BattleRequest): Batt
     naval,
   }
   const session: BattleSession = {
-    flow: undefined as unknown as BattleFlow, request, generalId: general?.id,
+    flow: undefined as unknown as BattleFlow, request, generalId: general?.id, edges,
+    hero: general ? generalSummary(heroesOf(state), general.id) : undefined,
     combatant: force ? { forceId: force.id, kind: 'force' } : { forceId: 'garrison', kind: 'garrison' },
   }
   session.flow = startBattle(setup, player, battleEnv(state, ui, session))
@@ -232,10 +270,41 @@ function finishBattle(state: State, ui: UiContext, session: BattleSession): Page
     generalFate: session.flow.player.general ? (result.generalFate === 'safe' && !won ? 'wounded' : result.generalFate) : undefined,
     xp: result.xp,
     loot: result.loot,
+    details: {
+      tactic: result.tactic, playerForce: result.playerForce, enemyForce: result.enemyForce, ownLossPct: result.ownLossPct, enemyLossPct: result.enemyLossPct,
+      playerLosses: result.playerLosses, enemyLosses: result.enemyLosses,
+    },
   }
   const credited = Object.fromEntries(resources.flatMap(r => next.stock[r] > state.stock[r] ? [[r, next.stock[r] - state.stock[r]]] : []))
   outcome.loot = credited
+  const heroesBefore = heroesOf(next)
+  const heroId = session.flow.player.general?.id
+  const before = heroId && heroesBefore ? recordOf(heroesBefore, heroId) : undefined
   next = applyBattle(next, outcome)
+  // El general cae o es capturado: sale del mando y el mejor héroe en reserva lo releva.
+  const lines: Chronicle[] = []
+  let gain: HeroGain | undefined
+  if (heroId && before) {
+    const heroesNow = heroesOf(next)
+    const after = heroesNow ? recordOf(heroesNow, heroId) : undefined
+    const name = heroById[heroId]?.name ?? heroId
+    const fate = !after ? 'dead' as const : outcome.generalFate === 'captured' ? 'captured' as const : undefined
+    if (fate === 'captured' && heroesNow) next = withSlice(next, 'heroes', assign(heroesNow, heroId, 'idle').slice)
+    let successor: string | undefined
+    if (fate && session.combatant.kind === 'force') {
+      const rel = succeedGenerals(next, [session.combatant.forceId])
+      next = rel.state
+      lines.push(...rel.lines)
+      successor = (rel.state.systems.army as ArmyState).armies.concat((rel.state.systems.army as ArmyState).fleets).find(f => f.id === session.combatant.forceId)?.general
+      successor = successor ? heroById[successor]?.name : undefined
+    }
+    next = reconcileGenerals(next)
+    const level = after?.level ?? before.level
+    gain = { name, xp: fate === 'dead' ? 0 : result.xp, levelBefore: before.level, levelAfter: level, xpBefore: before.xp, xpAfter: after?.xp ?? before.xp, need: xpFor(level), fate, successor }
+    if (fate === 'dead') lines.unshift({ text: heroUi.fellNews(name, regionName(outcome.region)), tone: 'bad' })
+    else if (fate === 'captured') lines.unshift({ text: heroUi.capturedNews(name), tone: 'bad' })
+    else if (level > before.level) lines.unshift({ text: heroUi.levelUp(name, level), tone: 'good' })
+  }
   const conquered = won && outcome.kind === 'attack'
   if (conquered && session.combatant.kind === 'force') {
     next = withSlice(next, 'army', relocateForce(army(next), session.combatant.forceId, outcome.region))
@@ -245,10 +314,10 @@ function finishBattle(state: State, ui: UiContext, session: BattleSession): Page
   if (b) {
     const loot = resources.flatMap(r => credited[r] ? [`${credited[r]} ${resourceText[r].toLowerCase()}`] : []).join(' · ')
     const line = `${outcomeText[result.outcome][0]} en ${regionName(outcome.region)}${loot ? `. Botín ingresado: ${loot}` : ''}.`
-    next = withSlice(next, 'world', { ...b, campaignNews: [...(b.campaignNews ?? []), { text: line, tone: won ? 'good' : 'bad' }] })
+    next = withSlice(next, 'world', { ...b, campaignNews: [...(b.campaignNews ?? []), { text: line, tone: won ? 'good' : 'bad' }, ...lines] })
   }
-  ui.view.battle = { ...session, flow: { ...session.flow, credited, conquered: conquered ? regionName(outcome.region) : undefined },
-    playbackUntil: typeof matchMedia !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : Date.now() + 2300 }
+  ui.view.battle = { ...session, flow: { ...session.flow, credited, gain, conquered: conquered ? regionName(outcome.region) : undefined },
+    playbackUntil: typeof matchMedia !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : Date.now() + CLASH_MS + 150 }
   return { state: next }
 }
 
@@ -261,16 +330,24 @@ registerPage({
     if (!session) return `<div class="battle"><p class="empty">${ui.view.battleEmpty ? systemUi.noTroops : systemUi.noBattle}</p><div class="battle-actions">${btn(systemUi.closeBattle, 'battle-close', '', 'quiet')}</div></div>`
     return battlePanel(session.flow, battleEnv(state, ui, session), !!session.playbackUntil && Date.now() < session.playbackUntil)
   },
-  mount: (_root, _state, _value, ui, done) => {
-    const left = (sessionOf(ui)?.playbackUntil ?? 0) - Date.now()
-    if (left <= 0) return
-    const timer = setTimeout(() => done({}), left + 20)
-    return () => clearTimeout(timer)
+  mount: (root, _state, _value, ui, done) => {
+    const session = sessionOf(ui)
+    if (!session?.flow.result) return
+    const left = (session.playbackUntil ?? 0) - Date.now()
+    if (left > 0) {
+      const stop = playClash(root)
+      const timer = setTimeout(() => done({}), left + 20)
+      return () => { clearTimeout(timer); stop() }
+    }
+    const first = !session.flown
+    session.flown = true
+    return animateResult(root, first)
   },
   click: (action, _value, state, ui): PageResult | undefined => {
     const session = ensureSession(state, ui)
     if (!session) return action === 'battle-close' ? { close: true } : undefined
     if (session.flow.result) {
+      if (action === 'battle-skip') { ui.view.battle = { ...session, playbackUntil: 0 }; return {} }
       if (action !== 'battle-close') return undefined
       delete ui.view.battle
       return session.request.kind === 'attack' ? { open: { page: 'map', value: session.request.region } } : { close: true }
@@ -279,6 +356,8 @@ registerPage({
       delete ui.view.battle
       return session.request.kind === 'attack' ? { open: { page: 'map', value: session.request.region } } : { close: true }
     }
+    if (action === 'battle-pick') haptic(8)
+    if (action === 'battle-confirm') haptic(25)
     const res = handleBattleAction(session.flow, action, _value, battleEnv(state, ui, session, true))
     if (!res) return undefined
     const updated = { ...session, flow: res.flow }

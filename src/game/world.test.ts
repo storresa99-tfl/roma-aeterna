@@ -7,7 +7,7 @@ import { startGame } from './city'
 import { factionIds, modKeys, regionIds, goodIds, type Era, type RegionId, type YearContext } from './contracts'
 import { earlyDefeat, endState, epilogue, eraScore, rankIndex, totalScore, type EndFacts, type EraStats } from './ending'
 import { affordable, chooseOption, describeEvent, initEvents, mergeEffects, resolveEventsYear, scaleEffects, type EventView } from './events'
-import { applyWorldEffects, armiesAt, claimRegion, distance, initWorld, resolveBattle, resolveWorldYear, route, strengthEstimate, validateWorld, visibleRegions, type WorldFacts, type WorldState } from './world'
+import { applyWorldEffects, armiesAt, campaignUnit, claimRegion, distance, initWorld, resolveBattle, resolveWorldYear, route, strengthEstimate, validateWorld, visibleRegions, type WorldFacts, type WorldState } from './world'
 import { eraOf, nextRandom } from './year'
 
 const nextYear = (y: number) => (y === -1 ? 1 : y + 1)
@@ -139,15 +139,17 @@ describe('mundo e IA', () => {
   it('una guarnición fuerte rechaza el asedio y los ejércitos se mueven 1–2 regiones al año', () => {
     let w = applyWorldEffects(initWorld(-390), { spawn: [{ faction: 'gauls', strength: 100, at: 'cisalpina', target: 'roma' }] }, -390)
     expect(w.armies[0].path).toEqual(['etruria', 'veii', 'roma'])
+    // La fuerza de los datos se convierte en puntos de ataque (escala × crecimiento), como la de las regiones.
+    expect(w.armies[0].strength).toBe(Math.round(100 * campaignUnit(-390)))
     const slow = resolveWorldYear(ctx(-390, () => 0.99), w, facts())
     expect(slow.slice.armies[0].at).toBe('etruria')
     const fast = resolveWorldYear(ctx(-390, () => 0.2), w, facts())
     expect(fast.slice.armies).toHaveLength(1)
     expect(fast.slice.armies[0].at).toBe('veii')
     w = fast.slice
-    const arrived = resolveWorldYear(ctx(-389, () => 0.99), w, facts({ garrisons: { roma: 500 } }))
+    const arrived = resolveWorldYear(ctx(-389, () => 0.99), w, facts({ garrisons: { roma: 3000 } }))
     expect(arrived.arrived).toHaveLength(1)
-    const repelled = resolveWorldYear(ctx(-388, () => 0.5), arrived.slice, facts({ garrisons: { roma: 500 } }))
+    const repelled = resolveWorldYear(ctx(-388, () => 0.5), arrived.slice, facts({ garrisons: { roma: 3000 } }))
     expect(repelled.slice.armies).toHaveLength(0)
     expect(repelled.slice.regions.roma.owner).toBe('rome')
     expect(repelled.chronicle[0].tone).toBe('good')

@@ -4,6 +4,7 @@ import { requiredIds as tacticIds } from '../data/tactics'
 import { armyTechAliases, techs } from '../data/techs'
 import { requiredIds as unitIds } from '../data/units'
 import { startGame } from '../game/city'
+import { withBuildings } from '../game/test-state'
 import { advanceYear } from '../game/year'
 import { initSystems, pageById, pageForAction, sliceOf, validateSystems, type UiContext } from './registry'
 import { armyUnlockedIds, hasTech, researchDone, researchInputs, yearlyResearchPoints } from './research'
@@ -34,14 +35,23 @@ describe('sistema de investigación', () => {
     expect(research(initSystems(old))).toEqual({ done: {}, queue: [], progress: {} })
   })
 
-  it('calcula los puntos con el Foro y la población como respaldo', () => {
-    const state = startGame(1)
+  it('calcula los puntos con la Academia y la población; sin Academia no hay investigación', () => {
+    expect(researchInputs(startGame(1)).academy).toBe(0)
+    expect(yearlyResearchPoints(startGame(1))).toBe(0)
+    const state = withBuildings(startGame(1), 'academy')
     expect(researchInputs(state).academy).toBe(1)
     expect(yearlyResearchPoints(state)).toBeCloseTo(2 + 1.5 + 300 / 150, 5)
   })
 
-  it('poner en cola desde la página funciona y rechaza lo no disponible', () => {
+  it('sin Academia no se puede poner nada en cola', () => {
     const state = queue(startGame(1), 'ploughing')
+    expect(research(state).queue).toEqual([])
+    const result = pageForAction('research-queue')!.click!('research-queue', 'ploughing', startGame(1), ui(), node)
+    expect(result?.toast?.kind).toBe('error')
+  })
+
+  it('poner en cola desde la página funciona y rechaza lo no disponible', () => {
+    const state = queue(withBuildings(startGame(1), 'academy'), 'ploughing')
     expect(research(state).queue).toEqual(['ploughing'])
     const again = pageForAction('research-queue')!.click!('research-queue', 'marianReforms', state, ui(), node)
     expect(again?.state).toBeUndefined()
@@ -51,7 +61,7 @@ describe('sistema de investigación', () => {
   })
 
   it('al avanzar años completa una tecnología y aplica sus modificadores', () => {
-    let state = queue(startGame(1), 'ploughing')
+    let state = queue(withBuildings(startGame(1), 'academy'), 'ploughing')
     for (let i = 0; i < 12 && !research(state).done.ploughing; i++) state = advanceYear(state)
     expect(research(state).done.ploughing).toBe(1)
     expect(hasTech(state, 'ploughing')).toBe(true)

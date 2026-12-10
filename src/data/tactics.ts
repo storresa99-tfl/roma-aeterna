@@ -58,6 +58,8 @@ export const combat = {
   /** Defensor: +6 % por nivel de muralla (máx. 15 niveles). */
   wallDefense: { perLevel: 0.06, maxLevels: 15 },
   noGeneral: 0.8,
+  /** Ventaja de jugar en casa: quien defiende su plaza (campo propio, no en el mar) multiplica su fuerza. Calibrado el 11/12/2026. */
+  defender: 1.15,
   general: { perLevel: 0.01 },
   /** mod_moral = base + pendiente × moral (moral 50 → ×1,0). */
   morale: { base: 0.8, slope: 0.004 },
@@ -68,7 +70,7 @@ export const combat = {
   scoutMinError: 0.05,
   /** Desenlaces: umbral inferior del cociente, bajas propias y enemigas (fracciones). */
   bands: [
-    { id: 'crushing', from: 1.5, own: [0.05, 0.1], enemy: [0.6, 0.9], morale: 15, xp: 40 },
+    { id: 'crushing', from: 1.8, own: [0.05, 0.1], enemy: [0.6, 0.9], morale: 15, xp: 40 },
     { id: 'victory', from: 1, own: [0.15, 0.3], enemy: [0.4, 0.6], morale: 8, xp: 25 },
     { id: 'defeat', from: 0.7, own: [0.4, 0.6], enemy: [0.2, 0.4], morale: -10, xp: 8 },
     { id: 'disaster', from: 0, own: [0.6, 0.9], enemy: [0, 0], morale: -25, xp: 3 },

@@ -9,6 +9,8 @@ import { tt } from '../data/text-trade'
 import { isUnit } from '../data/units'
 import { addUnits, countUnits, type ArmyState } from '../game/army'
 import { forumLevel, storageCaps } from '../game/city'
+import { gateText } from '../data/text-buildings'
+import { buildNotice } from '../ui/building-gate'
 import { regionIds, sumMods, type RegionId } from '../game/contracts'
 import { isFrozen } from '../game/currency'
 import { assign as assignHero, type HeroesState } from '../game/heroes'
@@ -63,10 +65,10 @@ const citizenship = (state: State) => {
 }
 const levelOf = (state: State, kind: string) => state.buildings.reduce((n, b) => (b.kind as string) === kind ? Math.max(n, b.level) : n, 0)
 
-/** Nivel del Mercado: el edificio «market» si existe; mientras no exista, el nivel del Foro. */
-export const marketLevel = (state: State) => levelOf(state, 'market') || forumLevel(state)
-/** Nivel del Puerto: el edificio «port» si existe; mientras no exista, un Foro de nivel 2 da acceso al mar. */
-export const portLevel = (state: State) => levelOf(state, 'port') || (forumLevel(state) >= 2 ? Math.ceil(forumLevel(state) / 2) : 0)
+/** Nivel del Mercado terminado (0 = sin Mercado: no hay comercio por tierra ni compraventa). */
+export const marketLevel = (state: State) => levelOf(state, 'market')
+/** Nivel del Puerto terminado (0 = sin Puerto: no hay rutas por mar). */
+export const portLevel = (state: State) => levelOf(state, 'port')
 
 // ── Hechos del comercio ────────────────────────────────────────────────────────
 const terrainDanger = { plain: 0.15, hills: 0.2, forest: 0.35, mountain: 0.3, river: 0.15, city: 0.1, coast: 0.2, desert: 0.3 } as const
@@ -293,7 +295,8 @@ registerPage({
   id: 'trade',
   title: () => tt.trade,
   prefixes: ['trade-'],
-  render: (state, _value, ui) => tradePanel(tradeView(state, ui)),
+  render: (state, _value, ui) => `${marketLevel(state) < 1 ? buildNotice('market', gateText.noMarket, 'Construir el Mercado')
+    : portLevel(state) < 1 ? buildNotice('port', gateText.noPort, 'Construir el Puerto') : ''}${tradePanel(tradeView(state, ui))}`,
   click: (action, value, state, ui) => tradeAct(action, value, state, ui),
   change: (action, node, state, ui) =>
     action === 'trade-draft' ? tradeAct(action, `${node.dataset.field ?? ''}:${node.value}`, state, ui) : undefined,

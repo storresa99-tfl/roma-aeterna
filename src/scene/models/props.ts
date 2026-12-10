@@ -186,3 +186,76 @@ export function ladder(k: Kit, x: number, y: number, z: number, ry: number, h: n
     for (let i = 1; i < h / 0.22; i++) k.box(0, i * 0.2, -i * 0.2 * 0.18, 0.2, 0.03, 0.04, 0x8a5a33, { ao: 0 })
   })
 }
+
+/** Horse standing on its feet at (x, y, z), nose towards local +z rotated by `ry`. */
+export function horse(k: Kit, x: number, y: number, z: number, ry: number, hex = 0x8a5a38, mane = 0x3a2a1e) {
+  k.at(x, y, z, ry, () => {
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) k.box(sx * 0.1, 0, sz * 0.26, 0.07, 0.34, 0.07, mix2(hex, 0.8), { ao: 0.05 })
+    k.box(0, 0.32, 0, 0.3, 0.26, 0.7, hex, { ao: 0.15, jit: 0.04 })
+    k.box(0, 0.48, 0.38, 0.14, 0.34, 0.18, hex, { rx: -0.45, ao: 0.1 })
+    k.box(0, 0.74, 0.5, 0.13, 0.15, 0.3, hex, { rx: 0.35, ao: 0.05 })
+    k.box(0, 0.8, 0.33, 0.04, 0.16, 0.2, mane, { ao: 0, rx: -0.45 })
+    k.box(0, 0.5, -0.38, 0.05, 0.3, 0.07, mane, { rx: 0.25, ao: 0 })
+  })
+}
+function mix2(hex: number, f: number) {
+  const ch = (shift: number) => Math.min(255, Math.round(((hex >> shift) & 255) * f))
+  return (ch(16) << 16) | (ch(8) << 8) | ch(0)
+}
+/** Anvil on a stump. */
+export function anvil(k: Kit, x: number, y: number, z: number, s = 1) {
+  k.cyl(x, y, z, 0.13 * s, 0.22 * s, 0x6f4c2f, { sides: 6 })
+  k.box(x, y + 0.22 * s, z, 0.1 * s, 0.07 * s, 0.34 * s, 0x4b4f55, { ao: 0.05 })
+  k.box(x, y + 0.29 * s, z, 0.14 * s, 0.07 * s, 0.22 * s, 0x5b6066, { ao: 0 })
+}
+/** Rack of spears and a shield. */
+export function weaponRack(k: Kit, x: number, y: number, z: number, ry: number, s = 1) {
+  k.at(x, y, z, ry, () => {
+    k.box(0, 0.45 * s, 0, 0.7 * s, 0.05 * s, 0.05 * s, 0x6f4c2f, { ao: 0 })
+    for (const sx of [-1, 1]) k.cyl(sx * 0.33 * s, 0, 0, 0.03 * s, 0.9 * s, 0x6f4c2f, { sides: 4 })
+    for (let i = 0; i < 4; i++) {
+      k.cyl((i - 1.5) * 0.15 * s, 0.05 * s, 0.02, 0.014 * s, 1.15 * s, 0x8a6a42, { sides: 4 })
+      k.cone((i - 1.5) * 0.15 * s, 1.18 * s, 0.02, 0.03 * s, 0.1 * s, 0xb7bcc2, { sides: 4, ao: 0 })
+    }
+    k.cyl(0, 0.2 * s, 0.1, 0.18 * s, 0.05 * s, 0xa03a2c, { sides: 8, rx: Math.PI / 2, ao: 0.05 })
+  })
+}
+/** Legion standard: pole, crossbar, gilded eagle and cloth. */
+export function standard(k: Kit, x: number, y: number, z: number, h: number, cloth = 0xa6402f, gold = 0xe0b246) {
+  k.cyl(x, y, z, 0.025, h, 0x5b3e2a, { sides: 4 })
+  k.box(x, y + h * 0.78, z, 0.3, 0.025, 0.025, 0x5b3e2a, { ao: 0 })
+  k.box(x, y + h * 0.5, z + 0.01, 0.22, 0.26, 0.015, cloth, { mat: 'cloth', ao: 0 })
+  k.ball(x, y + h, z, 0.07, 0.06, 0.04, gold, { ao: 0, mat: 'glaze' })
+  k.box(x, y + h + 0.05, z, 0.2, 0.025, 0.02, gold, { ao: 0, mat: 'glaze' })
+}
+/** Semicircular arch of voussoirs, opening `span` wide, springing at `y`, centred on x. */
+export function archway(k: Kit, x: number, y: number, z: number, span: number, depth: number, thick: number, hex: number, segments = 7) {
+  const r = span / 2
+  const chunk = (Math.PI * (r + thick / 2)) / segments * 1.04
+  for (let i = 0; i < segments; i++) {
+    const a = Math.PI * (i + 0.5) / segments
+    k.box(x + Math.cos(a) * r, y + Math.sin(a) * r, z, chunk, thick, depth, hex, { rz: a - Math.PI / 2, mat: 'stone', ao: 0.12, jit: 0.06 })
+  }
+}
+/** Small galley or merchant ship moored with its bow towards +z. */
+export function ship(k: Kit, x: number, y: number, z: number, ry: number, len: number, hull = 0x8a5a33, sail = 0xe9ddc2, war = false) {
+  k.at(x, y, z, ry, () => {
+    const w = len * 0.2
+    k.box(0, 0.06, 0, w * 0.78, 0.14, len * 0.86, mix2(hull, 0.75), { ao: 0.2 })
+    k.box(0, 0.16, 0, w, 0.18, len * 0.7, hull, { ao: 0.12 })
+    k.wedge(0, 0.16, len * 0.35 + len * 0.1, w, 0.18, len * 0.22, hull, { ry: Math.PI, ao: 0.1 })
+    k.wedge(0, 0.16, -len * 0.35 - len * 0.1, w, 0.18, len * 0.22, hull, { ao: 0.1 })
+    k.box(0, 0.3, len * 0.5, 0.05, 0.38, 0.06, hull, { rx: -0.5, ao: 0 })
+    k.box(0, 0.32, -len * 0.48, 0.06, 0.34, 0.06, hull, { rx: 0.4, ao: 0 })
+    k.box(0, 0.33, 0, w * 0.86, 0.025, len * 0.6, mix2(hull, 1.12), { ao: 0 })
+    k.cyl(0, 0.33, len * 0.05, 0.03, len * 0.7, 0x5b3e2a, { sides: 4 })
+    if (war) {
+      for (let i = 0; i < 5; i++) for (const sx of [-1, 1]) k.box(sx * (w / 2 + 0.12), 0.26, (i - 2) * len * 0.12, 0.2, 0.015, 0.02, 0x3d2b1e, { ao: 0, rz: sx * 0.3 })
+      k.box(0, 0.62, len * 0.05 + 0.02, w * 0.9, 0.25, 0.025, sail, { mat: 'cloth', ao: 0 })
+    } else {
+      k.box(0, 0.45, len * 0.05 + 0.02, w * 1.5, len * 0.4, 0.025, sail, { mat: 'cloth', ao: 0.05 })
+      k.box(0, 0.33 + len * 0.4 + 0.1, len * 0.05, w * 1.6, 0.03, 0.03, 0x5b3e2a, { ao: 0 })
+      for (let i = 0; i < 3; i++) k.cyl(-w * 0.2 + i * w * 0.2, 0.34, -len * 0.18, 0.07, 0.14, 0xb9683a, { sides: 5 })
+    }
+  })
+}

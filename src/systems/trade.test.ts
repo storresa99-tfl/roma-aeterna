@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import '../systems'
 import { startGame } from '../game/city'
+import { withBuildings } from '../game/test-state'
 import { decode, encode } from '../game/save'
 import type { State } from '../game/types'
 import { claimRegion, initWorld, type WorldState } from '../game/world'
@@ -45,8 +46,15 @@ describe('comercio y ciudades sometidas: sistemas registrados', () => {
     expect(validateSystems(loaded)).toBe(true)
   })
 
-  it('comprar y vender desde la página cambia las existencias y los denarios', () => {
+  it('sin Mercado no se compra ni se vende', () => {
     const start = startGame(3)
+    const out = click({ ...start, stock: { ...start.stock, coins: 1000 } }, 'trade-buy', 'wine/10')
+    expect(out.toast?.kind).toBe('error')
+    expect(trade(out.state).luxuries.wine).toBe(0)
+  })
+
+  it('comprar y vender desde la página cambia las existencias y los denarios', () => {
+    const start = withBuildings(startGame(3), 'market')
     const state = { ...start, stock: { ...start.stock, coins: 1000 } }
     const bought = click(state, 'trade-buy', 'wine/10')
     expect(bought.toast).toBeUndefined()
@@ -81,7 +89,7 @@ describe('comercio y ciudades sometidas: sistemas registrados', () => {
   })
 
   it('una ruta comercial da ingresos con los años', () => {
-    let a = startGame(3)
+    let a = withBuildings(startGame(3), 'market')
     a = click(a, 'trade-vehicle', 'caravan').state
     expect(trade(a).caravans).toBe(1)
     a = click(a, 'trade-draft', 'to:latium').state

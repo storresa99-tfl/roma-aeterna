@@ -9,6 +9,8 @@ export type Ctx = {
   tier: Tier
   v: 0 | 1 | 2
   level: number
+  /** Plot width in tiles (1 or 2). */
+  size?: number
   /** Where chimney smoke should rise (local coordinates), if any. */
   smoke?: [number, number, number]
 }

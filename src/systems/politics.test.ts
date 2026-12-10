@@ -3,6 +3,7 @@ import './index'
 import { heroById } from '../data/heroes'
 import { laws } from '../data/laws'
 import { startGame } from '../game/city'
+import { withBuildings } from '../game/test-state'
 import type { DiplomacyState } from '../game/diplomacy'
 import type { HeroesState } from '../game/heroes'
 import type { SenateState } from '../game/senate'
@@ -31,20 +32,41 @@ describe('sistema politics', () => {
 
   it('reclutar un héroe desde la página gasta gloria', () => {
     const cost = heroById.romulo.glory
-    const s = { ...startGame(1), glory: cost + 5 }
+    const s = { ...withBuildings(startGame(1), 'statue'), glory: cost + 5 }
     const out = click(s, 'hero-recruit', 'romulo')
     expect(out.state!.glory).toBe(5)
     expect(sliceOf<HeroesState>(out.state!, 'heroes').recruited.map(r => r.id)).toContain('romulo')
     // sin gloria suficiente no pasa nada y avisa
-    const poor = click({ ...startGame(1), glory: 0 }, 'hero-recruit', 'romulo')
+    const poor = click({ ...withBuildings(startGame(1), 'statue'), glory: 0 }, 'hero-recruit', 'romulo')
     expect(poor.state).toBeUndefined()
     expect(poor.toast?.kind).toBe('error')
+  })
+
+  it('sin Estatua del héroe no se recluta, y el cupo depende de su nivel', () => {
+    const rich = { ...startGame(1), glory: 999 }
+    const none = click(rich, 'hero-recruit', 'romulo')
+    expect(none.state).toBeUndefined()
+    expect(none.toast?.message).toMatch(/Estatua del héroe/)
+    expect(pageById('heroes')!.render(rich, '', ui())).toContain('data-value="statue"')
+    const one = click(withBuildings(rich, 'statue'), 'hero-recruit', 'romulo').state!
+    const second = click({ ...one, glory: 999 }, 'hero-recruit', Object.keys(heroById).find(id => id !== 'romulo' && sliceOf<HeroesState>(one, 'heroes').available.includes(id)) ?? 'romulo')
+    expect(second.state).toBeUndefined()
+    expect(second.toast?.kind).toBe('error')
+  })
+
+  it('sin Curia el Senado solo se puede mirar', () => {
+    const year = -450
+    const law = laws.find(l => l.from <= year && !l.needs?.length)!
+    const out = click(at(year, { influence: 100 }), 'senate-propose', `${law.id}/0`)
+    expect(out.state).toBeUndefined()
+    expect(out.toast?.message).toMatch(/Curia/)
+    expect(pageById('senate')!.render(startGame(1), '', ui())).toContain('data-value="curia"')
   })
 
   it('una votación de ley desde la página gasta influencia y la registra', () => {
     const year = -450
     const law = laws.find(l => l.from <= year && !l.needs?.length)!
-    const s = at(year, { influence: 100 })
+    const s = withBuildings(at(year, { influence: 100 }), 'curia')
     const out = click(s, 'senate-propose', `${law.id}/0`)
     expect(out.state).toBeDefined()
     expect(out.state!.influence).toBe(100 - law.cost)
@@ -72,13 +94,13 @@ describe('sistema politics', () => {
   })
 
   it('un héroe cae en batalla cuando su resultado es «dead»', () => {
-    const recruited = click({ ...startGame(1), glory: 999 }, 'hero-recruit', 'romulo').state!
+    const recruited = click({ ...withBuildings(startGame(1), 'statue'), glory: 999 }, 'hero-recruit', 'romulo').state!
     const after = applyBattle(recruited, {
       kind: 'attack', region: 'latium', enemy: { strength: 10 }, result: 'disaster', won: false, general: 'romulo', generalFate: 'dead',
     })
     const heroes = sliceOf<HeroesState>(after, 'heroes')
     expect(heroes.recruited).toHaveLength(0)
-    expect(heroes.dead).toContainEqual({ id: 'romulo', year: after.year, cause: 'battle' })
+    expect(heroes.dead).toContainEqual({ id: 'romulo', year: after.year, cause: 'battle', level: 1 })
     // y con experiencia sube de nivel sin morir
     const xp = applyBattle(recruited, {
       kind: 'attack', region: 'latium', enemy: { strength: 10 }, result: 'victory', won: true, general: 'romulo', generalFate: 'safe', xp: 3,
@@ -123,7 +145,7 @@ describe('sistema politics', () => {
     click(s, 'diplo-open', 'latins', u)
     click(s, 'diplo-why', '', u)
     const sheet = pageById('diplomacy')!.render(s, '', u)
-    expect(sheet).toContain('class="why"')
+    expect(sheet).toContain('class="why open"')
     expect(sheet).toContain('Carácter del pueblo')
     // una noticia abre la ficha con el valor de la página
     expect(pageById('diplomacy')!.render(s, 'sabines', ui())).toContain('data-faction="sabines"')

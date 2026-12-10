@@ -8,7 +8,9 @@ import { isRelevant, regions } from '../data/regions'
 import { resources, rules } from '../data/rules'
 import { resourceText, t } from '../data/text'
 import { eventText, modLine, regionName, wt, worldUi as ui_ } from '../data/text-world'
-import { allUnits, armyPower, legacyTroops, validateArmy, type ArmyState } from '../game/army'
+import { allUnits, armyPower, legacyTroops, relocateForce, validateArmy, type ArmyState, type Force } from '../game/army'
+import { heroById } from '../data/heroes'
+import { mapUi } from '../data/text-map'
 import { forumLevel, storageCaps } from '../game/city'
 import { sumMods, type Chronicle, type Mods, type RegionId } from '../game/contracts'
 import { normalizeDiplomacy, pactKinds, supportBonus, traitsOf, type DiplomacyState } from '../game/diplomacy'
@@ -19,12 +21,12 @@ import { chooseOption, describeEvent, initEvents, resolveEventsYear, type Events
 import type { State } from '../game/types'
 import {
   applyWorldEffects, claimRegion, distance, heldRegions, initWorld, resolveBattle, resolveWorldYear, strengthEstimate, validateWorld,
-  worldRules, type ForeignArmy, type WorldFacts, type WorldState,
+  route, worldRules, type ForeignArmy, type WorldFacts, type WorldState,
 } from '../game/world'
 import { eraBanner, eventArt, painted, resolveEventArt } from '../ui/art'
 import { effectLines, eventCard, parseChoice } from '../ui/event-panel'
 import { btn } from '../ui/format'
-import { mountMap, type MapData, type MapViewport } from '../ui/map-view'
+import { mountMap, type MapData, type MapViewport } from '../ui/map-lazy'
 import {
   eraIndex, globalMods, pageById, pendingDecisions, registerPage, registerSystem, sliceOf, withSlice,
   type BattleRequest, type PageResult, type UiContext,
@@ -174,7 +176,8 @@ const eraStats = (state: State): EraStats => {
   const average = state.journal.length ? state.journal.reduce((n, e) => n + e.happinessAfter, 0) / state.journal.length : 50
   return {
     era: eraIndex(state.year), regions: heldRegions(worldOf(state)).length, people: state.people, culture: culturePoints(state),
-    glory: state.glory, happiness: Math.round(average), objectives: 0,
+    glory: state.glory, happiness: Math.round(average),
+    objectives: Object.keys((state.systems.campaign as { claimed?: Record<string, number> } | undefined)?.claimed ?? {}).length,
   }
 }
 export function endFacts(state: State): EndFacts {
@@ -301,12 +304,41 @@ const openBattle = (request: BattleRequest, ui: UiContext): PageResult => {
 }
 
 // ── Páginas ─────────────────────────────────────────────────────────────────
+const mapForce = (f: Force) => ({
+  id: f.id, at: f.location, strength: Math.round(armyPower(f.units)), label: f.name, morale: f.morale, orders: f.orders,
+  general: f.general ? heroById[f.general]?.name : undefined,
+})
+/** Dónde está cada ficha del mapa (claves «f:», «a:», «s:» de map-view): sirve para animar lo que se ha movido desde la última vez. */
+export const mapUnitSnapshot = (state: State): Record<string, RegionId> => {
+  const slice = armySlice(state)
+  return {
+    ...Object.fromEntries(worldOf(state).armies.map(a => [`f:${a.id}`, a.at])),
+    ...Object.fromEntries((slice?.armies ?? []).map(a => [`a:${a.id}`, a.location])),
+    ...Object.fromEntries((slice?.fleets ?? []).map(f => [`s:${f.id}`, f.location])),
+  }
+}
+/** Lleva una fuerza propia a una región tuya por un camino tuyo (las flotas, a un puerto tuyo). El movimiento es inmediato; el mapa lo anima. */
+export function sendForce(state: State, forceId: string, region: RegionId): { state: State; name: string } | { error: string } {
+  const slice = armySlice(state)
+  const force = slice ? [...slice.armies, ...slice.fleets].find(f => f.id === forceId) : undefined
+  if (!slice || !force) return { error: mapUi.err.noForce }
+  if (force.location === region) return { error: mapUi.err.same }
+  const world = worldOf(state)
+  const fleet = slice.fleets.some(f => f.id === forceId)
+  if (world.regions[region].owner !== 'rome') return { error: mapUi.err.unsafe }
+  if (fleet && !regions[region].coast) return { error: mapUi.err.notCoast }
+  const path = route(force.location, region, true)
+  if (!path) return { error: mapUi.err.noRoute }
+  if (!fleet && path.some(id => world.regions[id].owner !== 'rome')) return { error: mapUi.err.unsafe }
+  return { state: withSlice(state, 'army', relocateForce(slice, forceId, region)), name: force.name }
+}
 function mapData(state: State, selected?: RegionId | null): MapData {
   const slice = armySlice(state)
   const era = eraIndex(state.year)
   return {
     year: state.year, era, world: worldOf(state), selected,
-    armies: slice?.armies.map(a => ({ id: a.id, at: a.location, strength: Math.round(armyPower(a.units)), label: a.name })),
+    armies: slice?.armies.map(mapForce),
+    fleetForces: slice?.fleets.map(mapForce),
     fleets: slice?.fleets.map(f => f.location),
     scouting: scoutingError(state), enemyStrength: id => campaignStrength(state, id),
     attitude: Object.fromEntries(Object.entries(diplomacySlice(state)?.relations ?? {}).map(([id, r]) => [id, r?.attitude ?? 0])),
@@ -344,8 +376,26 @@ registerPage({
     root.style.padding = '0'
     const known = value in regions ? value as RegionId : undefined
     const viewport = ui.view.mapViewport as MapViewport | undefined
-    const controller = mountMap(root, mapData(state, known), (action, region) => {
-      if (action === 'map-attack') {
+    const data = mapData(state, known)
+    const previous = ui.view.mapUnits as Record<string, RegionId> | undefined
+    ui.view.mapUnits = mapUnitSnapshot(state)
+    const controller = mountMap(root, previous ? { ...data, from: previous } : data, (action, target, extra) => {
+      const region = target as RegionId
+      if (action === 'map-send') {
+        if (worldOf(state).regions[region]?.owner === 'rome') {
+          const sent = sendForce(state, extra ?? '', region)
+          return done('error' in sent ? { toast: { message: sent.error, kind: 'error' } } : { state: sent.state, toast: { message: mapUi.moved(sent.name, regions[region].name), kind: 'ok' }, open: { page: 'map', value: region } })
+        }
+        ui.view.preferredCampaignForce = extra
+      }
+      if (action === 'map-force') {
+        if (!pageById('army')) return done({ toast: { message: ui_.noArmyPage, kind: 'error' } })
+        const fleet = !!armySlice(state)?.fleets.some(f => f.id === target)
+        ui.view.army = { tab: fleet ? 'fleets' : 'armies', selected: target, steps: (ui.view.army as { steps?: Record<string, number> } | undefined)?.steps ?? {} }
+        return done({ open: { page: 'army' } })
+      }
+      if (action === 'map-threat') return done({ open: { page: 'threat', value: target } })
+      if (action === 'map-attack' || action === 'map-send') {
         const request = attackRequest(state, region)
         if (request) ui.view.battleRequest = request
         done(request ? { open: { page: 'battle-force' } } : { toast: { message: ui_.badTarget, kind: 'error' } })

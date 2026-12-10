@@ -15,7 +15,7 @@ export const paintedManifest: Record<string, Set<string>> = {
   outcomes: set('crushing victory defeat disaster'),
   events: set('founding'),
   eras: set(''),
-  factions: set(''),
+  factions: set('etruscans latins sabines volsci samnites gauls italiots epirus carthage macedon seleucids ptolemies numidians iberians lusitanians illyrians pontus parthia germans britons dacians sassanids goths alamanni franks vandals huns palmyra gallicEmpire eastRome pirates'),
 }
 
 const split = (key: string): [string, string] => { const i = key.indexOf('/'); return [key.slice(0, i), key.slice(i + 1)] }

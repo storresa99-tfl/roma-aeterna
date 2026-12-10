@@ -10,12 +10,12 @@ import {
   applyBattle, globalMods, initSystems, pageById, pageForAction, pendingDecisions, registerPage, validateSystems,
   type BattleRequest, type UiContext,
 } from './registry'
-import type { MapAction } from '../ui/map-view'
+import type { MapAction } from '../ui/map-lazy'
 import { activePrices, applyEventEffects, attackRequest, endFacts, eventsOf, gameEnded, worldOf } from './world'
 
 let mapActions: ((action: MapAction, region: RegionId) => void) | undefined
-vi.mock('../ui/map-view', async original => ({
-  ...(await original<typeof import('../ui/map-view')>()),
+vi.mock('../ui/map-lazy', async original => ({
+  ...(await original<typeof import('../ui/map-lazy')>()),
   mountMap: (_root: unknown, _data: unknown, onAction: typeof mapActions) => {
     mapActions = onAction
     return { update() {}, select() {}, focus() {}, destroy() {} }
@@ -149,7 +149,8 @@ describe('sistema world + events', () => {
     expect(pendingDecisions(state)[0]).toMatchObject({ page: 'ending' })
     expect(pageById('ending')!.render(state, '', ui())).toContain('Roma sigue en pie')
     const closed = click(state, 'ending-close', '')!
-    expect(closed.close).toBe(true)
+    // Tras el epílogo se abre la puntuación de la campaña (src/systems/campaign.ts).
+    expect(closed.close || closed.open?.page === 'campaign').toBe(true)
     expect(pendingDecisions(closed.state!).some(p => p.page === 'ending')).toBe(false)
   })
 })

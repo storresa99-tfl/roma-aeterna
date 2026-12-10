@@ -1,0 +1,291 @@
+// Arnés del simulador: una partida real (motor, sistemas y páginas) manejada sin DOM.
+// Todo lo que hace el «jugador» pasa por las mismas funciones y páginas que la interfaz (dispatch, páginas del registro).
+import '../systems'
+import { navalTactics, stances, tacticIds, type TacticId } from '../data/tactics'
+import { units as unitData } from '../data/units'
+import { dispatch, GameError, startGame } from '../game/city'
+import type { Action, State } from '../game/types'
+import { advanceYear, eraOf } from '../game/year'
+import { describeEvent, type EventView } from '../game/events'
+import { resolveBattle, type BattleResult } from '../game/combat'
+import { countUnits, armyPower, legacyTroops, allUnits, type ArmyState } from '../game/army'
+import { heldRegions, type WorldState, type ForeignArmy } from '../game/world'
+import type { RegionId } from '../game/contracts'
+import { attackRequest, campaignStrength, defendRequest, endFacts, eventsOf, worldOf } from '../systems/world'
+import { pageById, pendingDecisions, seededRoll, type BattleRequest, type PageResult, type UiContext } from '../systems/registry'
+import { isRelevant } from '../data/regions'
+import type { BattleFlow } from '../ui/battle-panel'
+import { queueTech, availableTechs, type ResearchState } from '../game/research'
+import { withSlice } from '../systems/registry'
+import type { Era } from '../game/contracts'
+
+export type BattleLog = {
+  year: number
+  kind: 'attack' | 'defend'
+  region: RegionId
+  own: number
+  enemy: number
+  ratio: number
+  outcome: BattleResult['outcome']
+  ownLossPct: number
+  tactic: TacticId
+  won: boolean
+}
+export type Counters = {
+  actions: number
+  builds: number
+  upgrades: number
+  recruited: number
+  researchQueued: number
+  battlesWon: number
+  battlesLost: number
+  battlesDeclined: number
+  eventsResolved: number
+  revolts: number
+  festivals: number
+  lostRegions: number
+  armiesSpawned: number
+}
+
+export class Sim {
+  state: State
+  ui: UiContext
+  battles: BattleLog[] = []
+  counters: Counters = {
+    actions: 0, builds: 0, upgrades: 0, recruited: 0, researchQueued: 0, battlesWon: 0, battlesLost: 0, battlesDeclined: 0,
+    eventsResolved: 0, revolts: 0, festivals: 0, lostRegions: 0, armiesSpawned: 0,
+  }
+  /** Acciones hechas en el turno en curso (la política las suma; el bucle las lee y las pone a cero). */
+  turnActions = 0
+
+  constructor(public readonly seed: number) {
+    this.state = startGame(seed)
+    this.ui = { view: {}, year: this.state.year, era: this.era, roll: seededRoll(seed).roll }
+  }
+  get era(): Era { return eraOf(this.state.year) as Era }
+  get world(): WorldState { return worldOf(this.state) }
+  get army(): ArmyState { return this.state.systems.army as ArmyState }
+
+  private sync() {
+    this.ui.year = this.state.year
+    this.ui.era = this.era
+    this.ui.roll = seededRoll((this.seed ^ Math.imul(this.state.year, 2654435761)) >>> 0).roll
+  }
+  /** Pulsa un botón de una página real y aplica el estado que devuelva. */
+  click(page: string, action: string, value = ''): PageResult | undefined {
+    this.sync()
+    const def = pageById(page)
+    if (!def?.click) return undefined
+    const result = def.click(action, value, this.state, this.ui, {} as HTMLElement)
+    if (result?.state) this.state = result.state
+    return result
+  }
+  private ok(result: PageResult | undefined) {
+    return !!result && result.toast?.kind !== 'error'
+  }
+  private did(n = 1) { this.turnActions += n; this.counters.actions += n }
+
+  // ── Ciudad ────────────────────────────────────────────────────────────────
+  act(action: Action): boolean {
+    try {
+      this.state = dispatch(this.state, action)
+      this.did()
+      if (action.kind === 'build') this.counters.builds++
+      else if (action.kind === 'upgrade') this.counters.upgrades++
+      return true
+    } catch (error) {
+      if (error instanceof GameError) return false
+      throw error
+    }
+  }
+  setTax(index: number) {
+    if (index === this.state.tax) return
+    this.state = dispatch(this.state, { kind: 'tax', value: index })
+  }
+
+  // ── Investigación ─────────────────────────────────────────────────────────
+  research(prefer: readonly string[]) {
+    const slice = this.state.systems.research as ResearchState
+    let current = slice
+    let queued = 0
+    for (let guard = 0; guard < 6; guard++) {
+      const options = availableTechs(current, this.era, 0).filter(t => !t.naval)
+      if (!options.length || current.queue.length >= 3) break
+      const pick = options.sort((a, b) => prefer.indexOf(a.branch) - prefer.indexOf(b.branch) || a.cost - b.cost)[0]
+      try { current = queueTech(current, pick.id, this.era, 0) } catch { break }
+      queued++
+    }
+    if (queued) {
+      this.state = withSlice(this.state, 'research', current)
+      this.counters.researchQueued += queued
+      this.did(queued)
+    }
+  }
+
+  // ── Ejército ──────────────────────────────────────────────────────────────
+  /** Fuerza total propia (milicia heredada + guarnición + ejércitos), sin modificadores. */
+  power() {
+    const legacy = armyPower(legacyTroops(this.state.warriors, this.state.cavalry, this.state.garrison))
+    return legacy + armyPower(allUnits(this.army))
+  }
+  /** Soldados totales (milicia + sistema de ejército). */
+  soldiers() {
+    return this.state.warriors + this.state.cavalry + this.state.garrison + countUnits(allUnits(this.army))
+  }
+  recruit(unit: string, count: number): boolean {
+    if (count < 1) return false
+    this.ui.view.army = { tab: 'garrison', steps: { [`r:${unit}`]: count } }
+    const result = this.click('army', 'army-recruit', unit)
+    if (this.ok(result) && result?.state) {
+      this.counters.recruited += count
+      this.did()
+      return true
+    }
+    return false
+  }
+  /** Mejor unidad de una categoría que el juego deja reclutar ahora (la más fuerte primero). */
+  bestRecruitable(category: 'infantry' | 'cavalry' | 'ranged'): string | undefined {
+    const list = Object.values(unitData).filter(u => u.category === category && !u.tech?.startsWith('diplomacy.')).sort((a, b) => b.attack - a.attack)
+    for (const u of list) {
+      this.ui.view.army = { tab: 'garrison', steps: { [`r:${u.id}`]: 1 } }
+      this.sync()
+      const result = pageById('army')!.click!('army-recruit', u.id, this.state, this.ui, {} as HTMLElement)
+      if (result?.state && result.toast?.kind !== 'error') return u.id
+    }
+    return undefined
+  }
+
+  // ── Mapa y batalla ────────────────────────────────────────────────────────
+  /** Regiones atacables ahora, con su fuerza de campaña. */
+  targets() {
+    return (this.world.regions ? (Object.keys(this.world.regions) as RegionId[]) : [])
+      .filter(id => this.world.regions[id].owner !== 'rome' && isRelevant(id, this.era))
+      .flatMap(id => {
+        const request = attackRequest(this.state, id)
+        return request ? [{ id, request, strength: campaignStrength(this.state, id) }] : []
+      })
+      .sort((a, b) => a.strength - b.strength)
+  }
+  /**
+   * Abre una batalla por los botones reales, mira el informe de exploradores y elige la mejor táctica.
+   * Si la mejor razón esperada es menor que `minRatio`, se retira (como el jugador). Devuelve el resultado o undefined.
+   */
+  fight(request: BattleRequest, minRatio: number): BattleLog | undefined {
+    this.ui.view.battleRequest = request
+    this.click('battle', 'battle-next')
+    const session = this.ui.view.battle as { flow: BattleFlow } | undefined
+    if (!session) { this.counters.battlesDeclined++; delete this.ui.view.battleRequest; return undefined }
+    const flow = session.flow
+    let best: { tactic: TacticId; ratio: number } | undefined
+    const own = armyPower(flow.player.units)
+    const live = () => (this.ui.view.battle as { flow: BattleFlow }).flow
+    for (const tactic of tacticIds) {
+      if (flow.setup.naval !== navalTactics.includes(tactic)) continue
+      this.click('battle', 'battle-pick', tactic)
+      const now = live()
+      const picked = now.tactic === tactic && !now.error
+      now.error = undefined
+      if (!picked) continue
+      // Razón esperada: media de las tres posturas ponderada por lo que dicen los exploradores.
+      let ratio = 0
+      let weight = 0
+      for (const stance of stances) {
+        const w = flow.report.stances[stance]
+        ratio += w * resolveBattle({
+          player: now.player, enemy: now.setup.enemy, tactic, stance, terrain: now.setup.terrain,
+          walls: now.setup.walls, playerDefends: now.setup.playerDefends, roll: () => 0.5,
+        }).ratio
+        weight += w
+      }
+      ratio /= Math.max(1, weight)
+      if (!best || ratio > best.ratio) best = { tactic, ratio }
+    }
+    if (!best || best.ratio < minRatio) {
+      this.click('battle', 'battle-close')
+      delete this.ui.view.battle
+      this.counters.battlesDeclined++
+      return undefined
+    }
+    this.click('battle', 'battle-pick', best.tactic)
+    this.click('battle', 'battle-confirm')
+    const done = (this.ui.view.battle as { flow: BattleFlow } | undefined)?.flow
+    const result = done?.result
+    delete this.ui.view.battle
+    if (!result) return undefined
+    const won = result.outcome === 'crushing' || result.outcome === 'victory'
+    const log: BattleLog = {
+      year: this.state.year, kind: request.kind, region: request.region, own, enemy: request.enemy.strength, ratio: result.ratio,
+      outcome: result.outcome, ownLossPct: result.ownLossPct, tactic: best.tactic, won,
+    }
+    this.battles.push(log)
+    if (won) this.counters.battlesWon++
+    else this.counters.battlesLost++
+    this.did()
+    return log
+  }
+  defend(army: ForeignArmy, minRatio: number) {
+    return this.fight(defendRequest(army), minRatio)
+  }
+
+  // ── Decisiones pendientes ─────────────────────────────────────────────────
+  pending() { return pendingDecisions(this.state) }
+  /** Elige una opción de cada esdeveniment pendiente con la función de valoración dada. */
+  resolveEvents(score: (view: EventView['options'][number]) => number) {
+    for (let guard = 0; guard < 6; guard++) {
+      const events = eventsOf(this.state)
+      const pending = events.pending[0]
+      if (!pending) return
+      const view = describeEvent(pending, this.state.stock)
+      const options = view.options.filter(o => o.affordable)
+      if (!options.length) {
+        this.click('event', 'event-ack', pending.id)
+        return
+      }
+      const choice = options.sort((a, b) => score(b) - score(a))[0]
+      const result = this.click('event', 'event-choose', `${pending.id}/${choice.id}`)
+      if (!this.ok(result) || !result?.state) {
+        // Sin opciones válidas: se descarta para no bloquear el avance.
+        this.click('event', 'event-ack', pending.id)
+        return
+      }
+      this.counters.eventsResolved++
+      this.did()
+    }
+  }
+  resolveRevolt() {
+    if (!this.state.revolt) return
+    this.counters.revolts++
+    for (const choice of ['negotiate', 'concede', 'repress'] as const) {
+      try {
+        this.state = dispatch(this.state, { kind: 'resolve', choice })
+        this.did()
+        return
+      } catch (error) {
+        if (!(error instanceof GameError)) throw error
+      }
+    }
+    // Último recurso: nadie puede pagar ninguna salida.
+    this.state = { ...this.state, revolt: false }
+  }
+  threats() {
+    return this.world.armies.filter(a => a.siege > 0 && a.target === a.at && this.world.regions[a.at].owner === 'rome')
+  }
+
+  // ── Año ───────────────────────────────────────────────────────────────────
+  /** Avanza un año con el motor real. */
+  step() {
+    const before = this.world
+    const lostBefore = heldRegions(before).length
+    const idsBefore = new Set(before.armies.map(a => a.id))
+    this.state = advanceYear(this.state)
+    // El diario antiguo solo sirve a la interfaz: se vacía de crónica y noticias para que copiar el estado no cueste cada vez más.
+    const journal = this.state.journal
+    for (let i = Math.max(0, journal.length - 40); i < journal.length - 3; i++) { delete journal[i].news; delete journal[i].chronicle }
+    const after = this.world
+    this.counters.armiesSpawned += after.armies.filter(a => !idsBefore.has(a.id)).length
+    this.counters.lostRegions += Math.max(0, lostBefore - heldRegions(after).length)
+  }
+  get ended() {
+    return this.state.journal.at(-1)?.year === 476 || endFacts(this.state).held.length === 0 || this.state.people <= 0
+  }
+}

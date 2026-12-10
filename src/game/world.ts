@@ -5,6 +5,7 @@ import { regionIds } from './contracts'
 import type { Effects } from '../data/events'
 import { factionList, factionStrength, factions, isActive } from '../data/factions'
 import { isRelevant, landLinks, ord, ownerAt, regions, seaLinks, strengthAt, type Owner } from '../data/regions'
+import { rules } from '../data/rules'
 import { wt } from '../data/text-world'
 import type { Signal } from './types'
 
@@ -53,17 +54,17 @@ export type WorldOutcome = YearOutcome<WorldState> & { lost: RegionId[]; spawned
 export const worldRules = {
   /** Fracción de la distancia a su fuerza «objetivo» que recupera cada región al año. */
   growth: 0.1,
-  campaign: { strengthScale: 6.5, annualGrowth: 0.009, growthCap: 1.65, walls: 3 },
+  campaign: { strengthScale: 6.5, annualGrowth: 0.002, growthCap: 3, walls: 3 },
   /** Años de asedio tras los cuales, si nadie responde, la plaza se resuelve sola. */
   siegeYears: 2,
   /** Un ejército sin objetivo se disuelve tras tantos años. */
   idleYears: 10,
   /** Probabilidad anual base de enviar un ejército, según tendencia (§11). */
-  base: { aggressive: 0.06, merchant: 0.02, defensive: 0.01 },
+  base: { aggressive: 0.12, merchant: 0.02, defensive: 0.01 },
   hostility: 0.25,
   weakBonus: 0.08,
   /** Multiplica la probabilidad si el jugador es mucho más fuerte (> 2,5×). */
-  deterrence: 0.4,
+  deterrence: 0.85,
   /** Actitud a partir de la cual una potencia no ataca. */
   friendly: 50,
   maxChance: 0.6,
@@ -78,6 +79,9 @@ export const worldRules = {
   terrain: { city: 1.25, mountain: 1.2, hills: 1.1, river: 1.1, forest: 1.05, coast: 1, plain: 1, desert: 1 },
 } as const
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n))
+/** Puntos de ataque por unidad de fuerza de los datos (regiones, potencias, esdeveniments) en un año: escala × crecimiento con el tiempo. */
+export const campaignUnit = (year: number) =>
+  worldRules.campaign.strengthScale * Math.min(worldRules.campaign.growthCap, 1 + Math.max(0, year - rules.firstYear) * worldRules.campaign.annualGrowth)
 const diff = (facts: Pick<WorldFacts, 'difficulty'>) => worldRules.difficulty[facts.difficulty ?? 1]
 
 // ── Caminos ─────────────────────────────────────────────────────────────────
@@ -128,7 +132,7 @@ const nearestHeld = (world: WorldState, from: RegionId, sea: boolean) => {
 }
 const newArmy = (world: WorldState, faction: FactionId, strength: number, at: RegionId, year: number, target: RegionId | null, event: boolean): ForeignArmy => {
   const goal = target && world.regions[target].owner === 'rome' ? { id: target, path: route(at, target, factions[faction].navy) } : nearestHeld(world, at, factions[faction].navy)
-  const army: ForeignArmy = { id: world.nextArmy++, faction, strength: Math.max(1, Math.round(strength)), at, target: goal?.path ? goal.id : null, path: goal?.path ?? [],
+  const army: ForeignArmy = { id: world.nextArmy++, faction, strength: Math.max(1, Math.round(strength * campaignUnit(year))), at, target: goal?.path ? goal.id : null, path: goal?.path ?? [],
     origin: at, since: year, siege: 0, event }
   if (army.target && !army.path.length) army.siege = 1
   world.armies.push(army)
@@ -269,7 +273,7 @@ export function resolveWorldYear(ctx: YearContext, previous: WorldState, facts: 
     }
     if (!best || best.path.length > (f.navy ? rules.reach.sea : rules.reach.land)) continue
     const power = factionStrength(f.id, year)
-    const relative = facts.armyPower / Math.max(1, power)
+    const relative = facts.armyPower / Math.max(1, power * campaignUnit(year))
     let chance = rules.base[f.tendency] + rules.hostility * Math.max(0, -attitude) / 100
     chance = relative < 0.6 ? chance + rules.weakBonus : relative > 2.5 ? chance * rules.deterrence : chance
     chance = clamp(chance * diff(facts).chance * (1 - clamp(ctx.mods.diplomacy ?? 0, 0, 0.8)), 0, rules.maxChance)

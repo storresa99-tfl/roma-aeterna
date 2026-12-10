@@ -3,7 +3,7 @@ import { layout, slotAt, slotFor, type Slot as LayoutSlot } from '../data/layout
 import { initialStock, resources, rules, storage, taxBands, zeroStock } from '../data/rules'
 import type { Action, Building, Plot, State, Variant } from './types'
 import type { errors } from '../data/text'
-import { globalMods, initSystems } from '../systems/registry'
+import { eraIndex, globalMods, initSystems } from '../systems/registry'
 
 export type ErrorCode = keyof typeof errors
 export class GameError extends Error {
@@ -28,6 +28,25 @@ export const buildingMaintenance = (kind: BuildingKind, level: number) =>
   Math.round(buildings[kind].maintenance * level ** rules.maintenanceExponent)
 export const builderCount = (state: State) => rules.builders + Number(state.people >= rules.thirdBuilderPopulation) + Math.max(0, Math.floor(globalMods(state).builders ?? 0))
 export const forumLevel = (state: State) => state.buildings.find(b => b.kind === 'forum')!.level
+/** Nivel más alto ya terminado de un tipo de edificio (0 si no hay ninguno; una obra en curso no cuenta). */
+export const buildingLevel = (state: State, kind: BuildingKind | string) =>
+  state.buildings.reduce((n, b) => (b.kind as string) === kind ? Math.max(n, b.level) : n, 0)
+/** ¿Hay un edificio de ese tipo terminado, al menos del nivel indicado? */
+export const hasBuilding = (state: State, kind: BuildingKind | string, minLevel = 1) => buildingLevel(state, kind) >= minLevel
+/** Héroes que pueden estar en servicio a la vez: depende del nivel de la Estatua del héroe (0 = no se puede reclutar). */
+export const heroCap = (state: State) => {
+  const level = buildingLevel(state, 'statue')
+  return level < 1 ? 0 : 1 + Math.floor((level - 1) / 2)
+}
+/** Requisitos para empezar un edificio nuevo: época, edificios previos y nivel del Foro. */
+export function gate(state: State, kind: BuildingKind) {
+  const data = buildings[kind]
+  return {
+    era: { need: data.era, met: eraIndex(state.year) >= data.era },
+    needs: (data.needs ?? []).map(([need, level]) => ({ kind: need, level, met: hasBuilding(state, need, level) })),
+    forum: { need: data.minForum ?? 1, met: forumLevel(state) >= (data.minForum ?? 1) },
+  }
+}
 export const cost = (kind: BuildingKind, level: number) => {
   const values = zeroStock()
   for (const resource of resources) {
@@ -78,6 +97,12 @@ export function workError(state: State, kind: BuildingKind, level: number, build
   if (level > rules.buildingLevelLimit) return 'level'
   if (kind !== 'forum' && level > forumLevel(state)) return 'forum'
   if (!building && state.buildings.filter(b => b.kind === kind).length >= copyLimit(state, kind)) return 'copies'
+  if (!building) {
+    const g = gate(state, kind)
+    if (!g.era.met) return 'era'
+    if (!g.forum.met) return 'forum'
+    if (g.needs.some(n => !n.met)) return 'needs'
+  }
   if (!building) {
     const slot = nextSlot(state, kind)
     if (!slot) return 'plot'

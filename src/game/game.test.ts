@@ -5,7 +5,13 @@ import { lanes, nearestLanePoint, openLanes, walks } from '../data/lanes'
 import { footprintOf, layout, slotAt } from '../data/layout'
 import { initialStock, resources, rules, zeroStock } from '../data/rules'
 import { riverZ } from '../scene/river'
-import { copyLimit, cost, dispatch, duration, fits, forumLevel, nextSlot, plotOf, requirements, salvage, startGame, storageCaps, workError } from './city'
+import { buildingLevel, copyLimit, cost, dispatch, duration, fits, forumLevel, gate, hasBuilding, heroCap, nextSlot, plotOf, requirements, salvage, startGame, storageCaps, workError } from './city'
+import { withBuildings } from './test-state'
+import { buildingMods } from '../systems/city-effects'
+import { buildingGroups } from '../data/buildings'
+import { unlockText } from '../data/text-buildings'
+import { buildingText } from '../data/text'
+import { catalog } from '../ui/panels'
 import { decode, encode, Saves } from './save'
 import type { Plot, Signal, State } from './types'
 import { advanceYear, economy, eraOf, fastStop, morale, populationForecast } from './year'
@@ -316,7 +322,7 @@ describe('edificios con posiciones fijas', () => {
       expect(kinds.size, `${id} variedad`).toBeGreaterThanOrEqual(2)
     }
     expect(new Set(all.filter(a => a.slot.district === 'trastevere').map(a => a.kind))).toEqual(new Set(['house', 'farm', 'sawmill']))
-    expect(new Set(all.filter(a => a.slot.district === 'ostia').map(a => a.kind))).toEqual(new Set(['house', 'granary']))
+    expect(new Set(all.filter(a => a.slot.district === 'ostia').map(a => a.kind))).toEqual(new Set(['house', 'granary', 'port']))
     // Añadidos al final: ningún solar de un barrio antiguo viene después de uno de Trastevere u Ostia (los índices de las partidas no cambian).
     for (const kind of all.map(a => a.kind).filter((k, i, list) => list.indexOf(k) === i)) {
       const list = layout[kind]
@@ -464,5 +470,106 @@ describe('edificios con posiciones fijas', () => {
     }
     expect(migrated.buildings.map(b => [b.id, b.kind, b.level])).toEqual(v4.buildings.map(b => [b.id, b.kind, b.level]))
     expect(() => decode(JSON.stringify({ version: 5, state: v4 }))).toThrow('invalidSave')
+  })
+})
+
+describe('edificios de la segunda ola', () => {
+  const second: BuildingKind[] = ['barracks', 'stables', 'smithy', 'market', 'curia', 'academy', 'library', 'temple', 'statue', 'port', 'baths', 'aqueduct']
+  const rich = (state: State, year = -753): State => ({ ...state, year, stock: { wheat: 400, wood: 800, stone: 800, iron: 500, coins: 2000 } })
+  const upTo = (state: State, forum: number): State => { const n = structuredClone(state); n.buildings[0].level = forum; return n }
+
+  it('cada tipo tiene datos, texto, solares y una línea de «qué abre»', () => {
+    for (const kind of second) {
+      expect(buildingData[kind], kind).toBeDefined()
+      expect(buildingText[kind][0], kind).toBeTruthy()
+      expect(unlockText[kind], kind).toBeTruthy()
+      expect(layout[kind].length, kind).toBeGreaterThan(0)
+      expect(buildingGroups).toContain(buildingData[kind].group)
+    }
+    // El puerto solo se puede levantar en Ostia.
+    expect(layout.port.every(slot => slot.district === 'ostia')).toBe(true)
+  })
+
+  it('hasBuilding / buildingLevel solo cuentan edificios terminados', () => {
+    const state = startGame(1)
+    expect(hasBuilding(state, 'academy')).toBe(false)
+    expect(buildingLevel(state, 'forum')).toBe(1)
+    expect(hasBuilding(withBuildings(state, ['academy', 0]), 'academy')).toBe(false)
+    const built = withBuildings(state, ['academy', 3])
+    expect(hasBuilding(built, 'academy')).toBe(true)
+    expect(hasBuilding(built, 'academy', 3)).toBe(true)
+    expect(hasBuilding(built, 'academy', 4)).toBe(false)
+  })
+
+  it('las épocas, los edificios previos y el Foro bloquean la obra', () => {
+    const state = upTo(rich(startGame(1)), 8)
+    expect(workError(state, 'barracks', 1)).toBeUndefined()
+    expect(workError(state, 'smithy', 1)).toBe('era') // época 1 (509 a. C.)
+    expect(workError({ ...state, year: -500 }, 'smithy', 1)).toBe('needs') // pide Cuartel
+    expect(workError({ ...withBuildings(state, 'barracks'), year: -500 }, 'smithy', 1)).toBeUndefined()
+    expect(workError(state, 'stables', 1)).toBe('needs') // pide Cuartel nivel 2
+    expect(workError(withBuildings(state, ['barracks', 2]), 'stables', 1)).toBeUndefined()
+    expect(workError({ ...state, year: -200 }, 'library', 1)).toBe('needs') // pide Academia nivel 2
+    expect(gate({ ...state, year: -200 }, 'library').needs).toEqual([{ kind: 'academy', level: 2, met: false }])
+    expect(workError(upTo(rich(startGame(1), -200), 3), 'aqueduct', 1)).toBe('forum') // pide Foro 4
+    expect(workError({ ...upTo(rich(startGame(1), -200), 4), districts: districts.map(d => d.id) }, 'aqueduct', 1)).toBeUndefined()
+    expect(workError(upTo(rich(startGame(1), 0), 8), 'baths', 1)).toBe('needs')
+    expect(workError(upTo(rich(startGame(1), -753), 8), 'baths', 1)).toBe('era')
+  })
+
+  it('el Puerto solo existe en Ostia: pide barrio abierto y Mercado', () => {
+    const state = upTo(rich(startGame(1)), 8)
+    expect(workError(state, 'port', 1)).toBe('needs')
+    const market = withBuildings(state, 'market')
+    expect(workError(market, 'port', 1)).toBe('districtLocked')
+    expect(workError({ ...market, districts: districts.map(d => d.id) }, 'port', 1)).toBeUndefined()
+  })
+
+  it('construir un edificio nuevo ocupa su solar reservado', () => {
+    const state = upTo(rich(startGame(1)), 4)
+    const next = dispatch(state, { kind: 'build', building: 'barracks' })
+    expect(next.buildings.at(-1)).toMatchObject({ kind: 'barracks', level: 0, ...plotOf(layout.barracks[0]) })
+    expect(next.works).toHaveLength(1)
+  })
+
+  it('la Estatua del héroe fija cuántos héroes caben en servicio', () => {
+    expect(heroCap(startGame(1))).toBe(0)
+    expect(heroCap(withBuildings(startGame(1), ['statue', 1]))).toBe(1)
+    expect(heroCap(withBuildings(startGame(1), ['statue', 2]))).toBe(1)
+    expect(heroCap(withBuildings(startGame(1), ['statue', 3]))).toBe(2)
+    expect(heroCap(withBuildings(startGame(1), ['statue', 5]))).toBe(3)
+  })
+
+  it('los efectos por nivel suman las copias terminadas y se frenan en el tope', () => {
+    expect(buildingMods(startGame(1))).toEqual({})
+    const state = withBuildings(startGame(1), ['temple', 3], ['curia', 2], ['temple', 0])
+    const mods = buildingMods(state)
+    expect(mods.happiness).toBeCloseTo(0.8 * 3, 5)
+    expect(mods.influence).toBeCloseTo(0.4 * 2, 5)
+    expect(buildingMods(withBuildings(startGame(1), ['temple', 25])).happiness).toBeCloseTo(0.8 * 10, 5)
+  })
+
+  it('las partidas v5 sin edificios nuevos cargan igual y las nuevas se guardan y recuperan', () => {
+    const old = startGame(9)
+    expect(decode(JSON.stringify({ version: 5, state: old })).buildings).toEqual(old.buildings)
+    const modern = withBuildings(old, ['barracks', 2], ['academy', 1])
+    modern.districts.push('forum')
+    const back = decode(encode(modern))
+    expect(back.buildings.map(b => [b.kind, b.level])).toEqual(modern.buildings.map(b => [b.kind, b.level]))
+  })
+
+  it('el catálogo agrupa por Economía, Militar y Cívico y explica qué abre cada edificio', () => {
+    const html = catalog(upTo(rich(startGame(1)), 8))
+    for (const [group, title] of [['economy', 'Economía'], ['military', 'Militar'], ['civic', 'Cívico']]) {
+      expect(html).toContain(`data-group="${group}"`)
+      expect(html).toContain(`<h3>${title}</h3>`)
+    }
+    for (const kind of second) expect(html, kind).toContain(`data-kind="${kind}"`)
+    expect(html).toContain(unlockText.statue)
+    // Bloqueado por época y por requisito, con el motivo a la vista.
+    expect(html).toMatch(/Disponible en la época: República temprana/)
+    expect(html).toMatch(/Requiere Cuartel, nivel 2/)
+    expect(html).not.toContain('data-action="build" data-value="smithy"')
+    expect(html).toContain('data-action="build" data-value="barracks"')
   })
 })

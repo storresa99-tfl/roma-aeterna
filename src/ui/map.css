@@ -29,7 +29,9 @@
 .map .map-svg:active { cursor: grabbing; }
 .map .map-svg path, .map .map-svg use, .map .map-svg text { pointer-events: none; }
 .map .map-svg .map-cell, .map .map-svg .map-region, .map .map-svg .map-region * { pointer-events: auto; }
-.map .map-svg .map-region .map-label, .map .map-svg .map-region .map-glyph, .map .map-svg .map-region .map-flag * { pointer-events: none; }
+.map .map-svg .map-region .map-label, .map .map-svg .map-region .map-glyph { pointer-events: none; }
+.map .map-svg .map-unit, .map .map-svg .map-unit * { pointer-events: auto; }
+.map .map-svg .map-unit .u-sh, .map .map-svg .map-unit .u-ring { pointer-events: none; }
 
 /* Mar y costa: franja de aguas someras, tinta sepia y lavado interior ocre */
 .map .map-shallow use { fill: none; stroke: var(--map-shallow); stroke-linejoin: round; }
@@ -73,7 +75,6 @@
   .map-river, .map-coast, .map-trees, .map-peaks, .map-seanames, .map-rangenames, .map-rivernames) { display: none !important; }
 
 /* Territorios: lavado radial suave del color del dueño (degradado por región), recortado a la tierra; zonas de toque invisibles */
-.map .map-tint { stroke: none; }
 .map .map-cell { fill: transparent; stroke: none; cursor: pointer; }
 .map .map-outline { fill: var(--focus); fill-opacity: .1; stroke: var(--focus); stroke-width: 2.6; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .map .map-outline-glow { fill: none; stroke: #fff; stroke-opacity: .65; stroke-width: 6; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
@@ -97,11 +98,6 @@
   paint-order: stroke; stroke: var(--map-halo); stroke-width: 3.6px; stroke-linejoin: round;
 }
 .map .map-label.off { display: none; }
-.map .map-flag path { stroke: var(--map-ink); stroke-width: 1; }
-.map .map-flag.foreign path { fill: var(--map-foe); }
-.map .map-flag.mine path { fill: var(--map-own); }
-.map .map-flag text { fill: var(--map-ink); font: 700 11px system-ui, sans-serif; paint-order: stroke; stroke: var(--map-halo); stroke-width: 3px; }
-.map .map-ship path { fill: #f1e7d0; stroke: var(--map-ink); stroke-width: 1; }
 
 .map .map-hud { position: absolute; top: .6rem; right: calc(.6rem + var(--safe-right)); display: grid; gap: .4rem; }
 .map .map-hud button {
@@ -128,14 +124,14 @@
   display: inline-flex; align-items: center; gap: .3rem; min-height: 1.9rem; padding: .15rem .6rem; border-radius: 1rem; font-size: .875rem; line-height: 1;
   background: var(--subtle); border: 1px solid var(--line); color: var(--ink);
 }
-.map .map-chip svg { width: 1.05rem; height: 1.05rem; flex: none; }
+.map .map-chip svg { --ic: var(--ic-sm); flex: none; }
 .map .map-chip b { font-weight: 700; }
 .map .map-chip.gold { color: var(--accent-ink); border-color: var(--line-gold); background: color-mix(in srgb, var(--gold) 18%, var(--surface-hi, #fff)); font-weight: 700; }
 .map .map-chip.good { color: var(--good); border-color: color-mix(in srgb, var(--good) 45%, transparent); background: var(--good-bg); }
 .map .map-chip.bad { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 45%, transparent); background: var(--bad-bg); }
 .map .map-chip.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); background: var(--warn-bg); }
 .map .map-strength { display: flex; align-items: center; gap: .55rem; }
-.map .map-strength svg { width: 1.3rem; height: 1.3rem; flex: none; color: var(--muted); }
+.map .map-strength svg { --ic: var(--ic-md); flex: none; color: var(--muted); }
 .map .map-strength b { min-width: 3.4rem; text-align: right; font-variant-numeric: tabular-nums; }
 .map .map-bar { flex: 1; height: .6rem; border-radius: .4rem; background: var(--subtle); border: 1px solid var(--line); overflow: hidden; }
 .map .map-bar i { display: block; height: 100%; width: var(--v); border-radius: inherit; background: var(--good); }
@@ -190,3 +186,51 @@
 .events.chronicle { margin: .4rem 0 0; padding-left: 1.1rem; }
 .events.chronicle .good { color: var(--benefit); }
 .events.chronicle .bad { color: var(--danger); }
+
+/* Territorios: lavado del color del dueño, banda interior de frontera (cada región pinta la suya) y filete de oro en las fronteras de Roma */
+.map .map-t { stroke: none; }
+.map .map-bd { fill: none; stroke-width: 4; stroke-linejoin: round; stroke-linecap: round; opacity: .8; vector-effect: non-scaling-stroke; }
+.map .map-bd.rome { stroke-width: 5; opacity: .95; }
+.map .map-bd.free { stroke-width: 2.4; stroke-dasharray: 5 4; opacity: .55; }
+.map .map-gold { fill: none; stroke: var(--map-own); stroke-width: 1; stroke-linejoin: round; stroke-linecap: round; opacity: .9; vector-effect: non-scaling-stroke; }
+.map .map-fr { fill: none; stroke-width: 1.2; stroke-dasharray: 2 5; stroke-linecap: round; opacity: .5; vector-effect: non-scaling-stroke; }
+
+/* Pintura de alta resolución por teselas (scripts/map-tiles.mjs): se funden sobre la base al cargar */
+.map .map-hi { display: none; }
+.map.map-painted .map-hi { display: inline; }
+.map .map-tile { opacity: 0; transition: opacity .3s ease; }
+.map .map-tile.on { opacity: 1; }
+.map .map-svg image { pointer-events: none; }
+
+/* Fichas de ejércitos y flotas (gouache: asta, banderín del dueño, escudo o vela) */
+.map.map-far { --us: .72; }
+.map .map-unit { cursor: pointer; outline: none; transform-box: view-box; filter: drop-shadow(0 1px 1px #0006); }
+.map .u-hit { fill: transparent; }
+.map .u-ring { fill: none; stroke: var(--focus); stroke-width: 2.4; opacity: 0; }
+.map .map-unit.sel .u-ring, .map .map-unit.moving .u-ring, .map .map-unit:focus-visible .u-ring { opacity: 1; }
+.map .u-sh { fill: #0003; }
+.map .u-pole { fill: none; stroke: var(--ink); stroke-width: 1.7; stroke-linecap: round; }
+.map .u-ban { fill: var(--c); stroke: var(--ink); stroke-width: .9; stroke-linejoin: round; }
+.map .u-shd { fill: #f4e9cc; stroke: var(--ink); stroke-width: 1.1; stroke-linejoin: round; }
+.map .map-unit.foe .u-shd { fill: var(--c); }
+.map .u-gly { fill: none; stroke: var(--ink); stroke-width: 1.8; stroke-linecap: round; }
+.map .map-unit.foe .u-gly { stroke: #f4e9cc; }
+.map .u-hull { fill: #8a5a2c; stroke: var(--ink); stroke-width: 1; stroke-linejoin: round; }
+.map .u-sail { fill: #f4e9cc; stroke: var(--ink); stroke-width: .9; stroke-linejoin: round; }
+.map .u-siege circle { fill: #b3282c; stroke: #fff; stroke-width: 1.1; }
+.map .u-siege path { fill: #ffd27a; stroke: none; }
+.map .u-more circle { fill: var(--ink); stroke: #f4e9cc; stroke-width: 1; }
+.map .u-more text { fill: #fff; font: 700 8.5px system-ui, sans-serif; text-anchor: middle; }
+
+/* Asedio: aro rojo que late alrededor de la plaza y distintivo de espadas */
+.map .map-siege-ring { fill: none; stroke: #b3282c; stroke-width: 2.4; stroke-dasharray: 4 3; animation: map-siege 1.6s ease-in-out infinite; }
+.map .map-siege-ico circle { fill: #b3282c; stroke: #fff; stroke-width: 1.2; }
+.map .map-siege-ico path { fill: none; stroke: #fff; stroke-width: 1.7; stroke-linecap: round; }
+@keyframes map-siege { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .map .map-siege-ring { animation: none; opacity: .9; } .map .map-tile { transition: none; } }
+
+/* Elegir destino: las regiones se marcan con borde discontinuo y la ficha pide un toque */
+.map.map-moving .map-region:not(.cur) .map-dot { stroke: var(--focus); stroke-width: 3; stroke-dasharray: 2.5 2; }
+.map .map-moving .map-hint { margin: 0; color: var(--muted); }
+.map .map-actions.map-sends { flex-wrap: wrap; }
+.map .map-actions.map-sends button { flex: 1 1 9rem; }

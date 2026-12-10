@@ -8,7 +8,7 @@ import { senateRules } from '../data/politics'
 import { curveAt, regions } from '../data/regions'
 import { dipText, uiText } from '../data/text-politics'
 import { allUnits, armyPower, countUnits, legacyTroops, type ArmyState, type Force } from '../game/army'
-import { storageCaps } from '../game/city'
+import { buildingLevel, hasBuilding, heroCap, storageCaps } from '../game/city'
 import type { Era, FactionId, Mods, RegionId } from '../game/contracts'
 import {
   atWar, diplomacyMods, ensureActors, normalizeDiplomacy, registerBattle, relationOf, resolveDiplomacyYear, startDiplomacy, validateDiplomacy,
@@ -23,8 +23,11 @@ import {
   type Facts, type SenateResult, type SenateState,
 } from '../game/senate'
 import type { State } from '../game/types'
+import { gateText } from '../data/text-buildings'
+import { buildNotice } from '../ui/building-gate'
 import { diplomacyPanel, handleDiploAction, type DipEnv, type DipView } from '../ui/diplomacy-panel'
 import { handleHeroAction, heroesPanel, type HeroEnv } from '../ui/heroes-panel'
+import { reconcileGenerals } from '../game/generals'
 import { handleSenateAction, senatePanel, type SenateEnv } from '../ui/senate-panel'
 import { applyEventEffects } from './world'
 import {
@@ -198,6 +201,7 @@ registerSystem({
   },
   pending: state => {
     const y = lastYear(state)
+    if (heroCap(state) <= sliceOf<HeroesState>(state, 'heroes').recruited.length) return []
     return sliceOf<HeroesState>(state, 'heroes').available.filter(id => heroById[id]?.appears === y && state.glory >= heroById[id].glory)
       .map(id => ({ page: 'heroes', value: '', label: heroById[id].name }))
   },
@@ -226,7 +230,7 @@ function tabOf(v: { tab?: string; seen?: string }, value: string, fallback: stri
 /* — Héroes — */
 type HeroView = { open?: string }
 const heroEnv = (state: State, v: HeroView): HeroEnv => ({
-  year: state.year, glory: state.glory, open: v.open,
+  year: state.year, glory: state.glory, open: v.open, statue: { level: buildingLevel(state, 'statue'), cap: heroCap(state) },
   targets: {
     general: forcesOf(state).map(f => ({ id: f.id, label: f.name })),
     governor: ownedRegions(state).filter(id => id !== 'roma').map(id => ({ id, label: regionName(id) })),
@@ -252,15 +256,24 @@ function abilityResult(state: State, r: HeroResult): PageResult {
 registerPage({
   id: 'heroes', prefixes: ['hero-'],
   title: () => uiText.heroes.title,
-  render: (state, _value, ui) => heroesPanel(sliceOf<HeroesState>(state, 'heroes') ?? emptyHeroes(), heroEnv(state, view<HeroView>(ui, 'heroes', {}))),
+  render: (state, _value, ui) => {
+    // La pantalla de héroes muestra por sí misma el aviso de la Estatua y deshabilita reclutar/resucitar sin ella o con el cupo lleno.
+    return heroesPanel(sliceOf<HeroesState>(state, 'heroes') ?? emptyHeroes(), heroEnv(state, view<HeroView>(ui, 'heroes', {})))
+  },
   click: (action, value, state, ui) => {
     if (!has(state, 'heroes')) return undefined
     const v = view<HeroView>(ui, 'heroes', {})
+    if (action === 'hero-recruit') {
+      const cap = heroCap(state)
+      if (cap === 0) return toast(gateText.noStatue, false)
+      if (sliceOf<HeroesState>(state, 'heroes').recruited.length >= cap) return toast(gateText.heroCap(cap), false)
+    }
     const r = handleHeroAction(sliceOf<HeroesState>(state, 'heroes'), action, value, heroEnv(state, v))
     if (action === 'hero-open') { v.open = r.open; return {} }
     if (!r.ok) return toast(r.message, false)
     if (action === 'hero-ability') return abilityResult(state, r)
-    return { state: { ...withSlice(state, 'heroes', r.slice), glory: state.glory - (r.spent ?? 0) }, ...toast(r.message, true) }
+    // El rol de general sincroniza el mando de los ejércitos (game/generals.ts).
+    return { state: reconcileGenerals({ ...withSlice(state, 'heroes', r.slice), glory: state.glory - (r.spent ?? 0) }), ...toast(r.message, true) }
   },
 })
 
@@ -285,12 +298,14 @@ registerPage({
   render: (state, value, ui) => {
     const v = view<SenateView>(ui, 'senate', {})
     const s = { ...sliceOf<SenateState>(state, 'senate'), influence: state.influence }
-    return senatePanel(s, senateEnv(state, ui, tabOf(v, value, 'state')))
+    const lock = hasBuilding(state, 'curia') ? '' : buildNotice('curia', gateText.noCurie, 'Construir la Curia')
+    return lock + senatePanel(s, senateEnv(state, ui, tabOf(v, value, 'state')))
   },
   click: (action, value, state, ui) => {
     if (!has(state, 'senate')) return undefined
     const v = view<SenateView>(ui, 'senate', {})
     if (action === 'senate-tab') { v.tab = value; return {} }
+    if (!hasBuilding(state, 'curia')) return toast(gateText.noCurie, false)
     const slice = { ...sliceOf<SenateState>(state, 'senate'), influence: intInfluence(state.influence) }
     return senateOutcome(state, handleSenateAction(slice, action, value, senateEnv(state, ui, v.tab ?? 'state')))
   },
@@ -319,6 +334,7 @@ registerPage({
     if (action === 'diplo-why') { v.why = !v.why; return {} }
     if (action === 'diplo-more') { v.more = !v.more; return {} }
     if (action === 'diplo-fides') { v.fides = !v.fides; return {} }
+    if (action === 'diplo-sort') { v.sort = value as DipView['sort']; return {} }
     const [f, step, third] = value.split('/')
     let command = action, val = value
     if (action === 'diplo-war' || (action === 'diplo-act' && step === 'declareWar')) {

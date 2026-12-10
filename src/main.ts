@@ -9,7 +9,7 @@ import { districtText, eraText, errors, resourceText, t } from './data/text'
 import { dispatch, GameError, startGame } from './game/city'
 import { decode, encode, Saves, type StorageStatus } from './game/save'
 import type { Action, Plot, Slot, State, Stop } from './game/types'
-import { advanceYear, eraOf, fastStop, morale } from './game/year'
+import { advanceYear, defaultFastReasons, eraOf, fastStop, morale } from './game/year'
 import type { cityView } from './scene/city-view'
 import { btn, delta, num, percent } from './ui/format'
 import { icon, type Icon } from './ui/icons'
@@ -19,9 +19,15 @@ import { goalText } from './data/text-politics'
 import type { SenateState } from './game/senate'
 import { pendingCampaign, timedPolicyNews } from './systems/world'
 import { newsList } from './ui/news'
+import { honoursHtml } from './ui/campaign-chip'
+import { floatHtml } from './ui/reports-float'
+import { syncReports } from './systems/reports'
 import { tipText, tutorialUi } from './data/text-tutorial'
 import { createTutorial } from './ui/tutorial'
 import { browserStore, markTipSeen } from './ui/tutorial-state'
+import { applyUpdate, onPwaChange, promptInstall, registerPwa } from './pwa'
+import { settingsPanel } from './ui/settings'
+import { powerSaver } from './ui/settings-power'
 
 /* Secciones del menú «Más». `page` = hoja ya existente en renderSheet; sin `page` se muestra «Próximamente».
  * Para conectar una sección nueva basta con darle `page` (y añadir esa hoja en renderSheet). */
@@ -36,11 +42,13 @@ const sections: Record<string, { label: string; icon: Icon; page?: string; note:
   provinces: { label: 'Provincias', icon: 'provinces', note: 'Gobierna los territorios conquistados.' },
   heroes: { label: 'Héroes', icon: 'hero', note: 'Cónsules y generales legendarios.' },
   howto: { label: tutorialUi.howto, icon: 'info', note: tutorialUi.howtoNote },
+  campaign: { label: 'Campaña', icon: 'laurel', note: 'Hitos por época y transiciones.' },
+  reports: { label: 'Informes', icon: 'scroll', note: 'Batallas, obras y noticias.' },
   journal: { label: t.journal, icon: 'journal', page: 'journal', note: '' },
   slots: { label: t.games, icon: 'save', page: 'slots', note: '' },
   settings: { label: t.settings, icon: 'settings', page: 'settings', note: '' },
 }
-const moreOrder = ['howto', 'academy', 'senate', 'diplomacy', 'trade', 'provinces', 'heroes', 'journal', 'slots', 'settings']
+const moreOrder = ['howto', 'campaign', 'reports', 'academy', 'senate', 'diplomacy', 'trade', 'provinces', 'heroes', 'journal', 'slots', 'settings']
 const moreGrid = () => `<div class="more-grid">${moreOrder.map(id => {
   const s = sections[id]
   const live = !!(s.page || pageById(id) || id === 'howto')
@@ -68,7 +76,7 @@ app.innerHTML = `<div class="game">
   <header class="masthead">
     <div class="brand"><span class="brand-mark">${icon('laurel')}</span><h1>${t.name}</h1></div>
     <div class="calendar"></div>
-    <div class="resources"></div><div class="objective"></div>
+    <div class="resources"></div><div class="objective"></div><div class="honours"></div>
     <div class="tools">${btn(t.settings, 'settings', '', 'icon-button settings-button', 'settings')}</div>
   </header>
   <div class="workspace">
@@ -79,6 +87,7 @@ app.innerHTML = `<div class="game">
       ${btn(t.focus, 'camera', '', 'icon-button camera-button', 'target')}</div>
       <div class="stage-bottom"><span class="gesture">${t.gestures}</span><div class="stage-actions"></div></div>
       <div class="fast-status" role="status" hidden></div>
+      <div class="floaters"></div>
     </section>
     <aside class="inspector"></aside>
   </div>
@@ -134,7 +143,7 @@ const tutorial = createTutorial({ root: game, before: () => { if (dialog.open) c
 /** Consejo de primera visita: se pinta arriba de la hoja la primera vez que se abre cada página registrada. */
 function paintTip() {
   tipBox.hidden = !tipPage
-  tipBox.innerHTML = tipPage ? `<aside class="tip-card" role="note"><img src="${import.meta.env.BASE_URL}art/heroes/romulo.webp" alt="" width="40" height="40">
+  tipBox.innerHTML = tipPage ? `<aside class="tip-card" role="note"><img src="${import.meta.env.BASE_URL}art/heroes/romulo.webp" alt="" width="40" height="40" loading="lazy" decoding="async">
     <strong>${tutorialUi.tip}</strong><p>${tipText[tipPage]}</p>${btn(tutorialUi.gotIt, 'tip-dismiss', tipPage, 'quiet')}</aside>` : ''
 }
 function showTip(page: string) {
@@ -151,7 +160,9 @@ function offerTutorial() {
 let scene: ReturnType<typeof cityView> | undefined
 async function loadScene() {
   try {
-    const { cityView: createView } = await import('./scene/city-view')
+    const { cityView: createView, setLowPower } = await import('./scene/city-view')
+    setLowPower(powerSaver.get())
+    powerSaver.listen(setLowPower)
     scene = createView(get('#scene'), selectPlot)
     scene.setNight(dark)
     scene.setObscured(dialog.open)
@@ -220,6 +231,8 @@ function render(paintSheet = true) {
     'metric', r, 'resource', r)).join('') + btn(
       `<small class="sr">${t.happiness}</small><strong>${percent(morale(state).score)}</strong>`,
       'metric', 'happiness', 'resource', 'happy')
+  get('.honours').innerHTML = honoursHtml(state)
+  get('.floaters').innerHTML = floatHtml(state, !!uiView.chipOpen)
   get('.inspector').innerHTML = overview(state)
   get('.stage-actions').innerHTML = `<span class="save-indicator"></span>`
   updateStatus()
@@ -288,9 +301,7 @@ function renderSheet() {
     import: [`${t.import} · ${t.slot} ${value}`, () =>
       `<p>${t.importWarn}</p><textarea aria-label="${t.paste}" placeholder="${t.paste}" spellcheck="false"></textarea>
        ${btn(t.confirmImport, 'confirm-import', value, 'primary')}`],
-    settings: [t.settings, () => `
-      <label class="control check-control">${t.theme} <input type="checkbox" data-change="theme" ${dark ? 'checked' : ''}></label>
-      <label class="control">${t.fastLimit} <input type="number" inputmode="numeric" min="1" max="${rules.fastYears}" value="${state.fastLimit}" data-change="limit"></label>`],
+    settings: [t.settings, () => settingsPanel({ dark, saver: powerSaver.get(), fastLimit: state.fastLimit, fastMax: rules.fastYears })],
     resume: [t.resumed, () => `<div class="notice"><strong>${t.monthless(state.year)} · ${eraText[eraOf(state.year)]}</strong>
       <p>${num(state.people)} ${t.population.toLowerCase()} · ${state.works.length ? t.work : t.ready}</p></div>
       ${btn(t.journal, 'journal', '', 'quiet', 'journal')}`],
@@ -349,7 +360,7 @@ function selectPlot(plot: Plot) {
 async function turn(fast: boolean) {
   if (!ready || running) return
   if (state.revolt) { open('revolt'); return }
-  const unresolvedEvent = pendingDecisions(state).find(decision => decision.page === 'event')
+  const unresolvedEvent = pendingDecisions(state).find(decision => decision.page === 'event' || decision.page === 'campaign-step')
   if (unresolvedEvent) { open(unresolvedEvent.page, unresolvedEvent.value); return }
   advance = undefined
   close()
@@ -360,7 +371,8 @@ async function turn(fast: boolean) {
   let count = 0
   try {
     do {
-      state = advanceYear(state)
+      const previous = state
+      state = syncReports(advanceYear(state))
       count++
       const pending = save()
       render()
@@ -372,7 +384,7 @@ async function turn(fast: boolean) {
       if (!fast) break
       const report = state.journal.at(-1)!
       const decisions = pendingDecisions(state).filter(d => d.page !== 'heroes')
-      const stops = fastStop(report, count, state.fastLimit)
+      const stops = fastStop(report, count, state.fastLimit, { reasons: defaultFastReasons, before: previous, after: state })
       if (!stops.length && decisions.length) { advance = { count, stops: [{ kind: 'choice' }] }; break }
       if (stops.length) { advance = { count, stops }; break }
       await new Promise(resolve => setTimeout(resolve, 210))
@@ -422,16 +434,19 @@ app.addEventListener('click', async event => {
       open(action, value)
       break
     case 'more': open('more'); break
-    case 'map': case 'army': case 'academy': case 'senate': case 'diplomacy': case 'trade': case 'provinces': case 'heroes': {
+    case 'map': case 'army': case 'academy': case 'senate': case 'diplomacy': case 'trade': case 'provinces': case 'heroes': case 'campaign': case 'reports': {
       const target = sections[action]
       if (pageById(action)) open(action, value)
       else if (target.page) open(target.page, value)
       else open('soon', action)
       break
     }
+    case 'chip-toggle': uiView.chipOpen = !uiView.chipOpen; get('.floaters').innerHTML = floatHtml(state, !!uiView.chipOpen); break
     case 'close': close(); break
     case 'howto': open('howto'); break
     case 'replay-tutorial': close(); tutorial.start(0); break
+    case 'install-app': void promptInstall().then(() => { if (sheet?.page === 'settings') renderSheet() }); break
+    case 'update-app': applyUpdate(); break
     case 'tip-dismiss': tipPage = undefined; paintTip(); break
     case 'end': void turn(false); break
     case 'fast': void turn(true); break
@@ -479,6 +494,7 @@ app.addEventListener('change', event => {
   switch (node.dataset.change) {
     case 'tax': apply({ kind: 'tax', value: Number(node.value) }); break
     case 'limit': apply({ kind: 'limit', value: Number(node.value) }); break
+    case 'saver': powerSaver.set(node.checked); break
     case 'theme':
       dark = node.checked
       game.dataset.theme = dark ? 'dark' : 'light'
@@ -517,4 +533,6 @@ async function init() {
     open('slots')
   }
 }
+registerPwa()
+onPwaChange(() => { if (dialog.open && sheet?.page === 'settings') renderSheet() })
 void init()

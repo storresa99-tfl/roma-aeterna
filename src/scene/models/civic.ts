@@ -17,6 +17,18 @@ export function forum(c: Ctx) {
   k.box(0, 0.1, 0.5, 5.0, 0.03, 5.2, mix(p.paving, 1.1), { ao: 0, jit: 0.02 })
   for (let i = 0; i < 4; i++) k.box(-2.4 + i * 1.6, 0.1, 3.05, 0.9, 0.03, 0.3, mix(p.paving, 0.88), { ao: 0 })
   if (temple) {
+    const grand = c.era >= 3
+    // From the late Republic a basilica flanks the temple, and from the Empire an arch and a honorific column stand in the square.
+    if (grand) {
+      basilica(c, -2.85, -0.4)
+      if (c.era >= 4) {
+        triumphalArch(c, -0.6, 4.55)
+        k.box(3.1, 0.1, 3.9, 0.4, 0.3, 0.4, p.marble, { mat: 'stone', ao: 0.1 })
+        k.cyl(3.1, 0.4, 3.9, 0.13, 1.5, p.marble, { sides: 6, taper: 0.9, mat: 'stone', ao: 0.12 })
+        P.statue(k, 3.1, 1.9, 3.9, 0.6, p.gold, 0.3)
+      }
+    }
+    k.at(grand ? 0.9 : 0, 0, 0, 0, () => {
     // podium, cella, colonnade and pediment
     const steps = [[5.2, 4.8, 0.16], [4.8, 4.4, 0.16], [4.4, 4.0, 0.14]]
     let y = 0.1
@@ -35,7 +47,7 @@ export function forum(c: Ctx) {
     for (const sx of [-1, 0, 1]) k.cone(sx * 2.0, top + 0.28, 2.15, 0.12, 0.34, p.gold, { sides: 4, ao: 0, mat: 'glaze' })
     P.door(k, 0, y, 0.33, 0, 0.9, 1.3, p.door, p.stoneLight)
     // flanking shops and statues
-    for (const sx of [-1, 1]) {
+    for (const sx of grand ? [] : [-1, 1]) {
       const t = shell(c, 1.2, 1.3, 0.95, mix(wall, 0.95), { x: sx * 2.6, z: -2.5, y: 0.1 })
       roofOn(c, sx * 2.6, t, -2.5, 1.2, 1.3, 0.55, 'tile', wall)
       P.statue(k, sx * 2.75, 0.1, 2.55, 1.2, p.marble, -sx * 0.6)
@@ -47,7 +59,9 @@ export function forum(c: Ctx) {
     fire(c, 2.45, 0.1 + 0.42, 3.0, 0.9)
     P.pot(k, -1.3, 0.1, 3.0, 1.3)
     P.pot(k, 1.3, 0.1, 3.0, 1.3, P.green.flower2)
-    c.smoke = [-2.45, 0.1 + 0.9, 3.0]
+    if (grand) for (const sx of [-1, 1]) P.banner(k, sx * 2.55, 0.1, 1.5, 2.3, sx < 0 ? p.accent : 0x3f6e8a, p.gold)
+    })
+    c.smoke = [grand ? -1.55 : -2.45, 0.1 + 0.9, 3.0]
     return
   }
   // timber-and-thatch royal hall
@@ -95,6 +109,47 @@ export function forum(c: Ctx) {
   stakes(c, -3.0, -1.2, -2.7, 1.1, 0.28, 0.1)
   stakes(c, 1.2, 3.0, -2.7, 1.1, 0.28, 0.1)
   if (level % 8 > 3) P.sack(k, 0.5, 0.1, 2.9, 1.1)
+}
+
+/** Basilica (era 3+): long hall with a raised nave, a lower aisle roof and an open arcade towards the square (+x). */
+function basilica(c: Ctx, x: number, z: number) {
+  const { k, p, v } = c
+  const wall = mix(p.walls[v], 1.02)
+  const w = 1.7
+  const d = 5.0
+  const marble = c.era >= 4
+  k.at(x, 0, z, 0, () => {
+    k.box(0, 0.1, 0, w + 0.3, 0.14, d + 0.3, p.stoneLight, { mat: 'stone', ao: 0.25 })
+    // nave (taller) and a side aisle towards the square
+    const top = shell(c, w * 0.75, d, 1.45, wall, { x: -0.18, y: 0.24, plinth: 0 })
+    roofOn(c, -0.18, top, 0, w * 0.75, d, 0.55, 'tile', wall)
+    k.box(0.52, 0.24, 0, 0.46, 0.8, d - 0.2, mix(wall, 0.95), { ao: 0.25 })
+    k.wedge(0.5, 1.04, 0, d, 0.3, 0.7, p.tiles[v], { ry: -Math.PI / 2, ao: 0.1, jit: 0.08 })
+    for (let i = 0; i < 5; i++) {
+      const zz = -d / 2 + 0.3 + i * (d - 0.6) / 4
+      if (marble) P.column(k, 0.86, 0.24, zz, 0.07, 0.9, p.marble, false)
+      else k.cyl(0.86, 0.24, zz, 0.06, 0.88, p.stoneLight, { sides: 5, mat: 'stone' })
+    }
+    k.box(0.86, 1.12, 0, 0.22, 0.1, d - 0.1, p.stoneLight, { mat: 'stone', ao: 0.05 })
+    for (let i = 0; i < 3; i++) k.box(-0.18, top - 0.55, -d / 2 + 0.9 + i * 1.6, 0.8, 0.28, 0.04, 0x2c2420, { ao: 0, ry: Math.PI / 2 })
+    P.door(k, 0.35, 0.24, d / 2 - 0.02, 0, 0.5, 0.78, p.door, p.stoneLight)
+  })
+}
+
+/** Honorific arch standing in the square (era 4+). */
+function triumphalArch(c: Ctx, x: number, z: number) {
+  const { k, p } = c
+  k.at(x, 0.1, z, 0, () => {
+    for (const sx of [-1, 1]) {
+      k.box(sx * 0.62, 0, 0, 0.5, 1.45, 0.7, p.marble, { mat: 'stone', ao: 0.15 })
+      k.box(sx * 0.62, 1.45, 0, 0.58, 0.07, 0.76, p.stoneLight, { mat: 'stone', ao: 0 })
+    }
+    k.box(0, 1.0, 0, 0.74, 0.5, 0.7, p.marble, { mat: 'stone', ao: 0.1 })
+    k.box(0, 1.5, 0, 1.9, 0.3, 0.8, p.marble, { mat: 'stone', ao: 0.1 })
+    k.box(0, 1.8, 0, 1.2, 0.34, 0.6, p.stoneLight, { mat: 'stone', ao: 0.1 })
+    for (const sx of [-1, 1]) k.cone(sx * 0.9, 1.8, 0, 0.1, 0.26, p.gold, { sides: 4, ao: 0, mat: 'glaze' })
+    k.box(0, 2.14, 0, 0.36, 0.2, 0.3, p.gold, { mat: 'glaze', ao: 0 })
+  })
 }
 
 /** Under construction: foundation, scaffold, stacked materials. `size` is the plot width in tiles. */

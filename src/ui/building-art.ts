@@ -117,7 +117,103 @@ function wall(tier: Tier) {
     ${rect(52, 62, 2, 18, '#4a3626')}${poly('54,62 70,67 54,72', '#a8352a')}${rect(308, 62, 2, 18, '#4a3626')}${poly('310,62 326,67 310,72', '#a8352a')}`
 }
 
-const scenes: Record<BuildingKind, (t: Tier) => string> = { forum, house, farm, sawmill, quarry, granary, wall }
+// ── Edificios de la segunda ola: escenas sencillas con las mismas piezas (tres niveles de grandeza). ──
+const pediment = (x: number, w: number, y: number, h: number) => poly(`${x - 6},${y} ${x + w / 2},${y - h} ${x + w + 6},${y}`, 'url(#roof)')
+const flag = (x: number, y: number, color = '#a8352a') => `${rect(x, y, 2, 22, '#4a3626')}${poly(`${x + 2},${y} ${x + 18},${y + 5} ${x + 2},${y + 10}`, color)}`
+function barracks(tier: Tier) {
+  const hut = (x: number, w: number) => `${rect(x, 112, w, 38, C.wood)}${poly(`${x - 6},112 ${x + w / 2},88 ${x + w + 6},112`, 'url(#thatch)')}${rect(x + w / 2 - 8, 126, 16, 24, C.door)}`
+  const palisade = (n: number) => Array.from({ length: n }, (_, i) => poly(`${20 + i * 14},${150} ${20 + i * 14},112 ${25 + i * 14},104 ${30 + i * 14},112 ${30 + i * 14},150`, 'url(#wood)', `stroke="${C.woodDark}" stroke-width=".7"`)).join('')
+  if (tier === 0) return `${palisade(8)}${hut(150, 60)}${flag(256, 100)}${tree(326, 150, .9)}`
+  if (tier === 1) return `${rect(40, 96, 280, 54, 'url(#stone)')}${rect(36, 90, 288, 7, C.stoneLight)}${hut(80, 70)}${hut(210, 70)}${flag(176, 66)}${rect(160, 106, 40, 44, C.door)}`
+  return `${rect(20, 90, 320, 60, 'url(#stone)')}${rect(14, 82, 332, 8, C.stoneLight)}${Array.from({ length: 16 }, (_, i) => rect(18 + i * 20, 72, 12, 11, C.stoneLight, `stroke="${C.stoneDark}" stroke-width=".8"`)).join('')}
+    ${rect(140, 70, 80, 80, 'url(#stone)')}<path d="M158 150V112a22 22 0 0 1 44 0V150Z" fill="#241a12"/>${flag(60, 50)}${flag(290, 50)}${flag(176, 40)}`
+}
+function stables(tier: Tier) {
+  const horse = (x: number, y: number, s = 1) => `<g transform="translate(${x} ${y}) scale(${s})">${rect(-14, -14, 26, 12, '#6b4326')}${rect(-14, -2, 4, 14, '#6b4326')}${rect(6, -2, 4, 14, '#6b4326')}
+    ${poly('10,-14 22,-24 26,-18 14,-10', '#6b4326')}${rect(-18, -16, 6, 3, '#2b1c10')}</g>`
+  const barn = (x: number, w: number, h: number) => `${rect(x, 150 - h, w, h, C.wood)}${pediment(x, w, 150 - h, 28)}${rect(x + 10, 150 - h + 12, w - 20, h - 12, C.woodDark, 'opacity=".5"')}`
+  const fence = (x0: number, x1: number) => `${rect(x0, 130, x1 - x0, 3, C.woodLight)}${rect(x0, 140, x1 - x0, 3, C.woodLight)}${Array.from({ length: Math.floor((x1 - x0) / 20) + 1 }, (_, i) => rect(x0 + i * 20, 124, 3, 26, C.woodDark)).join('')}`
+  if (tier === 0) return `${barn(210, 80, 44)}${fence(40, 200)}${horse(100, 150, 1.1)}${tree(332, 150, .9)}`
+  if (tier === 1) return `${barn(190, 120, 52)}${fence(30, 180)}${horse(80, 150)}${horse(130, 150, .9)}${tree(334, 150)}`
+  return `${barn(150, 190, 60)}${rect(160, 80, 170, 4, C.woodDark)}${fence(20, 140)}${horse(60, 150)}${horse(100, 150, .9)}${horse(300, 150, .8)}${flag(240, 54)}${tree(14, 150)}`
+}
+function smithy(tier: Tier) {
+  const anvil = (x: number, y: number) => `${rect(x, y, 26, 7, '#3f3f46')}${rect(x + 8, y + 7, 10, 12, '#2d2d33')}${rect(x + 2, y + 19, 22, 4, '#2d2d33')}${poly(`${x + 26},${y} ${x + 38},${y + 3} ${x + 26},${y + 6}`, '#3f3f46')}`
+  const forge = (x: number, w: number, h: number) => `${rect(x, 150 - h, w, h, 'url(#stone)')}${poly(`${x - 6},${150 - h} ${x + w / 2},${150 - h - 24} ${x + w + 6},${150 - h}`, 'url(#roof)')}
+    ${rect(x + w - 22, 150 - h - 34, 14, 30, C.stoneDark)}${rect(x + 10, 150 - 26, 26, 26, '#1c130c')}${circle(x + 23, 150 - 13, 8, '#e8793a', 'opacity=".85"')}`
+  const smoke = (x: number, y: number) => `<g fill="#cfcfcf" opacity=".6">${circle(x, y, 7, 'inherit')}${circle(x + 6, y - 12, 9, 'inherit')}${circle(x + 2, y - 26, 11, 'inherit')}</g>`
+  if (tier === 0) return `${forge(160, 70, 42)}${anvil(100, 126)}${smoke(220, 70)}${tree(320, 150, .9)}`
+  if (tier === 1) return `${forge(140, 110, 54)}${anvil(84, 126)}${smoke(244, 60)}${sacks(290, 146, 3)}${tree(336, 150, .9)}`
+  return `${forge(110, 160, 66)}${rect(70, 110, 40, 40, C.wood)}${anvil(40, 128)}${smoke(250, 46)}${smoke(150, 56)}${sacks(300, 146, 6)}${flag(300, 70, '#3f3f46')}`
+}
+function market(tier: Tier) {
+  const stall = (x: number, w: number, color: string) => `${rect(x, 112, 3, 38, C.woodDark)}${rect(x + w - 3, 112, 3, 38, C.woodDark)}
+    ${poly(`${x - 4},112 ${x + w + 4},112 ${x + w},96 ${x},96`, color)}${rect(x + 4, 132, w - 8, 18, C.woodLight)}${circle(x + 14, 128, 5, '#c95b3a')}${circle(x + w - 14, 128, 5, '#d6b24a')}`
+  if (tier === 0) return `${stall(120, 60, '#b9553b')}${stall(200, 60, '#d8bd86')}${sacks(60, 146, 3)}${tree(326, 150, .9)}`
+  if (tier === 1) return `${rect(60, 144, 240, 6, C.marbleShade)}${stall(70, 58, '#b9553b')}${stall(140, 58, '#d8bd86')}${stall(210, 58, '#6a8f5b')}${tree(330, 150)}${tree(24, 150, .9)}`
+  return `${rect(30, 146, 300, 6, C.marbleShade)}${columns(50, 310, 9, 92, 146, 7)}${rect(40, 82, 280, 11, C.marbleShade)}${poly('36,82 180,48 324,82', 'url(#roof)')}
+    ${stall(96, 54, '#b9553b')}${stall(200, 54, '#6a8f5b')}${flag(176, 28, '#a8352a')}`
+}
+function curia(tier: Tier) {
+  const steps = (x: number, w: number, n: number) => Array.from({ length: n }, (_, i) => rect(x - i * 5, 142 + i * 4 - n * 4 + 4, w + i * 10, 4, i % 2 ? C.marbleShade : C.marble)).join('')
+  if (tier === 0) return `${rect(116, 96, 128, 54, 'url(#plaster)')}${pediment(116, 128, 96, 30)}${rect(166, 114, 28, 36, C.door)}${steps(120, 120, 2)}${tree(54, 150)}`
+  if (tier === 1) return `${steps(80, 200, 3)}${rect(92, 84, 176, 58, 'url(#plaster)')}${pediment(92, 176, 84, 36)}${columns(104, 256, 4, 90, 142, 8)}${rect(164, 104, 32, 38, C.door)}${tree(40, 150)}${tree(326, 150)}`
+  return `${steps(60, 240, 4)}${rect(76, 70, 208, 70, 'url(#plaster)')}${pediment(76, 208, 70, 40)}${columns(90, 270, 6, 78, 140, 9)}${rect(160, 96, 40, 44, C.door)}${flag(176, 8)}${circle(180, 52, 8, C.gold, 'stroke="#a8812d"')}`
+}
+function academy(tier: Tier) {
+  const scroll = (x: number, y: number) => `${rect(x, y, 22, 9, '#efe2c0', 'stroke="#a8935f" stroke-width=".8"')}${circle(x, y + 4.5, 4.5, '#d9c38e')}${circle(x + 22, y + 4.5, 4.5, '#d9c38e')}`
+  if (tier === 0) return `${rect(120, 108, 120, 42, 'url(#plaster)')}${poly('112,110 180,70 248,110', 'url(#roof)')}${rect(166, 120, 28, 30, C.door)}${scroll(140, 134)}${tree(300, 150)}`
+  if (tier === 1) return `${rect(84, 100, 192, 50, 'url(#plaster)')}${columns(96, 264, 6, 100, 150, 7)}${poly('78,100 180,62 282,100', 'url(#roof)')}${rect(160, 116, 40, 34, C.door)}${scroll(104, 140)}${tree(40, 150)}${tree(326, 150)}`
+  return `${rect(60, 96, 240, 54, 'url(#plaster)')}${columns(76, 284, 8, 90, 150, 8)}${poly('52,96 180,52 308,96', 'url(#roof)')}${circle(180, 72, 9, C.gold, 'stroke="#a8812d"')}${rect(160, 112, 40, 38, C.door)}
+    ${rect(24, 110, 28, 40, C.marble)}${poly('20,110 38,92 56,110', 'url(#roof)')}${rect(308, 110, 28, 40, C.marble)}${poly('304,110 322,92 340,110', 'url(#roof)')}${scroll(90, 138)}`
+}
+function library(tier: Tier) {
+  const shelf = (x: number, y: number, w: number) => `${rect(x, y, w, 26, C.woodDark)}${Array.from({ length: Math.floor(w / 6) }, (_, i) => rect(x + 2 + i * 6, y + 3, 4, 20, ['#a8352a', '#2f5a7a', '#6a8f5b', '#d6b24a'][i % 4])).join('')}`
+  if (tier === 0) return `${rect(124, 104, 112, 46, 'url(#plaster)')}${pediment(124, 112, 104, 28)}${rect(166, 118, 28, 32, C.door)}${shelf(60, 124, 40)}${tree(310, 150)}`
+  if (tier === 1) return `${rect(96, 98, 168, 52, 'url(#plaster)')}${pediment(96, 168, 98, 34)}${columns(108, 252, 4, 102, 150, 7)}${rect(164, 114, 32, 36, C.door)}${shelf(40, 124, 46)}${shelf(274, 124, 46)}`
+  return `${rect(68, 92, 224, 58, 'url(#plaster)')}${pediment(68, 224, 92, 42)}${columns(82, 278, 7, 96, 150, 8)}${rect(160, 110, 40, 40, C.door)}${circle(180, 68, 8, C.gold)}${shelf(20, 124, 44)}${shelf(296, 124, 44)}${tree(8, 150)}`
+}
+function temple(tier: Tier) {
+  const steps = (x: number, w: number, n: number, y: number) => Array.from({ length: n }, (_, i) => rect(x - i * 6, y + i * 5, w + i * 12, 5, i % 2 ? C.marbleShade : C.marble)).join('')
+  if (tier === 0) return `${steps(110, 140, 2, 134)}${columns(124, 236, 4, 96, 134, 7)}${rect(116, 88, 128, 9, C.marbleShade)}${poly('110,88 180,60 250,88', 'url(#roof)')}${tree(300, 150)}${tree(56, 150, .9)}`
+  if (tier === 1) return `${steps(84, 192, 3, 128)}${columns(98, 262, 6, 82, 128, 8)}${rect(90, 72, 180, 11, C.marbleShade)}${poly('84,72 180,38 276,72', 'url(#roof)')}${circle(180, 60, 8, C.gold, 'stroke="#a8812d"')}${tree(40, 150)}${tree(326, 150)}`
+  return `${steps(60, 240, 4, 124)}${columns(78, 282, 8, 70, 124, 9)}${rect(68, 58, 224, 12, C.marbleShade)}${poly('60,58 180,18 300,58', 'url(#roof)')}${circle(180, 42, 10, C.gold, 'stroke="#a8812d"')}
+    ${rect(20, 100, 24, 50, C.marble)}${circle(32, 92, 8, C.marble)}${rect(316, 100, 24, 50, C.marble)}${circle(328, 92, 8, C.marble)}`
+}
+function statue(tier: Tier) {
+  const hero = (x: number, base: number, s: number) => `<g transform="translate(${x} ${base}) scale(${s})">${rect(-5, -40, 10, 26, C.marble)}${circle(0, -46, 6, C.marble)}${poly('-14,-38 -5,-40 -5,-18 -14,-14', C.marbleShade)}
+    ${rect(8, -62, 2, 30, '#8a8a92')}${poly('9,-64 14,-56 4,-56', '#8a8a92')}${rect(-7, -16, 14, 4, C.marbleShade)}</g>`
+  const plinth = (x: number, w: number, h: number) => `${rect(x, 150 - h, w, h, 'url(#plaster)')}${rect(x - 4, 150 - h - 4, w + 8, 5, C.marbleShade)}${rect(x - 6, 146, w + 12, 5, C.marbleShade)}`
+  if (tier === 0) return `${plinth(160, 40, 26)}${hero(180, 120, 1.4)}${tree(300, 150, .9)}${tree(60, 150, .9)}`
+  if (tier === 1) return `${rect(90, 144, 180, 6, C.marbleShade)}${plinth(156, 48, 38)}${hero(180, 108, 1.7)}${tree(310, 150)}${tree(50, 150)}`
+  return `${rect(60, 144, 240, 6, C.marbleShade)}${rect(80, 138, 200, 6, C.marble)}${plinth(150, 60, 52)}${hero(180, 98, 2.1)}${columns(96, 264, 2, 100, 138, 8)}${flag(300, 90, '#a8352a')}${flag(46, 90, '#a8352a')}`
+}
+function port(tier: Tier) {
+  const water = `<path d="M0 138H360V200H0Z" fill="#4e7e96" opacity=".9"/><path d="M0 142Q40 136 80 142T160 142T240 142T320 142T360 140" stroke="#cfe3ea" stroke-width="1.5" fill="none" opacity=".7"/>`
+  const ship = (x: number, y: number, s = 1) => `<g transform="translate(${x} ${y}) scale(${s})">${poly('0,0 80,0 70,16 12,16', '#6b4326')}${rect(38, -44, 3, 44, C.woodDark)}${poly('41,-44 41,-8 70,-14 66,-40', '#efe2c0', 'stroke="#a8935f" stroke-width=".8"')}</g>`
+  const quay = (x: number, w: number) => `${rect(x, 132, w, 10, C.stone)}${rect(x, 142, w, 8, C.stoneDark)}${Array.from({ length: Math.floor(w / 18) }, (_, i) => rect(x + 6 + i * 18, 118, 4, 14, C.woodDark)).join('')}`
+  const crates = (x: number) => `${rect(x, 116, 16, 16, C.woodLight, `stroke="${C.woodDark}" stroke-width=".8"`)}${rect(x + 18, 122, 14, 10, C.wood)}`
+  if (tier === 0) return `${water}${quay(20, 150)}${ship(190, 120)}${crates(60)}${tree(330, 150, .9)}`
+  if (tier === 1) return `${water}${quay(10, 200)}${ship(200, 118, 1.1)}${crates(50)}${crates(110)}${rect(250, 76, 6, 56, C.woodDark)}${rect(224, 76, 48, 4, C.woodDark)}`
+  return `${water}${quay(0, 250)}${ship(220, 116, 1.2)}${ship(120, 150, .8)}${crates(40)}${crates(90)}${rect(20, 70, 6, 62, C.woodDark)}${rect(0, 70, 50, 4, C.woodDark)}
+    ${rect(280, 70, 26, 80, 'url(#stone)')}${rect(276, 66, 34, 6, C.stoneLight)}${circle(293, 58, 7, '#f5c243')}`
+}
+function baths(tier: Tier) {
+  const pool = (x: number, y: number, w: number) => `${rect(x, y, w, 10, '#58a4bf')}${rect(x, y, w, 3, '#9fd3e2')}`
+  if (tier === 0) return `${rect(124, 106, 112, 44, 'url(#plaster)')}${poly('116,108 180,76 244,108', 'url(#roof)')}${rect(168, 122, 24, 28, C.door)}${pool(44, 140, 70)}${tree(310, 150)}`
+  if (tier === 1) return `${rect(88, 96, 184, 54, 'url(#plaster)')}<path d="M126 96a54 54 0 0 1 108 0Z" fill="url(#roof)"/>${rect(166, 118, 28, 32, C.door)}${pool(20, 140, 62)}${pool(280, 140, 60)}${tree(340, 150, .9)}`
+  return `${rect(52, 98, 256, 52, 'url(#plaster)')}<path d="M110 98a70 70 0 0 1 140 0Z" fill="url(#roof)"/>${circle(180, 22, 6, C.gold)}${columns(64, 296, 7, 102, 150, 8)}${rect(160, 118, 40, 32, C.door)}${pool(10, 142, 46)}${pool(304, 142, 46)}`
+}
+function aqueduct(tier: Tier) {
+  const arches = (x0: number, n: number, w: number, top: number) => `${rect(x0, top, w * n, 150 - top, 'url(#stone)')}${Array.from({ length: n }, (_, i) => `<path d="M${x0 + i * w + 6} 150V${top + 44}a${w / 2 - 6} ${w / 2 - 6} 0 0 1 ${w - 12} 0V150Z" fill="#cfe0e6" opacity=".55"/>`).join('')}${rect(x0 - 4, top - 5, w * n + 8, 7, C.stoneLight)}`
+  if (tier === 0) return `${arches(100, 3, 52, 96)}${rect(100, 86, 156, 4, '#58a4bf')}${tree(310, 150)}${tree(50, 150, .9)}`
+  if (tier === 1) return `${arches(60, 5, 48, 80)}${rect(60, 70, 240, 4, '#58a4bf')}${tree(330, 150, .9)}`
+  return `${arches(0, 6, 60, 64)}${rect(0, 54, 360, 4, '#58a4bf')}${rect(300, 40, 40, 10, C.stoneLight)}${tree(350, 150, .8)}`
+}
+
+const scenes: Record<BuildingKind, (t: Tier) => string> = {
+  forum, house, farm, sawmill, quarry, granary, wall, barracks, stables, smithy, market, curia, academy, library, temple, statue, port, baths, aqueduct,
+}
 let counter = 0
 
 /** Full illustration with sky, hills and ground. `scale` only affects the sun/clouds detail. */

@@ -62,9 +62,11 @@ describe('campaña desde el mapa', () => {
       action(state, view, 'battle-force', 'campaign-send', 'garrison')
       return render(state, view, 'battle')
     }
-    const first = launch()
+    // Las ilustraciones SVG llevan ids únicos por llamada: se comparan sin ellos.
+    const stable = (html: string) => html.replace(/ id="ra[^"]*"/g, '').replace(/url\(#ra[^)]*\)/g, 'url(#)').replace(/href="#ra[^"]*"/g, 'href="#"').replace(/aria-labelledby="ra[^"]*"/g, '')
+    const first = stable(launch())
     expect(action(state, view, 'battle', 'battle-close')).toEqual({ open: { page: 'map', value: 'latium' } })
-    expect(launch()).toBe(first)
+    expect(stable(launch())).toBe(first)
     expect(action(state, view, 'map', 'map-open', 'veii')?.open).toEqual({ page: 'map', value: 'veii' })
     expect(intelligenceSeed(state.seed, state.year, 'latium', false)).not.toBe(intelligenceSeed(state.seed, state.year + 1, 'latium', false))
     expect(campaignStrength({ ...state, year: state.year + 30 }, 'latium')).toBeGreaterThan(campaignStrength(state, 'latium'))

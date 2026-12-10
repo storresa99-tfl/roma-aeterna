@@ -113,7 +113,7 @@ function garrisonTab(slice: ArmyState, view: ArmyView, env: ArmyEnv) {
     const v = clampN(stepOf(view, `g:${id}`), 0, n)
     const base = retrainCost(id, Math.max(1, v))
     const up = base ? Object.fromEntries(Object.entries(base).map(([key, amount]) =>
-      [key, Math.ceil(amount * (1 + (env.mods.recruitCost ?? 0)))])) as Partial<Stock> : undefined
+      [key, Math.ceil(amount * Math.max(0, 1 + (env.mods.recruitCost ?? 0)))])) as Partial<Stock> : undefined
     const blocked = u.upgradesTo ? unitLockText(units[u.upgradesTo], env) || (up && !canAfford(env.stock, up) ? errorText.stock : '') : ''
     return `<article class="card unit-row"><div class="unit-head"><span class="badge-icon">${unitIcons[u.category]}</span>
       <div><h3>${name(id)}</h3><p>${categoryText[u.category]} · ${num(n)}</p></div></div>

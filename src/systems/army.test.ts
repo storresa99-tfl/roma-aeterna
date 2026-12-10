@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import '../systems'
 import { startGame } from '../game/city'
+import { withBuildings } from '../game/test-state'
 import { advanceYear } from '../game/year'
 import { initSystems, pageById, registerSystem, registeredSystems, seededRoll, type BattleOutcome, type BattleRequest, type PageResult, type UiContext } from './registry'
 import type { State } from '../game/types'
@@ -25,8 +26,18 @@ describe('sistema del ejército', () => {
     expect(slice(initSystems(old))).toBeDefined()
   })
 
+  it('sin Cuartel no se recluta infantería', () => {
+    const s = startGame(1)
+    const u = ui()
+    pageById('army')!.render(s, '', u)
+    click('army', s, u, 'army-tab', 'recruit')
+    const res = click('army', s, u, 'army-recruit', 'curiaWarrior')
+    expect(res?.state).toBeUndefined()
+    expect(res?.toast?.kind).toBe('error')
+  })
+
   it('recluta en 753 a. C. por clics: gasta recursos y encola unidades', () => {
-    let s = startGame(1)
+    let s = withBuildings(startGame(1), 'barracks')
     const u = ui()
     pageById('army')!.render(s, '', u)
     const r = click('army', s, u, 'army-tab', 'recruit')

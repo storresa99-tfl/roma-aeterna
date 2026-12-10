@@ -1,7 +1,7 @@
-import { buildings } from '../data/buildings'
+import { buildings, type BuildingKind } from '../data/buildings'
 import { districts } from '../data/districts'
 import { eras, productivityBands, resources, rules, taxBands, zeroStock } from '../data/rules'
-import { buildingMaintenance, forumLevel, GameError, storageCaps } from './city'
+import { builderCount, buildingMaintenance, forumLevel, GameError, storageCaps, workError } from './city'
 import { eraText } from '../data/text'
 import { sortNews, yearNews } from './news'
 import type { Building, Signal, State, Stop, YearReport } from './types'
@@ -30,7 +30,7 @@ export function economy(state: State) {
   const soldiers = state.warriors + state.cavalry + state.garrison + systemSoldiers(state)
   const workers = Math.max(0, state.people - soldiers)
   let jobs = 0
-  const administration = Math.round(state.people * rules.administrationPerPerson)
+  const administration = Math.round(state.people * rules.administrationPerPerson * (1 + state.people / rules.administrationScale))
   let upkeep = soldiers * rules.upkeepPerSoldier + administration
   const base = zeroStock()
   for (const b of state.buildings) {
@@ -151,10 +151,36 @@ export function advanceYear(previous: State, signals: readonly Signal[] = []): S
   return state
 }
 
-export function fastStop(report: YearReport, count: number, limit: number): Stop[] {
-  const choices = report.stops.filter(s =>
+/** Motivos que el jugador puede pedir además de los de siempre (decisión, ejército enemigo, revuelta, trigo o denarios a cero, final). */
+export const fastReasons = ['work', 'research', 'full', 'zero'] as const
+export type FastReason = typeof fastReasons[number]
+/** Por omisión el avance rápido pide «poder actuar»: es el motivo que corta menos y evita dejar a los constructores parados. */
+export const defaultFastReasons: readonly FastReason[] = ['work']
+
+/** ¿Hay un constructor libre y algo que se pueda pagar y empezar ahora (obra nueva o mejora)? */
+export function workAvailable(state: State): boolean {
+  if (state.revolt || state.works.length >= builderCount(state)) return false
+  const kinds = Object.keys(buildings) as BuildingKind[]
+  return kinds.some(kind => kind !== 'forum' && !workError(state, kind, 1)) ||
+    state.buildings.some(b => b.level >= 1 && !workError(state, b.kind, b.level + 1, b))
+}
+
+export type FastAsk = {
+  /** Motivos extra elegidos por el jugador (por omisión ninguno: se conserva el comportamiento anterior). */
+  reasons?: readonly FastReason[]
+  /** Estado antes y después del año: «poder actuar» solo corta cuando antes no se podía y ahora sí. */
+  before?: State
+  after?: State
+}
+export function fastStop(report: YearReport, count: number, limit: number, ask: FastAsk = {}): Stop[] {
+  const choices: Stop[] = report.stops.filter(s =>
     s.kind === 'choice' || s.kind === 'revolt' || s.kind === 'hostileArmy' ||
     s.kind === 'subjectRevolt' || s.kind === 'end' ||
     (s.kind === 'zero' && (s.resource === 'wheat' || s.resource === 'coins')))
+  const reasons = ask.reasons ?? []
+  if (reasons.includes('research')) choices.push(...report.stops.filter(s => s.kind === 'research'))
+  if (reasons.includes('full')) choices.push(...report.stops.filter(s => s.kind === 'full'))
+  if (reasons.includes('zero')) choices.push(...report.stops.filter(s => s.kind === 'zero' && !choices.includes(s)))
+  if (reasons.includes('work') && ask.before && ask.after && !workAvailable(ask.before) && workAvailable(ask.after)) choices.push({ kind: 'work' })
   return choices.length ? choices : count >= limit ? [{ kind: 'limit' }] : []
 }

@@ -98,10 +98,10 @@ describe('tácticas', () => {
 })
 
 describe('desenlaces', () => {
-  it('reparte los desenlaces por bandas del cociente (≥1,5, 1,0–1,5, 0,7–1,0, <0,7)', () => {
-    const results = [50, 80, 125, 200].map(n => battle(n))
+  it('reparte los desenlaces por bandas del cociente (≥1,8, 1,0–1,8, 0,7–1,0, <0,7), con la ventaja del defensor ×1,15', () => {
+    const results = [45, 80, 110, 200].map(n => battle(n))
     expect(results.map(r => r.outcome)).toEqual(['crushing', 'victory', 'defeat', 'disaster'])
-    expect(results.map(r => r.ratio)).toEqual([2, 1.25, 0.8, 0.5])
+    results.forEach((r, i) => expect(r.ratio).toBeCloseTo([100 / 45, 1.25, 100 / 110, 0.5][i] / combat.defender))
     const pct = results.map(r => [r.ownLossPct, r.enemyLossPct])
     expect(pct[0][0]).toBeCloseTo(0.075)
     expect(pct[0][1]).toBeCloseTo(0.75)
@@ -114,8 +114,8 @@ describe('desenlaces', () => {
   })
 
   it('los límites de las bandas se respetan en los extremos del azar', () => {
-    const low = battle(50, {}, fixed(0))
-    const high = battle(50, {}, fixed(0.999))
+    const low = battle(40, {}, fixed(0))
+    const high = battle(40, {}, fixed(0.999))
     expect(low.ownLossPct).toBeCloseTo(0.05)
     expect(high.ownLossPct).toBeCloseTo(0.1, 2)
     expect(low.enemyLossPct).toBeCloseTo(0.6)
@@ -129,7 +129,7 @@ describe('desenlaces', () => {
     expect(run(0.3)).toBe('captured')
     expect(run(0.9)).toBe('safe')
     expect(battle(200, { player: side({ curiaWarrior: 100 }, { general: undefined }) }, seq(0.5, 0.5, 0.5, 0.1, 0.5)).generalFate).toBe('safe')
-    expect(battle(125, {}, seq(0.5, 0.5, 0.5, 0.1, 0.5)).generalFate).toBe('safe')
+    expect(battle(110, {}, seq(0.5, 0.5, 0.5, 0.1, 0.5)).generalFate).toBe('safe')
   })
 
   it('sin general el ejército rinde un 20 % menos; el general suma por nivel y bonus', () => {

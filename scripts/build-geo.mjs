@@ -10,6 +10,7 @@
  * Escribe:
  *   src/data/geo-proj.ts  proyección (cónica conforme de Lambert, paralelos 33° y 47°) y tamaño del lienzo
  *   src/data/geo.ts       costas, lagos, ríos, cordilleras, picos, árboles y olas como cadenas de trazado SVG
+ * Los territorios de las regiones (src/data/geo-borders.ts) los genera scripts/build-borders.mjs (`node scripts/build-geo.mjs --borders`).
  *
  * Qué hace: recorta al mundo romano (≈ −12…52 lon, 23…58 lat), proyecta, simplifica (Douglas-Peucker) y
  * escribe trazados con coordenadas relativas a 0,1 unidades. Los picos, árboles, olas y puntos de desierto
@@ -22,6 +23,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+// `--borders`: solo regenera los territorios (src/data/geo-borders.ts) a partir de geo.ts y regions.ts; no necesita Natural Earth.
+if (process.argv.includes('--borders')) { await import('./build-borders.mjs'); process.exit(0) }
 const dir = process.argv[2] ?? process.env.NE_DIR
 if (!dir) { console.error('Uso: node scripts/build-geo.mjs <carpeta con los GeoJSON de Natural Earth>'); process.exit(1) }
 const load = name => JSON.parse(fs.readFileSync(path.join(dir, name), 'utf8'))

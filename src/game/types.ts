@@ -9,7 +9,7 @@ export type Building = Plot & { id: number; kind: BuildingKind; level: number; v
 export type Work = { building: number; target: number; years: number }
 export type Signal = 'research' | 'hostileArmy' | 'senate' | 'choice' | 'subjectRevolt' | 'heroAppeared' | 'heroDied'
 export type Stop =
-  | { kind: Signal | 'era' | 'limit' | 'revolt' | 'end' | 'manual' }
+  | { kind: Signal | 'era' | 'limit' | 'revolt' | 'end' | 'manual' | 'work' }
   | { kind: 'construction'; building: BuildingKind; level: number }
   | { kind: 'zero' | 'full'; resource: Resource }
 

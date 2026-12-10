@@ -49,6 +49,11 @@ export type BattleOutcome = BattleRequest & {
   generalFate?: 'safe' | 'wounded' | 'captured' | 'dead'
   xp?: number
   loot?: Partial<Stock>
+  /** Datos para el informe de batalla (bajas por unidad, fuerzas, táctica). */
+  details?: {
+    tactic?: string; playerForce?: number; enemyForce?: number; ownLossPct?: number; enemyLossPct?: number
+    playerLosses?: Record<string, number>; enemyLosses?: Record<string, number>
+  }
 }
 
 const systems: SystemHooks[] = []
@@ -150,5 +155,6 @@ export type PageDef = {
 const pages = new Map<string, PageDef>()
 export const registerPage = (page: PageDef) => { pages.set(page.id, page) }
 export const pageById = (id: string) => pages.get(id)
+export const registeredPages = (): readonly PageDef[] => [...pages.values()]
 export const pageForAction = (action: string) =>
   [...pages.values()].find(p => p.prefixes?.some(prefix => action.startsWith(prefix)))

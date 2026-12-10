@@ -96,7 +96,7 @@ describe('héroes: aparición y muerte', () => {
   it('un héroe puede caer en batalla', () => {
     const r = heroFell(hired('cesar'), 'cesar', -49)
     expect(r.slice.recruited).toHaveLength(0)
-    expect(r.slice.dead).toEqual([{ id: 'cesar', year: -49, cause: 'battle' }])
+    expect(r.slice.dead).toEqual([{ id: 'cesar', year: -49, cause: 'battle', level: 1 }])
   })
 })
 

@@ -73,7 +73,7 @@ const validSelection = (sel: Units) => {
 export const selectionCost = (sel: Units, mods: Mods = {}): Partial<Stock> => {
   const out: Partial<Stock> = {}
   for (const [id, n] of Object.entries(sel)) for (const [r, v] of Object.entries(units[id].cost) as [keyof Stock, number][])
-    out[r] = (out[r] ?? 0) + v * n * (1 + (mods.recruitCost ?? 0))
+    out[r] = (out[r] ?? 0) + v * n * Math.max(0, 1 + (mods.recruitCost ?? 0))
   return Object.fromEntries(Object.entries(out).map(([r, v]) => [r, Math.ceil(v)]))
 }
 export const canAfford = (stock: Partial<Stock>, cost: Partial<Stock>) => resources.every(r => (stock[r] ?? 0) >= (cost[r] ?? 0))
@@ -153,10 +153,12 @@ export function retrain(slice: ArmyState, unit: string, count: number, caps: Cap
   if (!to) return fail('noUpgrade')
   const lock = unitLock(units[to], caps)
   if (lock) return fail(lock)
+  // Mejorar el equipo exige Herrería (cuando el entorno informa de ella).
+  if (caps.buildings.smithy !== undefined && caps.buildings.smithy < 1) return fail('building')
   const garrison = subUnits(slice.garrison, { [unit]: count })
   if (!garrison) return fail('units')
   const base = retrainCost(unit, count)!
-  const cost = Object.fromEntries(Object.entries(base).map(([r, v]) => [r, Math.ceil(v * (1 + (mods.recruitCost ?? 0)))])) as Partial<Stock>
+  const cost = Object.fromEntries(Object.entries(base).map(([r, v]) => [r, Math.ceil(v * Math.max(0, 1 + (mods.recruitCost ?? 0)))])) as Partial<Stock>
   if (!canAfford(stock, cost)) return fail('stock')
   return { ok: true, cost, to, slice: { ...slice, garrison, queue: [...slice.queue, { unit: to, count, years: trainingYears }] } }
 }

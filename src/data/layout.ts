@@ -34,6 +34,8 @@ export type Slot = {
 /** Radio de huella de cada tipo (el modelo, con su patio, cabe en este círculo). */
 export const footprints: Record<BuildingKind, number> = {
   forum: 4.2, house: 1.9, farm: 2.2, sawmill: 2.0, quarry: 2.0, granary: 1.9, wall: 0,
+  barracks: 2.6, stables: 2.4, smithy: 2.0, market: 2.4, curia: 2.6, academy: 2.4, library: 2.2, temple: 2.4,
+  statue: 1.4, port: 2.2, baths: 2.6, aqueduct: 2.0,
 }
 export const footprintOf = (kind: BuildingKind, slot: Slot) => slot.footprint ?? footprints[kind]
 
@@ -92,6 +94,25 @@ export const layout: Record<BuildingKind, Slot[]> = {
   // La muralla no ocupa un solar: es un perímetro que rodea el núcleo (scene/perimeter.ts). Este punto es solo su
   // ancla (junto a la puerta principal) para el registro del edificio.
   wall: [{ district: 'palatine', x: 1.0, z: 19.0, rot: 0, footprint: 0 }],
+
+  // Edificios de la segunda ola (militares, comerciales y cívicos). Una lista por tipo, en orden de construcción.
+  //  - Cuartel y Cuadras: la primera copia en la explanada este del Palatino (accesible desde la fundación); la segunda
+  //    en el Campo de Marte. Herrería: al oeste del Palatino; la segunda copia en el borde de la Subura.
+  //  - Mercado, Curia, Templo y Estatua: en el valle del Foro (el segundo Templo, en el Capitolio).
+  //  - Academia: al oeste del Palatino. Biblioteca y Termas: en el Aventino. Acueducto: al este de la Subura.
+  //  - Puerto: en la desembocadura (Ostia), junto al río.
+  barracks: [...at('palatine', [14.4, 4.8, -0.1]), ...at('field', [-16.4, -57.6, 0.1])],
+  stables: [...at('palatine', [13.2, 10.6, -0.1]), ...at('field', [-22.0, -55.2, -0.1])],
+  smithy: [...at('palatine', [-13.6, 11.6, 0.1]), ...at('subura', [18.8, -18.6, 0.1])],
+  market: at('forum', [10.4, -28.2, 0.1]),
+  curia: at('forum', [-5.2, -28.2, 0.1]),
+  academy: at('palatine', [-13.2, 0.4, 0.1]),
+  library: at('aventine', [-5.6, 26.8, 0.1]),
+  temple: [...at('forum', [-1.2, -35.4, 0.1]), ...at('capitoline', [-24.5, -24.6, 0.1])],
+  statue: at('forum', [0.4, -30.6, 0.1]),
+  port: at('ostia', [-43.2, 48.4, 0.1]),
+  baths: at('aventine', [-0.8, 33.2, 0.1]),
+  aqueduct: at('subura', [22.8, -5.8, 0.1]),
 }
 
 /** Solar de la copia `index` (0 = primera) de un tipo, si existe. */
