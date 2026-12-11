@@ -221,6 +221,8 @@ let counter = 0
 /** Ilustraciones pintadas (Gemini) en public/art; de momento solo la época arcaica. */
 const painted: Partial<Record<BuildingKind, string>> = {
   forum: 'forum-0', house: 'house-0', farm: 'farm-0', sawmill: 'sawmill-0', quarry: 'quarry-0', granary: 'granary-0', wall: 'wall-0',
+  barracks: 'barracks-0', stables: 'stables-0', smithy: 'smithy-0', market: 'market-0', curia: 'curia-0', academy: 'academy-0',
+  library: 'library-0', temple: 'temple-0', statue: 'statue-0', port: 'port-0', baths: 'baths-0', aqueduct: 'aqueduct-0',
 }
 export function buildingArt(kind: BuildingKind, level: number, label = ''): string {
   const tier = tierOf(level)

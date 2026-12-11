@@ -11,7 +11,7 @@ const set = (s: string) => new Set(s.split(/\s+/).filter(Boolean))
 export const paintedManifest: Record<string, Set<string>> = {
   buildings: set(''),
   headers: set(''),
-  battle: set(''),
+  battle: set('plain hills forest mountain river city coast desert clash-skirmish clash-charge clash-melee clash-pursuit'),
   icons: set(''),
   heroes: set('romulo numa servio bruto cincinato camilo escipionAfricano cesar augusto'),
   units: set('infantry-0 cavalry-0 ranged-0 infantry-1 cavalry-1 ranged-1 infantry-2 cavalry-2 ranged-2'),
