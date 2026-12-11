@@ -1,7 +1,7 @@
 import { buildings, forumPrerequisites, startingBuildings, type BuildingKind } from '../data/buildings'
 import { layout, slotAt, slotFor, type Slot as LayoutSlot } from '../data/layout'
-import { initialStock, resources, rules, storage, taxBands, zeroStock } from '../data/rules'
-import type { Action, Building, Plot, State, Variant } from './types'
+import { initialStock, resources, rules, storage, taxBands, zeroStock, type Stock } from '../data/rules'
+import type { Action, Building, Plot, State, Variant, Work } from './types'
 import type { errors } from '../data/text'
 import { eraIndex, globalMods, initSystems } from '../systems/registry'
 
@@ -26,7 +26,35 @@ export function startGame(seed: number): State {
 
 export const buildingMaintenance = (kind: BuildingKind, level: number) =>
   Math.round(buildings[kind].maintenance * level ** rules.maintenanceExponent)
-export const builderCount = (state: State) => rules.builders + Number(state.people >= rules.thirdBuilderPopulation) + Math.max(0, Math.floor(globalMods(state).builders ?? 0))
+export const builderCount = (state: State) => Math.min(rules.maxBuilders, rules.builders +
+  Number(state.people >= rules.thirdBuilderPopulation) + Math.floor(forumLevel(state) / rules.forumBuildersEvery) +
+  Math.max(0, Math.floor(globalMods(state).builders ?? 0)))
+export const activeWorkCount = (state: State) => state.works.filter(work => !work.waiting).length
+export function startWaitingWorks(state: State) {
+  let available = builderCount(state) - activeWorkCount(state)
+  for (const work of state.works) if (work.waiting && available > 0) {
+    delete work.waiting
+    available--
+  }
+}
+/** Plazo estimado con los constructores actuales y el orden de la cola. */
+export function workEta(state: State, order: Work) {
+  if (!order.waiting) return order.years
+  const availability = state.works.filter(work => !work.waiting).map(work => work.years)
+  while (availability.length < builderCount(state)) availability.push(0)
+  for (const work of state.works) {
+    if (!work.waiting) continue
+    availability.sort((a, b) => a - b)
+    availability[0] += work.years
+    if (work === order) return availability[0]
+  }
+  return order.years
+}
+export function workRefund(state: State, work: Work) {
+  const b = state.buildings.find(item => item.id === work.building)!
+  const paid = work.paid ?? cost(b.kind, work.target)
+  return Object.fromEntries(resources.map(resource => [resource, Math.floor(paid[resource] * rules.workRefund)])) as Stock
+}
 export const forumLevel = (state: State) => state.buildings.find(b => b.kind === 'forum')!.level
 /** Nivel más alto ya terminado de un tipo de edificio (0 si no hay ninguno; una obra en curso no cuenta). */
 export const buildingLevel = (state: State, kind: BuildingKind | string) =>
@@ -47,10 +75,12 @@ export function gate(state: State, kind: BuildingKind) {
     forum: { need: data.minForum ?? 1, met: forumLevel(state) >= (data.minForum ?? 1) },
   }
 }
-export const cost = (kind: BuildingKind, level: number) => {
+export const cost = (kind: BuildingKind, level: number, state?: State) => {
+  const mods = state && (kind === 'wall' || kind === 'aqueduct') ? globalMods(state) : undefined
+  const factor = Math.max(0, 1 - (kind === 'wall' ? mods?.wallDiscount ?? 0 : mods?.aqueductDiscount ?? 0))
   const values = zeroStock()
   for (const resource of resources) {
-    values[resource] = Math.round((buildings[kind].cost[resource] ?? 0) * rules.costGrowth ** (level - 1))
+    values[resource] = Math.round((buildings[kind].cost[resource] ?? 0) * rules.costGrowth ** (level - 1) * factor)
   }
   return values
 }
@@ -112,8 +142,8 @@ export function workError(state: State, kind: BuildingKind, level: number, build
     const need = requirements(state, level)
     if (state.people < need.people || need.buildings.some(b => !b.met)) return 'prerequisites'
   }
-  if (state.works.length >= builderCount(state)) return 'builders'
-  if (resources.some(r => state.stock[r] < cost(kind, level)[r])) return 'resources'
+  if (activeWorkCount(state) >= builderCount(state) && state.works.filter(work => work.waiting).length >= rules.workQueueLimit) return 'builders'
+  if (resources.some(r => state.stock[r] < cost(kind, level, state)[r])) return 'resources'
 }
 
 export function salvage(building: Building) {
@@ -133,7 +163,7 @@ export const negotiationCost = (state: State) =>
 
 export function dispatch(previous: State, action: Action): State {
   const state = structuredClone(previous)
-  if (state.revolt && !['resolve', 'tax', 'limit'].includes(action.kind)) throw new GameError('decision')
+  if (state.revolt && !['resolve', 'tax', 'limit', 'cancel-work', 'reorder-work'].includes(action.kind)) throw new GameError('decision')
   switch (action.kind) {
     case 'tax':
       if (Number.isInteger(action.value) && taxBands[action.value]) state.tax = action.value
@@ -157,6 +187,29 @@ export function dispatch(previous: State, action: Action): State {
       state.relief = { value: action.choice === 'repress' ? -rules.repressionPenalty : rules.reliefBonus, years: rules.reliefYears }
       state.revolt = false
       return state
+    case 'cancel-work': {
+      const work = state.works.find(order => order.building === action.id)
+      if (!work) throw new GameError('building')
+      const refund = workRefund(state, work)
+      state.works = state.works.filter(order => order !== work)
+      state.buildings = state.buildings.filter(b => b.id !== work.building || b.level > 0)
+      const caps = storageCaps(state)
+      for (const resource of resources) state.stock[resource] = Math.min(caps[resource], state.stock[resource] + refund[resource])
+      startWaitingWorks(state)
+      return state
+    }
+    case 'reorder-work': {
+      const waiting = state.works.filter(order => order.waiting)
+      const at = waiting.findIndex(order => order.building === action.id)
+      const swap = waiting[at + action.direction]
+      if (at >= 0 && swap) {
+        const a = state.works.indexOf(waiting[at])
+        const b = state.works.indexOf(swap)
+        state.works[b] = state.works[a]
+        state.works[a] = swap
+      }
+      return state
+    }
     case 'build': {
       const problem = workError(state, action.building, 1)
       if (problem) throw new GameError(problem)
@@ -191,7 +244,8 @@ export function dispatch(previous: State, action: Action): State {
 
 function queue(state: State, building: Building) {
   const target = building.level + 1
-  const price = cost(building.kind, target)
+  const price = cost(building.kind, target, state)
   for (const resource of resources) state.stock[resource] -= price[resource]
-  state.works.push({ building: building.id, target, years: duration(building.kind, target) })
+  state.works.push({ building: building.id, target, years: duration(building.kind, target), paid: price,
+    ...(activeWorkCount(state) >= builderCount(state) ? { waiting: true } : {}) })
 }

@@ -10,6 +10,13 @@ export function upgradable(state: State): Building[] {
     && workError(state, b.kind, b.level + 1, b) === undefined)
 }
 
+/** Mantiene visibles las mejoras más útiles, con orden estable entre edificios iguales. */
+export function upgradeHighlights(state: State) {
+  const essential = ['forum', 'farm', 'house', 'granary', 'sawmill', 'quarry', 'barracks', 'market', 'academy']
+  const priority = (building: Building) => essential.includes(building.kind) ? essential.indexOf(building.kind) : essential.length
+  return upgradable(state).sort((a, b) => priority(a) - priority(b) || a.level - b.level || a.id - b.id).slice(0, 3)
+}
+
 /** 0..1 progress of a work (the building site grows with it). */
 export function workProgress(state: State, building: number) {
   const work = state.works.find(w => w.building === building)
@@ -74,4 +81,17 @@ export function finishedWorks(before: State | undefined, after: State): number[]
   // buildings that appeared with no work in `before` (queued and finished within the same turn batch)
   for (const b of after.buildings) if (!before.buildings.some(x => x.id === b.id) && !out.includes(b.id)) out.push(b.id)
   return out
+}
+
+export type CityWeather = 'clear' | 'rain' | 'snow'
+export function cityWeather(state: State): CityWeather {
+  const events = eventsSlice(state)
+  const current = [...(events.pending ?? []), ...(events.log ?? [])].filter(event => {
+    const year = event.year
+    const age = typeof year === 'number' ? (state.year > 0 && year < 0 ? state.year - year - 1 : state.year - year) : 0
+    return age === 0 || age === 1
+  })
+  if (current.some(event => event.id === 'winter-danube')) return 'snow'
+  if (current.some(event => event.id === 'flood' || event.id === 'seed-flood')) return 'rain'
+  return 'clear'
 }

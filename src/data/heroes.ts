@@ -56,7 +56,7 @@ export const heroDefs: HeroDef[] = [
     ability: ab('Paz de Numa', 'Ningún ejército enemigo ataca Roma durante 10 años y el favor divino da felicidad.', 40, 10, { happiness: 5 }, [{ key: 'peace' }]) }),
   def({ id: 'servio', name: 'Servio Tulio', era: 0, died: -535, appears: -578, legendary: true, uncertain: true, branch: 'government',
     trait: 'Rey legendario al que la tradición atribuye el censo y la muralla.',
-    ability: ab('Censo', 'Más impuestos durante 10 años.', 30, 10, { taxes: 0.25 }, [{ key: 'cheapWalls', arg: 0.5 }]) }),
+    ability: ab('Censo', 'Más impuestos y murallas a mitad de precio durante 10 años.', 30, 10, { taxes: 0.25 }, [{ key: 'cheapWalls', arg: 0.5 }]) }),
   // Época 2 · República primeriza
   def({ id: 'bruto', name: 'Lucio Junio Bruto', era: 1, died: -509, appears: -515, uncertain: true, exactDeath: true, branch: 'politics',
     trait: 'Según la tradición, encabeza la expulsión de los reyes. Muere en 509 a. C.',
@@ -66,10 +66,10 @@ export const heroDefs: HeroDef[] = [
     ability: ab('Dictador de 16 días', 'Reclutar no cuesta nada durante un año.', 25, 1, undefined, [{ key: 'freeArmy' }]) }),
   def({ id: 'camilo', name: 'Marco Furio Camilo', era: 1, born: -447, died: -365, uncertain: true, branch: 'military', path: 'infantry',
     trait: 'Conquistador de Veyes (396 a. C.) y segundo fundador de Roma tras el saqueo galo.',
-    ability: ab('Segundo fundador', 'Más población y más felicidad durante 5 años.', 40, 5, { growth: 0.1, happiness: 3 }, [{ key: 'rebuildCity' }]) }),
+    ability: ab('Segundo fundador', 'Termina una obra ordinaria y mejora el crecimiento y la felicidad durante 5 años.', 40, 5, { growth: 0.1, happiness: 3 }, [{ key: 'rebuildCity' }]) }),
   def({ id: 'apio', name: 'Apio Claudio el Ciego', era: 1, born: -340, died: -273, appears: -312, uncertain: true, branch: 'government',
     trait: 'Censor en 312 a. C. [VALIDAR: nacimiento y muerte no seguros].',
-    ability: ab('Vía Apia', 'Más ingresos y capacidad comercial durante 10 años.', 30, 10, { tradeIncome: 0.1, tradeCapacity: 2 }, [{ key: 'landRoutes', arg: 0.5 }]) }),
+    ability: ab('Vía Apia', 'Más ingresos y capacidad comercial durante 10 años. Las calzadas rinden más y son más seguras.', 30, 10, { tradeIncome: 0.1, tradeCapacity: 2 }, [{ key: 'landRoutes', arg: 0.5 }]) }),
   def({ id: 'curio', name: 'Manio Curio Dentato', era: 1, died: -270, appears: -290, uncertain: true, branch: 'military', path: 'infantry',
     trait: 'Vencedor de Pirro en Benevento (275 a. C.).',
     ability: ab('Benevento', 'Más ataque de infantería y +30 % de ataque contra ejércitos con elefantes durante 5 años.', 20, 5, { 'attack.infantry': 0.2 }, [{ key: 'antiElephant', arg: 0.3 }]) }),
@@ -110,7 +110,7 @@ export const heroDefs: HeroDef[] = [
     ability: ab('Veni, vidi, vici', 'Campaña fulminante: +8 de moral y un 25 % más de botín durante 1 año.', 20, 1, { morale: 8 }, [{ key: 'twoBattles', arg: 0.25 }]) }),
   def({ id: 'agripa', name: 'Marco Vipsanio Agripa', era: 3, born: -63, died: -12, uncertain: true, branch: 'military', second: 'government', path: 'naval',
     trait: 'Almirante de Augusto en Accio (31 a. C.) y gran constructor.',
-    ability: ab('Accio', 'La flota rinde un 50 % más durante 10 años.', 25, 10, undefined, [{ key: 'fleetBoost', arg: 0.5 }, { key: 'cheapAqueducts', arg: 0.3 }]) }),
+    ability: ab('Accio', 'La flota rinde un 50 % más y los acueductos cuestan un 30 % menos durante 10 años.', 25, 10, undefined, [{ key: 'fleetBoost', arg: 0.5 }, { key: 'cheapAqueducts', arg: 0.3 }]) }),
   // Época 5 · Alto Imperio
   def({ id: 'augusto', name: 'Augusto', era: 4, born: -63, died: 14, branch: 'government',
     trait: 'Primer emperador; recibe el título de Augusto en 27 a. C.',
@@ -133,7 +133,7 @@ export const heroDefs: HeroDef[] = [
   // Época 6 · Crisis del siglo III
   def({ id: 'aureliano', name: 'Aureliano', era: 5, born: 214, died: 275, uncertain: true, branch: 'military', path: 'cavalry',
     trait: 'Emperador que reunificó el Imperio y levantó las murallas de Roma (271).',
-    ability: ab('Restitutor orbis', 'Más lealtad y moral en todo el Imperio durante 5 años.', 30, 5, { loyalty: 6, morale: 5 }, [{ key: 'restoreProvince' }]) }),
+    ability: ab('Restitutor orbis', 'Recupera la última provincia perdida y mejora la lealtad y la moral durante 5 años.', 30, 5, { loyalty: 6, morale: 5 }, [{ key: 'restoreProvince' }]) }),
   // Época 7 · Bajo Imperio
   def({ id: 'diocleciano', name: 'Diocleciano', era: 6, born: 242, died: 311, uncertain: true, branch: 'government',
     trait: 'Creó la tetrarquía (293) y el edicto de precios (301).',
@@ -231,6 +231,9 @@ export const keyTargets = {
 
 /** Efectos con nombre que actúan como modificadores globales (los lee todo el motor vía `heroMods`). */
 export const keyMods: Partial<Record<EffectKey, (arg: number | undefined) => Mods>> = {
+  cheapWalls: arg => ({ wallDiscount: arg ?? 0.5 }),
+  cheapAqueducts: arg => ({ aqueductDiscount: arg ?? 0.3 }),
+  landRoutes: arg => ({ landTradeBonus: arg ?? 0.5 }),
   freeArmy: () => ({ recruitCost: -1 }),
   loyalArmy: () => ({ morale: 5 }),
   fleetBoost: arg => ({ 'attack.naval': arg ?? 0.5 }),
@@ -247,9 +250,9 @@ export const keyMods: Partial<Record<EffectKey, (arg: number | undefined) => Mod
  * - `pending`: aún no los lee ningún sistema; la habilidad aplica solo sus `mods` y el texto lo dice así.
  */
 export const effectStatus: Record<EffectKey, 'mods' | 'battle' | 'world' | 'senate' | 'pending'> = {
-  peace: 'world', cheapWalls: 'pending', freeArmy: 'mods', rebuildCity: 'pending', landRoutes: 'pending', antiElephant: 'battle',
+  peace: 'world', cheapWalls: 'mods', freeArmy: 'mods', rebuildCity: 'world', landRoutes: 'mods', antiElephant: 'battle',
   corvus: 'battle', cunctator: 'battle', halfSiege: 'battle', loyalArmy: 'mods', twoBattles: 'battle', fleetBoost: 'mods',
-  cheapAqueducts: 'pending', vsGermans: 'battle', loot: 'battle', frontiers: 'mods', legionPay: 'mods', restoreProvince: 'pending',
+  cheapAqueducts: 'mods', vsGermans: 'battle', loot: 'battle', frontiers: 'mods', legionPay: 'mods', restoreProvince: 'world',
   tetrarchy: 'mods', constantinople: 'mods', foederatiTroops: 'mods', catalaunian: 'battle', safeSeas: 'mods',
   sympathyAll: 'senate', warSympathy: 'senate', agrarianLaw: 'senate', eliminateRival: 'senate', cancelConspiracy: 'senate', stability: 'senate',
 }

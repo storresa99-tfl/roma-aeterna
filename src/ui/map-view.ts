@@ -1,3 +1,6 @@
+import { mapPasses, mapSites, viaAppia } from '../data/map-sites'
+import { powerSaver } from './settings-power'
+import type { Siege } from '../game/sieges'
 // Mapa del mundo romano dibujado a la gouache sobre la geografía real (Natural Earth, ver scripts/build-geo.mjs), en SVG en línea.
 // Pensado para móvil vertical: se mueve arrastrando (con inercia), se acerca con pellizco, doble toque o botones (Pointer Events,
 // sin librerías). Tocar un territorio abre su ficha.
@@ -12,20 +15,43 @@ import { mapUi } from '../data/text-map'
 import { wt } from '../data/text-world'
 import { armiesAt, route, strengthEstimate, type ForeignArmy, type WorldState } from '../game/world'
 import { btn } from './format'
-import { icon } from './icons'
+import { icon, type Icon } from './icons'
 
 /** map-send: enviar la fuerza `extra` a la región `value` (mover si es tuya, atacar si no); map-force: abrir el panel de la fuerza `value`;
  *  map-threat: abrir la hoja de amenaza del ejército enemigo `value`. */
-export type MapAction = 'map-attack' | 'map-move' | 'map-info' | 'map-send' | 'map-force' | 'map-threat'
+export type MapAction = 'map-attack' | 'map-move' | 'map-info' | 'map-send' | 'map-force' | 'map-threat' | 'map-diplomacy' | 'map-rush' | 'map-scout' | 'siege-open'
 /** Ejército o flota del jugador: su posición la decide el sistema de ejército; el mapa solo la dibuja. */
 export type MapArmy = {
   id: number | string; at: RegionId; strength?: number; label?: string
   /** Nombre del general que manda, moral (0–100) y órdenes (stay | march | siege | patrol). */
-  general?: string; morale?: number; orders?: string
+  general?: string; morale?: number; orders?: string; supplied?: boolean; path?: readonly RegionId[]
 }
 export type MapTrait = { label: string; kind?: 'good' | 'bad' | 'warn' | ''; title?: string }
+const layers = {
+  politics: { label: 'Política', icon: 'flag' },
+  diplomacy: { label: 'Diplomacia', icon: 'diplomacy' },
+  romanization: { label: 'Romanización', icon: 'aqueduct' },
+  unrest: { label: 'Orden', icon: 'unrest' },
+  trade: { label: 'Comercio', icon: 'trade' },
+  military: { label: 'Militar', icon: 'army' },
+} satisfies Record<string, { label: string; icon: Icon }>
+export type MapLayer = keyof typeof layers
+type Attitude = 'war' | 'client' | 'ally' | 'hostile' | 'neutral'
+type March = { path: RegionId[]; years: number; rushed?: number }
 export type MapData = {
   year: number
+  appianRoad?: boolean
+  known?: ReadonlySet<RegionId>
+  scout?: (id: RegionId) => number | undefined
+  sieges?: readonly Siege[]
+  layer?: MapLayer
+  relations?: Partial<Record<FactionId, Attitude>>
+  pacts?: readonly (readonly [FactionId, FactionId])[]
+  rumors?: readonly FactionId[]
+  romanization?: Partial<Record<RegionId, number>>
+  unrest?: Partial<Record<RegionId, number>>
+  trade?: readonly { kind: 'land' | 'sea'; to: RegionId }[]
+  march?: (force: string, destination: RegionId) => March | undefined
   era: Era
   world: WorldState
   armies?: readonly MapArmy[]
@@ -73,20 +99,20 @@ const territory = (id: RegionId) => borders[id]
 /** Ancla de las flotas: vector hacia el mar más próximo (si el script no lo trae, hacia abajo). */
 const seaDir = (id: RegionId): Pt => { const s = territory(id)?.sea; return s ? [s[0], s[1]] : [0, 1] }
 
-// Nombres en latín: mares (lon, lat, texto, giro°, tamaño), cordilleras y ríos.
+// Nombres geográficos: mares (lon, lat, texto, giro°, tamaño), cordilleras y ríos.
 const seaLabels: readonly (readonly [number, number, string, number?, number?])[] = [
-  [18, 34.9, 'Mare Nostrum', 0, 20], [25.5, 33.2, 'Mare Libycum', 0, 12], [11.8, 39.6, 'Mare Tyrrhenum', 0, 12], [16.2, 42.9, 'Mare Adriaticum', 38, 11],
-  [19, 38.1, 'Mare Ionium', 0, 12], [25, 38.9, 'Mare Aegaeum', 0, 12], [4.3, 42.4, 'Sinus Gallicus', 0, 10], [34, 43.2, 'Pontus Euxinus', 0, 17],
-  [-12.2, 37.5, 'Oceanus Atlanticus', -90, 17], [-6.5, 49.6, 'Oceanus Britannicus', 0, 12], [3.3, 54.6, 'Mare Germanicum', 0, 12], [19.5, 56.1, 'Mare Suebicum', 0, 11],
-  [50.7, 42, 'Mare Caspium', -90, 12], [-1, 39.6, 'Mare Hibericum', 0, 10],
+  [18, 34.9, 'Mediterráneo', 0, 20], [25.5, 33.2, 'Mar de Libia', 0, 12], [11.8, 39.6, 'Mar Tirreno', 0, 12], [16.2, 42.9, 'Mar Adriático', 38, 11],
+  [19, 38.1, 'Mar Jónico', 0, 12], [25, 38.9, 'Mar Egeo', 0, 12], [4.3, 42.4, 'Golfo de León', 0, 10], [34, 43.2, 'Mar Negro', 0, 17],
+  [-12.2, 37.5, 'Océano Atlántico', -90, 17], [-6.5, 49.6, 'Canal de la Mancha', 0, 12], [3.3, 54.6, 'Mar del Norte', 0, 12], [19.5, 56.1, 'Mar Báltico', 0, 11],
+  [50.7, 42, 'Mar Caspio', -90, 12], [-1, 39.6, 'Mar Ibérico', 0, 10],
 ]
 const rangeLabels: readonly (readonly [number, number, string, number])[] = [
-  [10.4, 46.5, 'Alpes', -6], [0.9, 42.8, 'Pyrenaei', -2], [13.7, 42.4, 'Apenninus', 52], [25.6, 47.5, 'Carpates', 20], [-3, 34.1, 'Atlas', -28], [34, 37.6, 'Taurus', -8],
-  [43.5, 42.9, 'Caucasus', 14], [47.4, 33.6, 'Zagros', 42], [24.6, 43.1, 'Haemus', 0], [19.2, 43.7, 'Dinara', 42],
+  [10.4, 46.5, 'Alpes', -6], [0.9, 42.8, 'Pirineos', -2], [13.7, 42.4, 'Apeninos', 52], [25.6, 47.5, 'Cárpatos', 20], [-3, 34.1, 'Atlas', -28], [34, 37.6, 'Taurus', -8],
+  [43.5, 42.9, 'Cáucaso', 14], [47.4, 33.6, 'Zagros', 42], [24.6, 43.1, 'Balcanes', 0], [19.2, 43.7, 'Alpes Dináricos', 42],
 ]
 const riverLabels: readonly (readonly [number, number, string, number])[] = [
-  [12.7, 42.55, 'Tiberis', 80], [11.3, 44.95, 'Padus', -3], [4.75, 44.9, 'Rhodanus', 80], [8.05, 50.2, 'Rhenus', 80], [22.4, 44.2, 'Danuvius', 10],
-  [31.4, 27.4, 'Nilus', 80], [40.4, 35.7, 'Euphrates', 35], [43.2, 35.9, 'Tigris', 80], [-3.9, 39.9, 'Tagus', 0], [10.5, 52.2, 'Albis', 80], [1.8, 47.3, 'Liger', 5],
+  [12.7, 42.55, 'Tíber', 80], [11.3, 44.95, 'Po', -3], [4.75, 44.9, 'Ródano', 80], [8.05, 50.2, 'Rin', 80], [22.4, 44.2, 'Danubio', 10],
+  [31.4, 27.4, 'Nilo', 80], [40.4, 35.7, 'Éufrates', 35], [43.2, 35.9, 'Tigris', 80], [-3.9, 39.9, 'Tajo', 0], [10.5, 52.2, 'Elba', 80], [1.8, 47.3, 'Loira', 5],
 ]
 const text = (x: number, y: number, label: string, rot = 0, size = 12) =>
   `<text x="${f1(x)}" y="${f1(y)}" style="font-size:${size}px"${rot ? ` transform="rotate(${rot} ${f1(x)} ${f1(y)})"` : ''}>${label}</text>`
@@ -104,6 +130,7 @@ export type Unit = {
   strength: number
   faction?: FactionId
   siege: boolean
+  supplied?: boolean
   target: RegionId | null
   origin?: RegionId
   morale?: number
@@ -114,14 +141,14 @@ export type Unit = {
 export function unitsOf(data: MapData): Unit[] {
   const out: Unit[] = []
   for (const a of data.world.armies) {
-    if (!isRelevant(a.at, data.era)) continue
-    out.push({ key: `f:${a.id}`, kind: 'foe', id: String(a.id), at: a.at, name: factions[a.faction].name, strength: a.strength, faction: a.faction, siege: a.siege > 0, target: a.target, origin: a.origin })
+    if (!isRelevant(a.at, data.era) || data.known && !data.known.has(a.at)) continue
+    out.push({ key: `f:${a.id}`, kind: 'foe', id: String(a.id), at: a.at, name: a.name ?? factions[a.faction].name, strength: a.strength, faction: a.faction, siege: a.siege > 0, target: a.target, origin: a.origin })
   }
   const mine = (kind: 'army' | 'fleet', list: readonly MapArmy[]) => {
     for (const a of list) {
       if (!isRelevant(a.at, data.era)) continue
       out.push({ key: `${kind === 'army' ? 'a' : 's'}:${a.id}`, kind, id: String(a.id), at: a.at, name: a.label ?? (kind === 'army' ? mapUi.unit.army : mapUi.unit.fleet),
-        strength: a.strength ?? 0, siege: a.orders === 'siege', target: null, morale: a.morale, general: a.general, orders: a.orders })
+        strength: a.strength ?? 0, siege: a.orders === 'siege', target: a.path?.at(-1) ?? null, morale: a.morale, general: a.general, orders: a.orders, supplied: a.supplied })
     }
   }
   mine('army', data.armies ?? [])
@@ -216,7 +243,16 @@ const sendButton = (u: Unit, id: RegionId, own: boolean, primary: boolean) =>
 /** Botones para llevar una fuerza propia a esta región: la que se está moviendo (destacada) o, si no, cada una de las demás. */
 function sendRow(data: MapData, id: RegionId, moving?: Unit) {
   const own = data.world.regions[id].owner === 'rome'
-  if (moving) return moving.at === id ? '' : `<div class="map-actions map-sends">${sendButton(moving, id, own, true)}</div>`
+  if (moving) {
+    if (moving.at === id) return ''
+    const plan = own ? data.march?.(moving.id, id) : undefined
+    if (own && data.march && !plan) return '<p class="map-hint">No hay una ruta segura hasta aquí.</p>'
+    const eta = plan ? `<p class="map-hint">${plan.years} ${plan.years === 1 ? 'año' : 'años'} de marcha</p>` : ''
+    const fast = plan?.rushed !== undefined && plan.rushed < plan.years
+      ? `<button type="button" class="quiet" data-action="map-rush" data-value="${id}" data-force="${moving.id}">${icon('arrow')}<span>Forzar marcha · ${plan.rushed} ${plan.rushed === 1 ? 'año' : 'años'}</span></button>` : ''
+    return `${eta}<div class="map-actions map-sends">${sendButton(moving, id, own, true)}${fast}</div>
+      ${fast ? '<p class="map-hint">La marcha forzada causa fatiga y desgaste.</p>' : ''}`
+  }
   const mine = unitsOf(data).filter(u => u.kind !== 'foe' && u.at !== id && !u.id.startsWith('legacy') && (u.kind === 'army' || data.world.regions[id].owner === 'rome' || regions[id].coast))
   return mine.length ? `<div class="map-actions map-sends">${mine.slice(0, 4).map(u => sendButton(u, id, own, false)).join('')}</div>` : ''
 }
@@ -250,6 +286,7 @@ export function unitSheet(data: MapData, u: Unit): string {
       ${chipOf(`${icon('sword')}<b>${u.strength}</b>`, 'good', mapUi.unit.strength)}
       ${u.morale === undefined ? '' : chipOf(`${icon('happy')}<b>${mapUi.unit.moraleOf(Math.round(u.morale))}</b>`, u.morale < 40 ? 'bad' : u.morale < 60 ? 'warn' : '', mapUi.unit.morale)}
       ${chipOf(u.general ?? mapUi.unit.noGeneral, u.general ? 'gold' : '', mapUi.unit.general)}
+      ${u.supplied === false ? chipOf('Sin suministros', 'bad', 'Suministros') : u.supplied ? chipOf('Abastecido', 'good', 'Suministros') : ''}
       ${chipOf(orderText[u.siege ? 'siege' : u.orders ?? 'stay'] ?? orderText.stay, u.siege ? 'warn' : '', mapUi.unit.orders)}
       ${chipOf(`${terrainIcon[regions[u.at].terrain] ?? ''}<span>${where}</span>`, '', mapUi.unit.place)}
     </div>
@@ -266,6 +303,15 @@ const movingBanner = (u: Unit) => `<div class="map-card map-moving"><header clas
 /** HTML de la ficha de una región: nombre, dueño y relación, fuerza, terreno y bien en iconos, ejércitos y acciones. */
 export function regionSheet(data: MapData, id: RegionId, moving?: Unit): string {
   const r = regions[id]
+  if (data.known && !data.known.has(id)) {
+    const cost = data.scout?.(id)
+    return `<div class="map-card" data-region-sheet="${id}">
+      <header class="map-card-head"><h3>${r.name}</h3>
+        <button type="button" class="map-close" data-action="map-close" aria-label="${wt.map.close}"><span aria-hidden="true">×</span></button></header>
+      <p class="map-hint">Territorio por explorar.</p>
+      ${cost === undefined ? '<p class="map-hint">Explora primero una región vecina o llega por mar desde un puerto.</p>'
+        : btn(`Enviar exploradores · ${cost} denarios`, 'map-scout', id, 'primary', 'eye')}</div>`
+  }
   const st = data.world.regions[id]
   const own = st.owner === 'rome'
   const free = st.owner === 'free'
@@ -276,6 +322,7 @@ export function regionSheet(data: MapData, id: RegionId, moving?: Unit): string 
   const [lo, hi] = strengthEstimate(strength, data.scouting)
   const rel = relation(faction ? data.attitude?.[faction.id] : undefined, own, free)
   const traits = faction && data.traits ? data.traits(faction.id).slice(0, 2) : []
+  const siege = data.sieges?.find(item => item.target === id)
   const attack = data.canAttack ? data.canAttack(id) : !own
   const swatch = `<i class="map-swatch" style="background:${ownerColor(st.owner)}"></i>`
   return `<div class="map-card" data-region-sheet="${id}">
@@ -295,8 +342,10 @@ export function regionSheet(data: MapData, id: RegionId, moving?: Unit): string 
     ${here.length || mine.length ? `<div class="map-chips">${here.map(a => armyChip(a, data.scouting)).join('')}${mine.map(a => chipOf(`${icon('flag')}<b>${a.strength ?? ''}</b><span>${a.label ?? wt.map.garrison}</span>`, 'good', wt.map.garrison)).join('')}</div>` : ''}</details>
     ${sendRow(data, id, moving)}
     <div class="map-actions">
+      ${siege ? btn(`Asedio · ${siege.supplies} % de víveres`, 'siege-open', id, 'primary', 'wall') : ''}
       ${attack ? btn(wt.map.attack, 'map-attack', id, moving ? 'quiet' : 'primary', 'sword') : ''}
       ${btn('Detalles', 'map-info', id, 'quiet', 'info')}
+      ${faction && data.layer === 'diplomacy' ? btn('Diplomacia', 'map-diplomacy', faction.id, 'quiet', 'diplomacy') : ''}
     </div></div>`
 }
 
@@ -305,6 +354,27 @@ type View = { s: number; x: number; y: number }
 const tower = '<path class="map-glyph" d="M-3.4 3.2V-1.6l1.7-1.7L0-1.6l1.7-1.7 1.7 1.7v4.8Z"/>'
 const pediment = '<path class="map-glyph" d="M-6.5-1.5 0-6.2l6.5 4.7ZM-5 0v5m3.3-5v5m3.4-5v5M5 0v5M-6.5 6.2h13"/>'
 
+const legendText: Record<MapLayer, string> = {
+  politics: 'Rojo: Roma. Los demás colores muestran los territorios de cada pueblo.',
+  diplomacy: 'Verde: aliado. Morado: cliente. Ocre: neutral. Naranja: hostil. Rojo: en guerra. El signo de aviso señala rumores.',
+  romanization: 'El tono ocre intenso señala las provincias más romanizadas.',
+  unrest: 'Verde: riesgo bajo. Rojo: riesgo alto de revuelta provincial.',
+  trade: 'Azul: rutas marítimas. Marrón: rutas terrestres.',
+  military: 'Los trazos indican marchas. Las regiones en rojo tienen fuerzas enemigas.',
+}
+
+const diplomaticColor: Record<Attitude, string> = { ally: '#35744b', client: '#66559a', neutral: '#987b52', hostile: '#b57230', war: '#9e272c' }
+export function regionShade(data: MapData, id: RegionId): string | undefined {
+  if (data.sieges?.some(s => s.target === id)) return '#794023'
+  const owner = data.world.regions[id].owner
+  if (data.layer === 'diplomacy' && owner !== 'free' && owner !== 'rome') return diplomaticColor[data.relations?.[owner] ?? 'neutral']
+  if (data.layer === 'romanization' && data.romanization?.[id] !== undefined) return `hsl(35 70% ${80 - data.romanization[id] * 0.5}%)`
+  if (data.layer === 'unrest' && data.unrest?.[id] !== undefined) return `hsl(${120 - Math.min(1, data.unrest[id] * 2) * 120} 64% 38%)`
+  if (data.layer === 'military' && data.world.armies.some(a => a.at === id)) return diplomaticColor.war
+  if (data.layer === 'trade' && data.trade?.some(r => r.to === id)) return '#387f86'
+  return undefined
+}
+
 /** Territorios: relleno del color del dueño, banda interior de frontera (recortada a la propia región, así cada lado pinta la suya) y límite abierto. */
 function territories(data: MapData, visible: readonly RegionId[]) {
   const rank = (id: RegionId) => { const o = data.world.regions[id].owner; return o === 'free' ? 0 : o === 'rome' ? 2 : 1 }
@@ -312,10 +382,12 @@ function territories(data: MapData, visible: readonly RegionId[]) {
   const fill = (o: Owner) => (o === 'rome' ? 0.4 : o === 'free' ? 0.12 : 0.3)
   let defs = '', wash = '', band = '', edge = '', gold = ''
   for (const id of ordered) {
-    const o = data.world.regions[id].owner
+    const hidden = data.known && !data.known.has(id)
+    const o = hidden ? 'free' : data.world.regions[id].owner
     const t = territory(id)
     defs += `<clipPath id="map-c-${id}"><path d="${t.d}"/></clipPath>`
-    wash += `<path class="map-cell map-t" data-region="${id}" d="${t.d}" style="fill:${ownerColor(o)};fill-opacity:${fill(o)}"/>`
+    const shade = hidden ? '#bcb29e' : regionShade(data, id)
+    wash += `<path class="map-cell map-t" data-region="${id}" d="${t.d}" style="fill:${shade ?? ownerColor(o)};fill-opacity:${hidden ? 0.78 : shade ? 0.58 : fill(o)}"/>`
     if (t.b) band += `<path class="map-bd ${o === 'rome' ? 'rome' : o === 'free' ? 'free' : 'foe'}" d="${t.b}" clip-path="url(#map-c-${id})" style="stroke:${ownerInk(o)}"/>`
     if (t.f) edge += `<path class="map-fr" d="${t.f}" style="stroke:${ownerInk(o)}"/>`
     if (o === 'rome' && t.b) gold += `<path class="map-gold" d="${t.b}"/>`
@@ -337,27 +409,64 @@ function markup(data: MapData, moving?: Unit) {
     const q = spot(b)
     return `<line class="map-link" x1="${f1(p.x)}" y1="${f1(p.y)}" x2="${f1(q.x)}" y2="${f1(q.y)}"/>`
   }).join('') : ''
-  const routes = data.world.armies.filter(a => a.path.length).map(a => {
+  const paths = [
+    ...data.world.armies.filter(army => !data.known || data.known.has(army.at)).map(a => ({ at: a.at, path: a.path, own: false })),
+    ...[...(data.armies ?? []), ...(data.fleetForces ?? [])].map(a => ({ at: a.at, path: a.path ?? [], own: true })),
+  ]
+  const armyLines = paths.filter(a => a.path.length).map(a => {
     const pts = [a.at, ...a.path].map(spot).map(p => `${f1(p.x)},${f1(p.y)}`).join(' ')
-    return `<polyline class="map-route" points="${pts}" marker-end="url(#map-arrow)"/>`
+    return `<polyline class="map-route${a.own ? ' map-route-rome' : ''}" points="${pts}" marker-end="url(#map-arrow)"/>`
   }).join('')
+  const preview = sel && moving && data.march?.(moving.id, sel)?.path
+  const lines = (points: readonly RegionId[], style: string) => `<polyline class="map-route ${style}" points="${points.map(spot).map(p => `${f1(p.x)},${f1(p.y)}`).join(' ')}"/>`
+  const moveCargo = typeof matchMedia === 'function' && !matchMedia('(prefers-reduced-motion: reduce)').matches && !powerSaver.get()
+  const tradeLines = (data.trade ?? []).map((r, i) => {
+    const path = ['roma' as const, ...(route('roma', r.to, r.kind === 'sea') ?? [r.to])]
+    const marker = r.kind === 'sea' ? 'M-3.5 0h7l-1.6 2h-4zM0-4v4l2-1.2z' : 'M-3 0h6v2h-6zM-2 2v1m4-1v1M-1 0v-2h3v2'
+    const track = path.map((id, index) => { const { x, y } = spot(id); return `${index ? 'L' : 'M'}${f1(x)},${f1(y)}` }).join(' ')
+    const cargo = moveCargo ? `<path class="map-cargo ${r.kind}" d="${marker}"><animateMotion path="${track}" begin="-${i * 2}s" dur="${6 + path.length}s" repeatCount="indefinite"/></path>` : ''
+    return lines(path, `map-route-trade ${r.kind}`) + cargo
+  }).join('')
+  const pactLines = (data.pacts ?? []).map(([a, b]) => {
+    const homes = [a, b].map(f => factions[f].home.find(id => show.has(id) && (!data.known || data.known.has(id)) && data.world.regions[id].owner === f))
+    return homes[0] && homes[1] && homes[0] !== homes[1] ? lines([homes[0], homes[1]], 'map-route-pact') : ''
+  }).join('')
+  const routes = (data.layer === 'trade' ? tradeLines : data.layer === 'diplomacy' ? pactLines : armyLines) +
+    (preview?.length && moving ? lines([moving.at, ...preview], 'map-route-preview') : '')
   const outline = sel && show.has(sel) && territory(sel) ? `<path class="map-outline-glow" d="${territory(sel).d}"/><path class="map-outline" d="${territory(sel).d}"/>` : ''
   const { placed, deco } = arrange(unitsOf(data))
   const sieged = new Set(placed.filter(u => u.siege && u.kind === 'foe').map(u => u.at))
   const markers = visible.map(id => {
+    const known = !data.known || data.known.has(id)
     const st = data.world.regions[id]
     const p = spot(id)
+    if (!known) return `<g class="map-region map-unexplored" data-region="${id}" tabindex="0" role="button"
+      aria-label="${regions[id].name}. Territorio por explorar" style="transform:translate(${f1(p.x)}px,${f1(p.y)}px) scale(var(--inv,1))">
+      <circle class="map-hit" r="24"/><circle class="map-dot" r="5"/><text class="map-label" y="21">${regions[id].name}</text></g>`
     const own = st.owner === 'rome'
     const rome = id === 'roma'
     const cls = `${own ? 'own' : st.owner === 'free' ? 'free' : 'foreign'}${rome ? ' rome' : ''}${sel === id ? ' sel' : ''}${sieged.has(id) ? ' besieged' : ''}${moving?.at === id ? ' cur' : ''}`
     const owner = ownerName(st.owner)
+    const rumor = data.layer === 'diplomacy' && st.owner !== 'rome' && st.owner !== 'free' && data.rumors?.includes(st.owner)
+    const warning = rumor ? '<circle class="map-rumor" cx="11" cy="-12" r="6"/><text class="map-rumor-mark" x="11" y="-8.5">!</text>' : ''
     const siege = sieged.has(id) ? `<circle class="map-siege-ring" r="${rome ? 22 : 18}"/><g class="map-siege-ico" transform="translate(0 ${rome ? -24 : -20})"><circle r="6.5"/><path d="M-3 3 3-3M3 3-3-3"/></g>` : ''
-    return `<g class="map-region ${cls}" data-region="${id}" tabindex="0" role="button" aria-label="${regions[id].name}. ${owner}${sieged.has(id) ? `. ${mapUi.unit.besieged(regions[id].name)}` : ''}"
+    return `<g class="map-region ${cls}" data-region="${id}" tabindex="0" role="button" aria-label="${regions[id].name}. ${owner}${sieged.has(id) ? `. ${mapUi.unit.besieged(regions[id].name)}` : ''}${rumor ? '. Rumores de traición' : ''}"
       style="transform:translate(${f1(p.x)}px,${f1(p.y)}px) scale(var(--inv,1))">
-      <circle class="map-hit" r="24"/>${siege}${rome ? '<circle class="map-halo" r="17"/>' : ''}<circle class="map-dot" r="${rome ? 12 : 8}" style="fill:${ownerColor(st.owner)}"/>${rome ? pediment : tower}
+      <circle class="map-hit" r="24"/>${siege}${rome ? '<circle class="map-halo" r="17"/>' : ''}<circle class="map-dot" r="${rome ? 12 : 8}" style="fill:${ownerColor(st.owner)}"/>${rome ? pediment : tower}${warning}
       <text class="map-label" y="${rome ? 27 : 22}">${regions[id].name}</text></g>`
   }).join('')
-  return { links: sea + landLines, routes, outline, markers, placed, deco }
+  const settlements = mapSites.filter(site => show.has(site.region) && (!data.known || data.known.has(site.region)) && (!site.from || data.year >= site.from)).map(site => {
+    const [x, y] = at(site.lon, site.lat)
+    const shape = site.rank === 'capital' ? '<path d="M0-4 4 0 0 4-4 0Z"/>' : site.rank === 'city' ? '<rect x="-2.7" y="-2.7" width="5.4" height="5.4"/>'
+      : site.rank === 'town' ? '<circle r="2.4"/>' : '<circle r="1.5"/>'
+    return `<g class="map-site ${site.rank}" style="transform:translate(${x}px,${y}px) scale(var(--inv,1))">${shape}<text x="5" y="-4">${site.name}</text></g>`
+  }).join('')
+  const passes = mapPasses.map(pass => {
+    const [x, y] = at(pass.lon, pass.lat)
+    return `<g class="map-site pass" style="transform:translate(${x}px,${y}px) scale(var(--inv,1))"><path d="M-5 3l3-6 2 4 2-4 3 6"/><text x="6" y="-3">${pass.name}</text></g>`
+  }).join('')
+  const road = data.appianRoad ? `<polyline class="map-road" points="${viaAppia.places.map(([lon, lat]) => at(lon, lat).join(',')).join(' ')}"><title>Vía Apia</title></polyline>` : ''
+  return { links: sea + landLines + road + settlements + passes, routes, outline, markers, placed, deco }
 }
 
 /** Pintura base del mapa (misma caja y proyección que el lienzo: 1000×H unidades, ver geo-proj.ts). Si no existe, se dibuja el vector. */
@@ -407,7 +516,13 @@ const chrome = `
       <g class="map-links"></g><g class="map-routes"></g><g class="map-markers"></g><g class="map-units"></g>
     </g>
   </svg>
+  <details class="map-layer-picker"><summary aria-label="Capas del mapa">${icon('more')}</summary>
+    <div role="group" aria-label="Capas del mapa">${Object.entries(layers).map(([id, layer]) =>
+      `<button type="button" class="quiet" data-action="map-layer" data-value="${id}" aria-pressed="${id === 'politics'}">${icon(layer.icon)}${layer.label}</button>`).join('')}</div>
+  </details>
+  <details class="map-legend"><summary aria-label="Leyenda del mapa">${icon('info')}</summary><p>${legendText.politics}</p></details>
   <div class="map-hud">
+    <button type="button" class="map-find" data-action="map-find" aria-label="Localizar mi ejército">${icon('target')}</button>
     <button type="button" data-action="map-zoom-in" aria-label="${wt.map.zoomIn}"><span aria-hidden="true">+</span></button>
     <button type="button" data-action="map-zoom-out" aria-label="${wt.map.zoomOut}"><span aria-hidden="true">−</span></button>
     <button type="button" data-action="map-center" aria-label="${wt.map.center}"><span aria-hidden="true">◎</span></button>
@@ -689,7 +804,7 @@ export function mountMap(container: HTMLElement, initial: MapData, onAction: (ac
     container.classList.toggle('map-moving', !!moving)
     const m = markup(data, moving)
     const visible = regionIds.filter(id => isRelevant(id, data.era))
-    const key = visible.map(id => `${id}:${data.world.regions[id].owner}`).join('|')
+    const key = visible.map(id => `${id}:${data.world.regions[id].owner}:${regionShade(data, id) ?? ''}`).join('|')
     if (key !== terrKey) { terrKey = key; cellLayer.innerHTML = territories(data, visible) }
     links.innerHTML = m.links
     routes.innerHTML = m.routes
@@ -821,8 +936,21 @@ export function mountMap(container: HTMLElement, initial: MapData, onAction: (ac
     else if (action === 'map-zoom-in') zoomBy(1.7)
     else if (action === 'map-zoom-out') zoomBy(1 / 1.7)
     else if (action === 'map-center') tween(home(), 420)
+    else if (action === 'map-find') {
+      const first = unitsOf(data).find(unit => unit.kind !== 'foe')
+      if (first) { selUnit = first.key; data = { ...data, selected: null }; focus(first.at, 5); draw() }
+      else focus('roma', 5)
+    }
+    else if (action === 'map-layer' && Object.hasOwn(layers, el.dataset.value ?? '')) {
+      const layer = el.dataset.value as MapLayer
+      data = { ...data, layer }
+      for (const button of container.querySelectorAll<HTMLButtonElement>('[data-action="map-layer"]')) button.setAttribute('aria-pressed', String(button.dataset.value === layer))
+      container.querySelector<HTMLDetailsElement>('.map-layer-picker')!.open = false
+      container.querySelector('.map-legend p')!.textContent = legendText[layer]
+      draw()
+    }
     else {
-      if (action === 'map-send') movingKey = null
+      if (action === 'map-send' || action === 'map-rush') movingKey = null
       onAction(action as MapAction, value, el.dataset.force)
     }
   }

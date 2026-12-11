@@ -3,6 +3,8 @@
 import type { ModKey, RegionId, Stance, Terrain, GoodId } from '../game/contracts'
 import type { Status } from '../game/world'
 import type { Tendency } from './factions'
+import { nightEntries } from './events-night'
+import { nightThreatCopy } from './threats-night'
 import { regions } from './regions'
 
 /** Nombre en castellano de una región: única fuente para el mapa, el comercio y las provincias. */
@@ -23,7 +25,7 @@ export const wt = {
   tendency: { aggressive: 'Agresivo', merchant: 'Comerciante', defensive: 'Defensivo' } as Record<Tendency, string>,
   mod: {
     'production.wheat': 'Producción de trigo', 'production.wood': 'Producción de madera', 'production.stone': 'Producción de piedra',
-    'production.iron': 'Producción de hierro', ironIncome: 'Hierro anual de la mina', 'production.coins': 'Producción de denarios', taxes: 'Impuestos', happiness: 'Felicidad',
+    'production.iron': 'Producción de hierro', ironIncome: 'Hierro anual de la mina', wallDiscount: 'Descuento de murallas', aqueductDiscount: 'Descuento de acueductos', landTradeBonus: 'Rutas terrestres', 'production.coins': 'Producción de denarios', taxes: 'Impuestos', happiness: 'Felicidad',
     growth: 'Crecimiento', research: 'Investigación', builders: 'Constructores', buildTime: 'Tiempo de obra', storage: 'Almacén',
     culture: 'Cultura', influence: 'Influencia al año', loyalty: 'Lealtad', diplomacy: 'Diplomacia', 'attack.infantry': 'Ataque de infantería',
     'attack.cavalry': 'Ataque de caballería', 'attack.ranged': 'Ataque a distancia', 'attack.siege': 'Ataque de asedio',
@@ -92,6 +94,15 @@ export type EventCopy = {
   options?: Record<string, readonly [label: string, detail: string]>
 }
 export const eventText: Record<string, EventCopy> = {
+  'camillus-pay': { title: 'La paga del ejército', text: 'Una campaña prolongada reabre el debate sobre compensar a quienes dejan sus campos. Camilo apoya la paga regular.',
+    options: { pay: ['Aprobar la soldada', 'Mejora la moral militar durante 18 años. Sube el mantenimiento.'], levy: ['Mantener la leva', 'Aumenta la influencia y baja la felicidad.'] } },
+  'manipular-reform': { title: 'La reforma manipular', text: 'Los capitanes ensayan tres hileras de manípulos para combatir en terreno quebrado.',
+    options: { reorganize: ['Ensayar la nueva formación', 'La infantería gana ataque y exploración durante 28 años.'], keep: ['Mantener la formación cerrada', 'Mejora la defensa durante 12 años.'] } },
+  'marian-mules': { title: 'Los soldados de Mario', text: 'Mario propone ampliar el reclutamiento y repartir el equipo de marcha entre los soldados.',
+    options: { professional: ['Profesionalizar el ejército', 'Crece la capacidad de los ejércitos y baja el mantenimiento durante 25 años.'], seasonal: ['Mantener la leva estacional', 'Ganas un poco de influencia y felicidad.'] } },
+
+  ...nightThreatCopy,
+  ...Object.fromEntries(nightEntries.map(item => [item.event.id, item.copy])),
   'fire-watch': { title: 'La guardia del fuego', text: 'Después del incendio, los vecinos piden que Roma organice una guardia estable.',
     options: { found: ['Pagar una guardia', 'Reduce el mantenimiento y mejora la felicidad durante quince años.'],
       volunteers: ['Depender de voluntarios', 'La preocupación resta felicidad durante seis años.'] } },

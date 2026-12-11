@@ -1,9 +1,9 @@
 /* Diplomacia · expedientes de los pueblos. Móvil vertical (360–430 px) primero; objetivos de 44 px; tema claro primero. */
 .diplo { gap: .8rem; }
 .diplo .di { display: inline-grid; place-items: center; flex: 0 0 auto; }
-.diplo .di svg { width: 1.15rem; height: 1.15rem; display: block; }
-.diplo .di.big svg { width: 1.7rem; height: 1.7rem; }
-.diplo .di.huge svg { width: 2.2rem; height: 2.2rem; }
+.diplo .di svg { width: var(--ic-md); height: var(--ic-md); display: block; }
+.diplo .di.big svg { width: var(--ic-lg); height: var(--ic-lg); }
+.diplo .di.huge svg { width: var(--ic-xl); height: var(--ic-xl); }
 .diplo .stack { display: grid; gap: .45rem; }
 .diplo .two { display: grid; grid-template-columns: 1fr 1fr; gap: .45rem; }
 .diplo button { cursor: pointer; }
@@ -29,7 +29,7 @@
 .wax.big { --sz: 48px; }
 .wax svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .wax-in { position: relative; display: grid; place-items: center; color: #fff; text-shadow: 0 1px 1px #0006; font-weight: 800; font-size: calc(var(--sz) * .34); font-variant-numeric: tabular-nums; }
-.wax-in .di svg { width: calc(var(--sz) * .5); height: calc(var(--sz) * .5); color: #fff; }
+.wax-in .di svg { width: var(--ic-lg); height: var(--ic-lg); color: #fff; }
 .fides-seal.high .wax { animation: dp-glint 3.2s ease-in-out infinite; }
 
 /* Orden */
@@ -123,7 +123,7 @@
 .diplo .tile .tl { font-weight: 700; font-size: .92rem; line-height: 1.1; }
 .diplo .tile .tm { display: inline-flex; flex-wrap: wrap; gap: .25rem; justify-content: center; }
 .diplo .tile .m { display: inline-flex; align-items: center; gap: .15rem; padding: 0 .4rem; border-radius: 99px; font-size: .75rem; font-weight: 700; background: var(--subtle); color: var(--muted); font-variant-numeric: tabular-nums; }
-.diplo .tile .m .di svg { width: .8rem; height: .8rem; }
+.diplo .tile .m .di svg { width: var(--ic-xs); height: var(--ic-xs); }
 .diplo .tile.chance-ok { border-color: color-mix(in srgb, var(--good) 65%, transparent); } .tile.chance-ok .chance { background: var(--good-bg); color: var(--good); }
 .diplo .tile.chance-mid { border-color: #d9b44a; } .tile.chance-mid .chance { background: var(--warn-bg); color: var(--warn); }
 .diplo .tile.chance-low { border-color: color-mix(in srgb, var(--bad) 65%, transparent); } .tile.chance-low .chance { background: var(--bad-bg); color: var(--bad); }
@@ -148,7 +148,7 @@
 .alerts { display: grid; gap: .6rem; }
 .alert-card { --h: 30; position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .3rem .7rem; padding: .7rem; border-radius: var(--r-md); color: #fff6ea; overflow: hidden; box-shadow: 0 6px 16px -8px #2b1608aa; animation: dp-in .35s var(--ease) both; }
 .alert-card::before { content: ""; position: absolute; inset: 0; background: repeating-linear-gradient(135deg, #ffffff08 0 8px, transparent 8px 16px); pointer-events: none; }
-.alert-card .al-ico { position: absolute; right: .5rem; top: .4rem; opacity: .22; } .alert-card .al-ico .di svg { width: 4.2rem; height: 4.2rem; color: #fff; }
+.alert-card .al-ico { position: absolute; right: .5rem; top: .4rem; opacity: .22; } .alert-card .al-ico .di svg { width: var(--ic-2xl); height: var(--ic-2xl); color: #fff; }
 .alert-card .al-body { grid-column: 2; display: grid; gap: .15rem; position: relative; }
 .diplo .alert-card h4 { margin: 0; font: 700 1.05rem var(--font-title); letter-spacing: .06em; text-transform: uppercase; color: #fff; }
 .alert-card p { font-size: .92rem; color: #fff6eae6; }
@@ -179,3 +179,7 @@
 [data-theme="dark"] .dossier { background: linear-gradient(180deg, hsl(var(--h) 25% 18%), var(--surface-hi) 12rem); }
 [data-theme="dark"] .ds-esteem, [data-theme="dark"] .fides-seal, [data-theme="dark"] .dp-coins { background: #252120e6; color: var(--ink); }
 [data-theme="dark"] .parch { background: linear-gradient(180deg, #3a3326, #2e281d); border-color: #6b5a37; } [data-theme="dark"] .parch .pt b { color: #f1dba0; } [data-theme="dark"] .parch .pt small { color: #bfb4a8; }
+
+.dip-history { padding: .5rem .75rem; }
+.dip-history summary { min-height: 44px; align-content: center; cursor: pointer; }
+.dip-history ol { margin: 0; padding-inline-start: 1.4rem; }

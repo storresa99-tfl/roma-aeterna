@@ -150,9 +150,9 @@ describe('mundo e IA', () => {
     const arrived = resolveWorldYear(ctx(-389, () => 0.99), w, facts({ garrisons: { roma: 3000 } }))
     expect(arrived.arrived).toHaveLength(1)
     const repelled = resolveWorldYear(ctx(-388, () => 0.5), arrived.slice, facts({ garrisons: { roma: 3000 } }))
-    expect(repelled.slice.armies).toHaveLength(0)
+    expect(repelled.slice.armies.some(a => a.id === arrived.arrived[0].id)).toBe(false)
     expect(repelled.slice.regions.roma.owner).toBe('rome')
-    expect(repelled.chronicle[0].tone).toBe('good')
+    expect(repelled.chronicle.some(line => line.tone === 'good' && line.text.includes('Roma'))).toBe(true)
   })
 
   it('las potencias amigas no atacan y las disueltas sueltan sus regiones', () => {

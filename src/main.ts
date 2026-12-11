@@ -3,18 +3,18 @@ import './ui/audit.css'
 import './systems'
 import { eraIndex, pageById, pageForAction, pendingDecisions, type PageResult, type UiContext } from './systems/registry'
 import type { BuildingKind } from './data/buildings'
-import type { District } from './data/districts'
 import { resources, rules } from './data/rules'
-import { districtText, eraText, errors, resourceText, t } from './data/text'
+import { eraText, errors, resourceText, t } from './data/text'
 import { dispatch, GameError, startGame } from './game/city'
-import { decode, encode, Saves, type StorageStatus } from './game/save'
+import { decode, encode, Saves } from './game/save'
 import type { Action, Plot, Slot, State, Stop } from './game/types'
 import { advanceYear, defaultFastReasons, eraOf, fastStop, morale } from './game/year'
 import type { cityView } from './scene/city-view'
 import { btn, delta, num, percent } from './ui/format'
+import { queueBar, queuesPanel } from './ui/queues'
 import { icon, type Icon } from './ui/icons'
 import { buildingPanel, catalog, journal, metric, overview, revolt, slotPanel, taxes } from './ui/panels'
-import { handbook } from './data/text-audit'
+import { handbook, handbookSystems } from './data/text-audit'
 import { goalText } from './data/text-politics'
 import type { SenateState } from './game/senate'
 import { pendingCampaign, timedPolicyNews } from './systems/world'
@@ -82,16 +82,13 @@ app.innerHTML = `<div class="game">
   <div class="workspace">
     <section class="stage" aria-label="${t.ariaCity}">
       <div id="scene"></div>
-      <div class="stage-top"><div class="stage-label"><span>${icon('pin')}${t.season}</span>
-      <h2 class="stage-title">${districtText.palatine}</h2></div>
-      ${btn(t.focus, 'camera', '', 'icon-button camera-button', 'target')}</div>
-      <div class="stage-bottom"><span class="gesture">${t.gestures}</span><div class="stage-actions"></div></div>
       <div class="fast-status" role="status" hidden></div>
       <div class="floaters"></div>
+      <div class="photo-controls" hidden>${btn('Guardar captura', 'photo-capture', '', 'primary', 'download')}${btn('Salir del modo foto', 'photo-exit', '', 'quiet', 'close')}</div>
     </section>
     <aside class="inspector"></aside>
   </div>
-  <footer class="dock"><div class="dock-turns"></div><nav class="dock-nav" aria-label="${t.city}">
+  <footer class="dock"><div class="queue-bar"></div><div class="dock-turns"></div><nav class="dock-nav" aria-label="${t.city}">
     ${btn(t.city, 'overview', '', 'nav-button active', 'city')}
     ${btn(t.build, 'catalog', '', 'nav-button', 'build')}
     ${btn(sectionText.map, 'map', '', 'nav-button', 'map')}
@@ -113,7 +110,6 @@ const slots = new Map<Slot, State>()
 const seed = () => crypto.getRandomValues(new Uint32Array(1))[0]
 let slot = saves.selected
 let state: State
-let district: District = 'palatine'
 let sheet: { page: string; value: string } | undefined
 let advance: { count: number; stops: Stop[] } | undefined
 let running = false
@@ -121,7 +117,7 @@ let ready = false
 let cancelFast = false
 let allYears = false
 let confirm = false
-let saveStatus: StorageStatus | 'saving' = 'saving'
+let storageWarned = false
 let saveRevision = 0
 let toastTimer: ReturnType<typeof setTimeout>
 let dark = false
@@ -201,18 +197,12 @@ function updateNav() {
 function save() {
   const revision = ++saveRevision
   const destination = slot
-  saveStatus = 'saving'
   slots.set(slot, state)
   return saves.write(slot, state).then(status => {
     if (revision !== saveRevision || destination !== slot) return
-    saveStatus = status
-    updateStatus()
+    if (status === 'memory' && !storageWarned) toast(t.storageError, 'error')
+    storageWarned = status === 'memory'
   })
-}
-function updateStatus() {
-  const label = get<HTMLElement>('.save-indicator')
-  label.textContent = t[saveStatus]
-  label.dataset.status = saveStatus
 }
 
 function render(paintSheet = true) {
@@ -234,9 +224,7 @@ function render(paintSheet = true) {
   get('.honours').innerHTML = honoursHtml(state)
   get('.floaters').innerHTML = floatHtml(state, !!uiView.chipOpen)
   get('.inspector').innerHTML = overview(state)
-  get('.stage-actions').innerHTML = `<span class="save-indicator"></span>`
-  updateStatus()
-  get('.stage-title').textContent = districtText[district]
+  get('.queue-bar').innerHTML = queueBar(state)
   const end = report?.year === rules.lastYear
   get('.dock-turns').innerHTML = end ? `<div class="notice">${t.finished}</div>` : state.revolt ?
     btn(t.revolt, 'revolt', '', 'primary', 'alert') :
@@ -284,8 +272,9 @@ function renderSheet() {
     overview: [t.city, () => overview(state)],
     more: [sectionText.more, moreGrid],
     soon: [sections[value]?.label ?? sectionText.soon, () => soonPanel(value)],
+    queues: ['Colas', () => queuesPanel(state)],
     catalog: [t.buildings, () => catalog(state, value)],
-    howto: [tutorialUi.howto, () => `<section class="handbook">${handbook.map(([title, detail]) =>
+    howto: [tutorialUi.howto, () => `<section class="handbook">${handbookSystems.map(([glyph, title, detail]) => `<article class="card"><h3>${icon(glyph)}${title}</h3><p>${detail}</p></article>`).join('')}${handbook.map(([title, detail]) =>
       `<article class="card"><h3>${title}</h3><p>${detail}</p></article>`).join('')}${btn('Repetir el tutorial guiado', 'replay-tutorial', '', 'quiet', 'info')}</section>`],
     building: [t.details, () => buildingPanel(state, Number(value), confirm)],
     taxes: [t.taxation, () => taxes(state)],
@@ -301,7 +290,7 @@ function renderSheet() {
     import: [`${t.import} · ${t.slot} ${value}`, () =>
       `<p>${t.importWarn}</p><textarea aria-label="${t.paste}" placeholder="${t.paste}" spellcheck="false"></textarea>
        ${btn(t.confirmImport, 'confirm-import', value, 'primary')}`],
-    settings: [t.settings, () => settingsPanel({ dark, saver: powerSaver.get(), fastLimit: state.fastLimit, fastMax: rules.fastYears })],
+    settings: [t.settings, () => settingsPanel({ dark, saver: powerSaver.get(), fastLimit: state.fastLimit, fastMax: rules.fastYears, photo: !!scene })],
     resume: [t.resumed, () => `<div class="notice"><strong>${t.monthless(state.year)} · ${eraText[eraOf(state.year)]}</strong>
       <p>${num(state.people)} ${t.population.toLowerCase()} · ${state.works.length ? t.work : t.ready}</p></div>
       ${btn(t.journal, 'journal', '', 'quiet', 'journal')}`],
@@ -351,8 +340,8 @@ function showError(error: unknown) {
 }
 /** Toque en la escena 3D: si hay un edificio en el solar se abre su ventana; el suelo vacío no hace nada. */
 function selectPlot(plot: Plot) {
+  if (game.classList.contains('photo-mode')) return
   if (!ready || running) return
-  district = plot.district
   const b = state.buildings.find(b => b.district === plot.district && b.x === plot.x && b.z === plot.z)
   if (b) open('building', String(b.id))
 }
@@ -411,25 +400,35 @@ function useSlot(target: Slot, next: State, saveNow: boolean) {
   delete uiView.battleRequest
   delete uiView.mapViewport
   advance = undefined
-  district = 'palatine'
+  storageWarned = false
   close()
   scene?.center()
   if (saveNow) void save()
-  else saveStatus = saves.status(slot)
   render()
   if (state.revolt) open('revolt')
   else if (!saveNow && state.journal.length) open('resume')
   offerTutorial()
 }
 
+function togglePhoto(enabled: boolean) {
+  game.classList.toggle('photo-mode', enabled)
+  const controls = get('.photo-controls')
+  controls.hidden = !enabled
+  if (enabled) controls.querySelector('button')?.focus()
+  else get('.settings-button').focus()
+}
+window.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && game.classList.contains('photo-mode')) togglePhoto(false)
+})
+
 app.addEventListener('click', async event => {
   const node = (event.target as HTMLElement).closest<HTMLElement>('[data-action]')
   if (!node || !ready) return
   const { action, value = '' } = node.dataset
   if (action === 'stop') { cancelFast = true; return }
-  if (running || playbackActive()) return
+  if (running || (playbackActive() && action !== 'battle-skip')) return
   switch (action) {
-    case 'overview': case 'catalog': case 'journal': case 'slots': case 'taxes': case 'settings':
+    case 'queues': case 'overview': case 'catalog': case 'journal': case 'slots': case 'taxes': case 'settings':
     case 'metric': case 'building': case 'revolt': case 'export': case 'import':
       open(action, value)
       break
@@ -443,6 +442,22 @@ app.addEventListener('click', async event => {
     }
     case 'chip-toggle': uiView.chipOpen = !uiView.chipOpen; get('.floaters').innerHTML = floatHtml(state, !!uiView.chipOpen); break
     case 'close': close(); break
+    case 'photo-mode': {
+      if (scene) { close(); togglePhoto(true) }
+      break
+    }
+    case 'photo-exit': togglePhoto(false); break
+    case 'photo-capture': {
+      const file = await scene?.capture()
+      if (!file) { toast('No se pudo guardar la captura.', 'error'); break }
+      const url = URL.createObjectURL(file)
+      const download = document.createElement('a')
+      download.href = url
+      download.download = `roma-aeterna-${state.year}.png`
+      download.click()
+      setTimeout(() => URL.revokeObjectURL(url), 1000)
+      break
+    }
     case 'howto': open('howto'); break
     case 'replay-tutorial': close(); tutorial.start(0); break
     case 'install-app': void promptInstall().then(() => { if (sheet?.page === 'settings') renderSheet() }); break
@@ -450,7 +465,12 @@ app.addEventListener('click', async event => {
     case 'tip-dismiss': tipPage = undefined; paintTip(); break
     case 'end': void turn(false); break
     case 'fast': void turn(true); break
-    case 'camera': scene?.center(district); break
+    case 'work-cancel': apply({ kind: 'cancel-work', id: Number(value) }); break
+    case 'work-reorder': {
+      const [id, direction] = value.split('/').map(Number)
+      if (direction === -1 || direction === 1) apply({ kind: 'reorder-work', id, direction })
+      break
+    }
     case 'build':
       if (apply({ kind: 'build', building: value as Exclude<BuildingKind, 'forum'> })) {
         close()
@@ -528,7 +548,6 @@ async function init() {
   else if (loaded[rules.slots.indexOf(slot)].status === 'fulfilled') useSlot(slot, startGame(seed()), true)
   else {
     state = startGame(seed())
-    saveStatus = 'memory'
     render()
     open('slots')
   }

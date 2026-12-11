@@ -533,3 +533,15 @@ describe('estatus (§9.2) y colonos', () => {
     expect(validateSubjects({ ...s, rebels: [{ region: 'sicilia', year: 1, troops: 1 }] })).toContain('rebels')
   })
 })
+
+it('conserva hasta veinte cierres reales sin exigir historial a guardados anteriores', () => {
+  let slice = initialTrade()
+  expect(validateTrade(slice)).toEqual([])
+  for (let year = 1; year <= 25; year++) {
+    slice = resolveTradeYear(ctx(3, {}, 0.5, year), slice, facts({ shocks: { wheat: 0.08 } })).slice
+  }
+  expect(slice.priceHistory?.map(entry => entry.year)).toEqual(Array.from({ length: 20 }, (_, i) => i + 6))
+  expect(slice.priceHistory?.at(-1)?.prices.wheat).toBeCloseTo(unitPrice(slice, 'wheat'))
+  expect(slice.priceHistory?.[0].prices.wheat).toBeLessThan(slice.priceHistory!.at(-1)!.prices.wheat)
+  expect(validateTrade(slice)).toEqual([])
+})

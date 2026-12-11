@@ -4,7 +4,7 @@ import { slotNumber } from '../data/layout'
 import { resources, rules, taxBands, type Resource } from '../data/rules'
 import { buildingText, districtText, eraText, errors, resourceText, t, taxText } from '../data/text'
 import { gateText, groupText, unlockText } from '../data/text-buildings'
-import { copyLimit, cost, duration, forumLevel, gate, nextSlot, negotiationCost, requirements, salvage, workError, builderCount, buildingMaintenance } from '../game/city'
+import { copyLimit, cost, duration, forumLevel, gate, nextSlot, negotiationCost, requirements, salvage, workError, activeWorkCount, workEta, builderCount, buildingMaintenance } from '../game/city'
 import type { Slot, State, Stop, YearReport } from '../game/types'
 import { emptyArmy, upkeep as armyUpkeep, type ArmyState } from '../game/army'
 import { economy, eraOf, happinessFactor, populationForecast } from '../game/year'
@@ -16,9 +16,9 @@ import { icon, type Icon } from './icons'
 import { journalNews } from './news'
 
 export const buildingIcon: Record<BuildingKind, Icon> = {
-  forum: 'city', house: 'house', farm: 'wheat', sawmill: 'wood', quarry: 'stone', granary: 'build', wall: 'wall',
-  barracks: 'army', stables: 'shield', smithy: 'anvil', market: 'market', curia: 'senate', academy: 'research', library: 'scroll',
-  temple: 'temple', statue: 'hero', port: 'trade', baths: 'happy', aqueduct: 'column',
+  forum: 'city', house: 'house', farm: 'farm', sawmill: 'sawmill', quarry: 'quarry', granary: 'granary', wall: 'wall',
+  barracks: 'barracks', stables: 'horse', smithy: 'anvil', market: 'market', curia: 'curia', academy: 'academy', library: 'library',
+  temple: 'temple', statue: 'statue', port: 'ship', baths: 'baths', aqueduct: 'aqueduct',
 }
 const w = {
   gain: 'Ganancia', stateOk: 'Cubierto', locked: 'Bloqueado', copies: 'Copias', size: 'Tamaño', tabInfo: 'Ficha', tabManage: 'Gestión',
@@ -85,7 +85,7 @@ export function catalog(state: State, focus = '') {
         ${state_ === 'locked' ? `<span class="lock-badge">${icon('close')}${w.locked}</span>` : ''}</div>
       <div class="item-body"><p class="item-text">${buildingText[kind][1]}</p>
         <p class="item-unlocks"><strong>${gateText.unlocks}:</strong> ${unlockText[kind]}</p>
-        ${chips(cost(kind, 1), state.stock)}
+        ${chips(cost(kind, 1, state), state.stock)}
         <div class="item-meta"><span>${icon('build')}${used}/${copyLimit(state, kind)}</span><span>${icon('map')}${data.size}×${data.size}</span>${timeChip(duration(kind, 1)).replace('chip time', 'meta-time')}</div>
         ${why ? `<p class="blocked">${why}</p>${error === 'copies' ? btn('Consultar el Foro', 'building', String(forum.id), 'quiet') : ''}` : `<button data-action="build" data-value="${kind}" class="quiet place-button primary">${icon('build')}<span>${t.build}</span></button>`}
       </div></article>`
@@ -124,15 +124,15 @@ export function buildingPanel(state: State, id: number, confirm: boolean) {
       const improved = amount * (b.kind === 'forum' ? Math.round(rules.costGrowth ** (next - 1)) : next)
       return amount ? [`${resourceText[r]} ${num(current)} → ${num(improved)}`] : []
     }).join(' · ') : ''
-  const nextCost = cost(b.kind, next)
+  const nextCost = cost(b.kind, next, state)
   const reqRows = [
     ...(req ? [row('people', t.population, `${mark(state.people >= req.people)} ${num(state.people)} / ${num(req.people)}`),
       ...req.buildings.map(r => row(buildingIcon[r.kind], buildingText[r.kind][0], `${mark(r.met)} ${t.level} ${r.level}`))]
       : b.kind !== 'forum' ? [row('city', buildingText.forum[0], `${mark(forumLevel(state) >= next)} ${t.level} ${next}`)] : []),
-    row('build', t.builders, `${mark(state.works.length < builderCount(state))} ${builderCount(state) - state.works.length} / ${builderCount(state)}`),
+    row('build', t.builders, `${mark(activeWorkCount(state) < builderCount(state))} ${Math.max(0, builderCount(state) - activeWorkCount(state))} / ${builderCount(state)}`),
   ]
-  const upgrade = work ? `<div class="notice work-notice">${icon('build')}<div><strong>${t.pending} · ${t.level} ${work.target}</strong>
-      <span>${icon('time')} ${t.turns(work.years)}</span></div></div>`
+  const upgrade = work ? `<div class="notice work-notice">${icon('build')}<div><strong>${work.waiting ? 'En espera' : t.pending} · ${t.level} ${work.target}</strong>
+      <span>${icon('time')} ${t.turns(workEta(state, work))}</span></div></div>`
     : next > rules.buildingLevelLimit ? `<p class="notice">${w.noUpgrade}</p>` : `<section class="upgrade-card">
       <h4 class="card-title"><span>${icon('arrow')}</span>${w.toLevel(next)}</h4>
       ${gain ? `<div class="gain">${icon(outIcon)}<span>${gain}</span></div>` : ''}
@@ -196,11 +196,11 @@ export function overview(state: State) {
     </div>
     ${btn(`<small>${t.taxation}</small><strong>${taxText[state.tax]}</strong>`, 'taxes', '', 'panel-action', 'coins')}
     <div class="button-row">${btn('Fiesta pública', 'festival-open', '', 'quiet', 'happy')}${btn('Diario', 'journal', '', 'quiet', 'journal')}</div>
-    <div class="work-section"><div class="section-title"><h3>${t.work}</h3>${btn(`${builderCount(state) - state.works.length} / ${builderCount(state)}`, 'metric', 'builders', 'builder-count')}</div>
+    <div class="work-section"><div class="section-title"><h3>${t.work}</h3>${btn(`${Math.max(0, builderCount(state) - activeWorkCount(state))} / ${builderCount(state)}`, 'metric', 'builders', 'builder-count')}</div>
     <p>${t.builders}</p>
     ${state.works.length ? state.works.map(w => {
       const b = state.buildings.find(b => b.id === w.building)!
-      return btn(`${buildingText[b.kind][0]} · ${t.level} ${w.target} <small>${t.turns(w.years)}</small>`, 'building', String(b.id), 'work-row', 'build')
+      return btn(`${buildingText[b.kind][0]} · ${t.level} ${w.target} <small>${t.turns(workEta(state, w))}</small>`, 'building', String(b.id), 'work-row', 'build')
     }).join('') : `<div class="work-empty">${icon('build')}${t.ready}</div>`}
     </div>
     ${next ? `<div class="district-next"><span>${t.districts}</span><strong>${districtText[next.id]}</strong>
@@ -230,10 +230,10 @@ export function metric(state: State, id: string) {
     line(t.lastChange, last ? delta(last.happiness) : t.none),
   ])
   if (id === 'builders') return breakdown([
-    line(t.builders, `${builderCount(state) - state.works.length} / ${builderCount(state)}`),
+    line(t.builders, `${Math.max(0, builderCount(state) - activeWorkCount(state))} / ${builderCount(state)}`),
     ...state.works.map(work => {
       const building = state.buildings.find(b => b.id === work.building)!
-      return line(`${buildingText[building.kind][0]} · ${t.level} ${work.target}`, t.turns(work.years))
+      return line(`${buildingText[building.kind][0]} · ${t.level} ${work.target}`, t.turns(workEta(state, work)))
     }),
   ])
   if (id === 'year') return breakdown([line(t.currentYear, t.monthless(state.year)), line(t.era, eraText[eraOf(state.year)]),

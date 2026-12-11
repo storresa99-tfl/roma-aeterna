@@ -86,6 +86,21 @@ export const missions: MissionDef[] = [
   ms('m6-goths', 6, { kind: 'treaty', faction: 'goths', treaty: 'alliance' }, 8, [12, 25, 300], [8, 8]),
   ms('m6-gallia', 6, { kind: 'send', troops: 5000, region: 'gallia' }, 5, [12, 30, 350], [10, 8]),
   ms('m6-wall', 6, { kind: 'build', building: 'wall', level: 15 }, 10, [10, 20, 350], [8, 8]),
+  ms('n0-farm', 0, { kind: 'build', building: 'farm', level: 2 }, 9, [5, 6, 70], [3, 2]),
+  ms('n0-watch', 0, { kind: 'build', building: 'barracks', level: 1 }, 11, [6, 8, 85], [4, 3]),
+  ms('n1-picenum', 1, { kind: 'conquer', region: 'picenum' }, 12, [9, 18, 140], [5, 4]),
+  ms('n1-umbria', 1, { kind: 'conquer', region: 'umbria' }, 14, [9, 16, 125], [6, 3]),
+  ms('n1-stables', 1, { kind: 'build', building: 'stables', level: 2 }, 10, [7, 9, 110], [4, 3]),
+  ms('n2-port', 2, { kind: 'build', building: 'port', level: 2 }, 14, [9, 12, 180], [6, 4]),
+  ms('n2-sardinia', 2, { kind: 'conquer', region: 'sardinia' }, 16, [11, 25, 235], [7, 5]),
+  ms('n3-smithy', 3, { kind: 'build', building: 'smithy', level: 4 }, 14, [9, 14, 220], [6, 4]),
+  ms('n3-lusitania', 3, { kind: 'conquer', region: 'lusitania' }, 18, [12, 25, 260], [8, 5]),
+  ms('n4-library', 4, { kind: 'build', building: 'library', level: 5 }, 15, [10, 14, 270], [6, 5]),
+  ms('n4-river', 4, { kind: 'send', troops: 160, region: 'raetia' }, 12, [10, 21, 300], [7, 4]),
+  ms('n5-grain', 5, { kind: 'build', building: 'granary', level: 9 }, 14, [9, 12, 275], [8, 4]),
+  ms('n5-sassanids', 5, { kind: 'treaty', faction: 'sassanids', treaty: 'peace' }, 11, [12, 24, 325], [8, 5]),
+  ms('n6-royal', 6, { kind: 'build', building: 'curia', level: 10 }, 16, [11, 20, 350], [8, 6]),
+  ms('n6-port', 6, { kind: 'build', building: 'port', level: 8 }, 16, [11, 18, 330], [8, 5]),
 ]
 
 export type RivalAction = 'veto' | 'trial' | 'sabotage' | 'buyVotes' | 'raiseArmy' | 'usurp'
@@ -191,7 +206,7 @@ export const dipRules = {
   },
   /** Hechos recientes: efecto sobre la estima, que se diluye linealmente en `years`. */
   events: {
-    embassy: { delta: 3, years: 5 }, signed: { delta: 8, years: 5 }, paid: { delta: 5, years: 5 }, helped: { delta: 10, years: 10 },
+    contract: { delta: 8, years: 6 }, embassy: { delta: 3, years: 5 }, signed: { delta: 8, years: 5 }, paid: { delta: 5, years: 5 }, helped: { delta: 10, years: 10 },
     attack: { delta: -15, years: 10 }, broke: { delta: -20, years: 10 }, ignored: { delta: -10, years: 10 },
     refused: { delta: -3, years: 3 }, demanded: { delta: -10, years: 5 }, forgave: { delta: 6, years: 5 },
   },

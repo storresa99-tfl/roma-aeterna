@@ -19,6 +19,8 @@ const screens = [
   { id: 'ciudad', steps: [] },
   { id: 'construir', steps: ['.nav-button[data-action="catalog"]'], ready: '.catalog, .sheet-content *' },
   { id: 'mas', steps: ['.nav-button[data-action="more"]'], ready: '.more-grid' },
+  { id: 'colas', steps: ['.queue-bar-button'], ready: '.queue-sheet' },
+  { id: 'informes', steps: ['.report-fab'], ready: '[data-page=reports] :is(.reports,.news-calm)' },
   { id: 'ajustes', steps: ['.settings-button'], ready: '.settings-app' },
   { id: 'mapa', steps: ['.nav-button[data-action="map"]'], ready: '.map-svg', wait: 1200 },
   { id: 'ejercito', steps: ['.nav-button[data-action="army"]'], ready: '.sheet-content > *' },
@@ -44,7 +46,7 @@ const audit = () => {
     const where = `${el.parentElement?.tagName.toLowerCase()}.${[...(el.parentElement?.classList ?? [])].join('.')}`
     if (el.classList.contains('pict') || el.tagName === 'svg') {
       // Ilustraciones y gráficos (no son iconos): se saltan.
-      const inArt = el.closest('.art, .art-frame, .hero, .portrait, .ptw, .map-svg, .event-art, .academy-banner, #scene, .tut-portrait, .map, .spark, [class*="-art"], [class*="hero"], [class*="banner"]')
+      const inArt = el.closest('.art, .art-frame, .hero, .portrait, .ptw, .map-svg, .event-art, .academy-banner, #scene, .tut-portrait, .map, .spark, .tspark, [class*="-art"], [class*="hero"], [class*="banner"]')
       if (!inArt && Math.abs(w - h) < 1 && !scale.has(Math.round(w))) problems.push(`icono fuera de escala (${w.toFixed(1)} px) en ${where}`)
       if (!inArt && Math.abs(w - h) >= 1) problems.push(`icono no cuadrado (${w.toFixed(1)}×${h.toFixed(1)}) en ${where}`)
     }

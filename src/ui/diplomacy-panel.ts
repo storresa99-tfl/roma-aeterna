@@ -6,8 +6,8 @@ import { dipText, uiText } from '../data/text-politics'
 import { factionIds, type Era, type FactionId, type Mods } from '../game/contracts'
 import {
   actionCost, actorsOf, annexable, answerArrear, answerDemand, answerOffer, answerRequest, blocked, blocsOf, kinOf, breakCost, breakTreaty, chanceFor, dipAction, esteemOf, fidesLevel, helpCost,
-  pactKinds, powerRatio, relationOf, stageOf, traitsOf, treatyOf,
-  type ArrearChoice, type DipAction, type DiplomacyState, type DipResult, type PeaceCondition, type TreatyKind, type World,
+  canRenew, isNegotiable, negotiationTerms, pactKinds, powerRatio, relationOf, stageOf, traitsOf, treatyOf, warMandate,
+  type ArrearChoice, type DipAction, type Negotiable, type DiplomacyState, type DipResult, type PeaceCondition, type TreatyKind, type World,
 } from '../game/diplomacy'
 import { portrait as artPortrait } from './art'
 import { blocShields, dIcon, diploBackdrop, fidesSeal, gauge, pips, treatyIcon, treatyWax, wax, type DIcon } from './diplo-art'
@@ -25,6 +25,8 @@ export type DipView = {
   /** Pueblo con la ficha abierta. */
   open?: FactionId
   why?: boolean; more?: boolean; fides?: boolean
+  embassy?: FactionId
+  negotiation?: { faction: FactionId; action: Negotiable; condition: PeaceCondition; round: number }
   /** Pueblo al que se va a declarar la guerra, pendiente de confirmar (segundo paso). */
   confirmWar?: FactionId
   /** `pueblo/tratado` que se va a romper, pendiente de confirmar. */
@@ -34,7 +36,7 @@ export type DipView = {
   /** Orden de la lista de pueblos (por defecto, los avisos y las guerras primero). */
   sort?: DipSort
 }
-export type DipEnv = DipView & { era: Era; year: number; coins: number; world: World; roll: () => number; mods?: Mods }
+export type DipEnv = DipView & { era: Era; year: number; coins: number; world: World; roll: () => number; influence?: number; mods?: Mods; envoys?: { id: string; name: string; level: number }[] }
 
 const strengthLabel = (ratio: number) => ratio >= 1.25 ? T.weaker : ratio <= 0.8 ? T.stronger : T.similar
 const signed = (n: number) => n > 0 ? `+${n}` : `${n}`
@@ -108,17 +110,21 @@ function tile(s: DiplomacyState, f: FactionId, a: DipAction, env: DipEnv, cond: 
   const why = blocked(s, f, a, env, cond)
   const cost = actionCost(a, env.era, cond)
   const p = Math.round(100 * chanceFor(s, f, a, env.world, cond, env.year))
-  const sure = a === 'embassy' || a === 'payTribute' || a === 'annex'
+  const sure = a === 'embassy' || a === 'annex'
+  const command = a === 'embassy' ? 'diplo-embassy-ask' : isNegotiable(a) ? 'diplo-negotiate' : 'diplo-act'
   const meta = [cost ? `<span class="m cost">${dIcon('coins')}${cost}</span>` : '', sure ? '' : `<span class="m chance">${p < 15 ? T.unlikely : T.chance(p)}</span>`].join('')
-  return `<button type="button" class="tile ${sure ? '' : `chance-${chanceClass(p)}`} a-${a}" data-action="diplo-act" data-value="${f}/${a}${cond !== 'none' ? `/${cond}` : ''}"${why ? ` disabled title="${why}"` : ''}>
+  return `<button type="button" class="tile ${sure ? '' : `chance-${chanceClass(p)}`} a-${a}" data-action="${command}" data-value="${f}/${a}${cond !== 'none' ? `/${cond}` : ''}"${why ? ` disabled title="${why}"` : ''}>
     ${dIcon(actionIcon[a], 'big')}<span class="tl">${label ?? uiText.dipAction[a]}</span><span class="tm">${meta}</span></button>`
 }
 
 function warBlock(s: DiplomacyState, f: FactionId, env: DipEnv) {
   if (env.confirmWar === f) {
-    const loss = breakCost(s, f, pactKinds, env.year)
-    return `<div class="war-confirm" role="alertdialog">${dIcon('swords', 'huge')}<h4>${L.warTitle}</h4><p>${T.warWarning(dipText.actor[f])}${loss ? ` ${T.warFides(loss)}` : ''}</p>
-      <div class="two">${btn(L.confirmWar, 'diplo-war', `${f}/yes`, 'big-war', { icon: 'swords' })}${btn(T.cancel, 'diplo-war', `${f}/no`, 'big-quiet')}</div></div>`
+    const mandate = warMandate(s, f, env)
+    const loss = breakCost(s, f, pactKinds, env.year) + mandate.loss
+    const senate = mandate.influence ? ` Senadores a favor: ${mandate.votes} %. Coste: ${mandate.influence} de Influencia.` : ''
+    const blocked = mandate.influence > 0 && ((env.influence ?? 0) < mandate.influence || mandate.votes < 50)
+    return `<div class="war-confirm" role="alertdialog">${dIcon('swords', 'huge')}<h4>${L.warTitle}</h4><p>${T.warWarning(dipText.actor[f])}${loss ? ` ${T.warFides(loss)}` : ''} ${mandate.reason ? 'Hay un motivo de guerra.' : 'Sin motivo de guerra.'}${senate}</p>
+      <div class="two">${btn(L.confirmWar, 'diplo-war', `${f}/yes`, 'big-war', { icon: 'swords', disabled: blocked })}${btn(T.cancel, 'diplo-war', `${f}/no`, 'big-quiet')}</div></div>`
   }
   return relationOf(s, f).war ? '' : btn(T.declareWar, 'diplo-war', `${f}/ask`, 'big-war ghost', { icon: 'swords' })
 }
@@ -131,7 +137,8 @@ function breakBlock(s: DiplomacyState, f: FactionId, env: DipEnv) {
     if (confirm?.[0] === f && confirm[1] === k)
       return `<div class="war-confirm soft"><p>${loss ? `Fides −${loss}.` : ''}${k === 'tributeOut' ? ' Es la guerra.' : ''}</p><div class="two">${btn(T.confirmBreak, 'diplo-break', `${f}/${k}/yes`, 'big-war')}${btn(T.cancel, 'diplo-break', `${f}/${k}/no`, 'big-quiet')}</div></div>`
     const label = k === 'client' ? T.release : T.breakTreaty(uiText.treaty[k])
-    return btn(`${label}${loss ? ` · Fides −${loss}` : ''}`, 'diplo-break', `${f}/${k}/ask`, 'big-quiet danger')
+    const renew = canRenew(s, f, k, env.year) ? btn(`Renovar · ${12 + env.era * 8} denarios`, 'diplo-renew', `${f}/${k}`, 'big-quiet', { icon: 'pact' }) : ''
+    return renew + btn(`${label}${loss ? ` · Fides −${loss}` : ''}`, 'diplo-break', `${f}/${k}/ask`, 'big-quiet danger')
   })
   return `<h4 class="ds-h">${T.pacts}</h4><div class="stack">${rows.join('')}</div>`
 }
@@ -150,6 +157,30 @@ function moreBlock(s: DiplomacyState, f: FactionId, env: DipEnv) {
 
 const reasonIcon: Record<string, DIcon> = { character: 'flame', pact: 'pact', embassy: 'embassy', power: 'shield', border: 'eye', recent: 'unrest', fides: 'crown', commonEnemy: 'swords' }
 
+const diplomaticHistory = {
+  contract: 'Roma cumplió un contrato comercial', embassy: 'Llegó una embajada', signed: 'Se firmó un tratado', paid: 'Roma realizó un pago',
+  helped: 'Roma prestó ayuda', attack: 'Roma lanzó un ataque', broke: 'Se rompió un pacto',
+  ignored: 'Roma ignoró una petición', refused: 'Se rechazó una petición',
+  demanded: 'Roma exigió un tributo', forgave: 'Roma perdonó un impago',
+} satisfies Record<keyof typeof dipRules.events, string>
+
+function negotiationCard(s: DiplomacyState, f: FactionId, env: DipEnv) {
+  const draft = env.negotiation
+  if (!draft || draft.faction !== f) return ''
+  const terms = negotiationTerms(s, f, draft.action, draft.condition, env, draft.round)
+  const temper = traitsOf(s, f).temper
+  const lines = temper >= 4 ? ['Hablad claro. Roma conoce nuestro precio.', 'Aún podéis mejorar la oferta.', 'Son nuestras últimas condiciones.']
+    : ['Escucharemos la propuesta de Roma.', 'Podemos acercar nuestras posiciones.', 'Presentemos estos términos al consejo.']
+  const tribute = terms.tribute && terms.amount !== undefined
+    ? ` · ${terms.amount} denarios al año ${terms.tribute === 'in' ? 'para Roma' : 'para ellos'}` : ''
+  return `<section class="ds-esteem"><h4>${uiText.dipAction[draft.action]} · Ronda ${draft.round + 1} de 3</h4>
+    <div class="ds-facts">${frame(f, 'sm')}<p>${lines[draft.round]}</p></div>
+    <p>Aceptación ${Math.round(terms.chance * 100)} %${tribute}${terms.cost ? ` · Coste inicial ${terms.cost}` : ''}</p>
+    <div class="stack">${btn('Presentar términos', 'diplo-negotiate-send', f, 'big-quiet', { icon: 'pact', disabled: terms.cost > env.coins })}
+      ${draft.round < 2 ? btn('Hacer una concesión', 'diplo-negotiate-next', f, 'big-quiet', { icon: 'gift' }) : ''}
+      ${btn(T.cancel, 'diplo-negotiate-cancel', f, 'why-btn', { icon: 'back' })}</div></section>`
+}
+
 function sheet(s: DiplomacyState, f: FactionId, env: DipEnv) {
   const r = relationOf(s, f)
   const ratio = powerRatio(env.world, f)
@@ -161,11 +192,19 @@ function sheet(s: DiplomacyState, f: FactionId, env: DipEnv) {
   const peace = r.war
     ? `<h4 class="ds-h">${L.peaceTitle}</h4><div class="tiles">${(['none', 'weTribute', 'theyTribute', 'hostages'] as PeaceCondition[]).map(c => tile(s, f, 'peace', env, c, uiText.peaceCondition[c])).join('')}</div>`
     : ''
+  const mission = s.embassies?.find(item => item.faction === f)
+  const embassyList = env.embassy === f ? `<section class="ds-esteem"><h4>¿Quién viaja?</h4>
+    <div class="tiles">${btn('Enviado de Roma', 'diplo-embark', f, 'tile', { icon: 'embassy' })}
+    ${(env.envoys ?? []).map(hero => btn(hero.name, 'diplo-embark', `${f}/${hero.id}`, 'tile', { icon: 'pact', sub: `Nivel ${hero.level}` })).join('')}</div>
+    ${btn('Volver a la ficha', 'diplo-embassy-cancel', f, 'why-btn', { icon: 'chevron' })}</section>` : ''
   const main = r.war ? '' : `<div class="tiles three">${tile(s, f, 'embassy', env)}${tile(s, f, 'nap', env)}${tile(s, f, 'alliance', env)}</div>`
+  const missionNote = mission ? `<p class="rivals">${dIcon('embassy')}<span>Embajada en camino · llega en ${Math.abs(mission.arrives)} ${mission.arrives < 0 ? 'a. C.' : 'd. C.'}</span></p>` : ''
   const moreBtn = btn(`${T.more}`, 'diplo-more', '', `big-quiet more-btn ${env.more ? 'open' : ''}`, { icon: 'chevron' })
   const rivals = kinOf(s, f).rivals
   const rivalNote = rivals.length ? `<p class="rivals">${dIcon('swords')}<span>${T.rivals(rivals.map(g => dipText.actor[g]).join(', '))}</span></p>` : ''
   const hue = hueOf(f)
+  const history = r.events.length ? `<details class="dip-history"><summary>Historial diplomático</summary><ol>${[...r.events].reverse().map(e =>
+    `<li><b>${e.year < 0 ? `${-e.year} a. C.` : `${e.year} d. C.`}</b> · ${diplomaticHistory[e.kind]}</li>`).join('')}</ol></details>` : ''
   return `<article class="dossier ${r.war ? 'war' : ''} ${alert ? 'rumor' : ''} st-${stageOf(total)}" data-faction="${f}" style="--h:${hue}">
     <header class="ds-hero">${frame(f, 'lg')}<div class="ds-id"><h3>${dipText.actor[f]}</h3>${traitBadges(f, traitsOf(s, f))}${r.war ? warSeal() : ''}</div></header>
     ${alert ? `<div class="alert-card betrayal inline">${dIcon('dagger', 'huge')}<div><h4>${T.rumor}</h4><p>${T.rumorNote}</p></div></div>` : ''}
@@ -175,8 +214,8 @@ function sheet(s: DiplomacyState, f: FactionId, env: DipEnv) {
       ${chips}${btn(env.why ? T.hideWhy : T.why, 'diplo-why', '', 'why-btn', { icon: 'chevron' })}</section>
     <div class="ds-facts"><span class="fact">${dIcon('shield')}<span>${T.strength}: <b>${strengthLabel(ratio)}</b></span></span>
       <span class="fact">${pips(threatOf(s, f, env.world), 'threat', L.threat)}<small>${L.threat}</small></span><span class="fact">${pips(nearnessOf(f), 'near', L.near)}<small>${L.near}</small></span></div>
-    ${status(s, f)}${rivalNote}
-    ${peace}${main}
+    ${status(s, f)}${rivalNote}${history}
+    ${peace}${main}${missionNote}${embassyList}${negotiationCard(s, f, env)}
     <div class="stack">${moreBtn}</div>${env.more ? moreBlock(s, f, env) : ''}
     <div class="danger-zone">${warBlock(s, f, env)}</div></article>`
 }

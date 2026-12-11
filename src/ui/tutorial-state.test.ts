@@ -60,7 +60,7 @@ describe('progreso del tutorial', () => {
 
 describe('contenido del tutorial', () => {
   it('termina con el objetivo y mantiene los pasos breves', () => {
-    expect(tutorialSteps.map(s => s.id)).toEqual(['welcome', 'resources', 'upkeep', 'build', 'taxes', 'turns', 'war', 'more', 'objective'])
+    expect(tutorialSteps.map(s => s.id)).toEqual(['welcome', 'resources', 'upkeep', 'build', 'taxes', 'turns', 'war', 'more', 'unlock-learning', 'unlock-trade', 'unlock-heroes', 'recruitment', 'queues', 'reports', 'battery', 'objective'])
     for (const s of tutorialSteps) expect(s.text.length).toBeLessThan(260)
   })
   it('explica la diferencia entre Año siguiente y Avanzar y dónde repetir el tutorial', () => {

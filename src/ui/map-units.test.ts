@@ -1,3 +1,4 @@
+import { resolveArmyYear, upkeep, type ArmyState } from '../game/army'
 import { describe, expect, it } from 'vitest'
 import '../systems'
 import { regionIds, type RegionId } from '../game/contracts'
@@ -117,10 +118,17 @@ describe('fichas de ejércitos y flotas', () => {
 })
 
 describe('mover fuerzas desde el mapa', () => {
-  it('un ejército llega a una región tuya por camino tuyo', () => {
+  it('un ejército recibe una orden y llega después de avanzar el año', () => {
     const state = scenario()
     const sent = sendForce(state, 'a1', 'latium')
-    expect('state' in sent && (sent.state.systems.army as { armies: { id: string; location: string }[] }).armies.find(a => a.id === 'a1')!.location).toBe('latium')
+    if ('error' in sent) throw new Error(sent.error)
+    const slice = sent.state.systems.army as ArmyState
+    const force = slice.armies.find(a => a.id === 'a1')!
+    expect(force).toMatchObject({ location: 'roma', orders: 'march', target: 'latium' })
+    expect(sent.years).toBe(1)
+    const result = resolveArmyYear({ state: sent.state, era: 0, year: state.year, mods: {}, roll: () => 0.5 }, slice)
+    expect(result.slice.armies.find(a => a.id === 'a1')).toMatchObject({ location: 'latium', orders: 'stay' })
+    expect(upkeep(slice).wheat).toBeGreaterThan(upkeep(state.systems.army as ArmyState).wheat)
   })
   it('rechaza destinos que no son tuyos, el mismo sitio, fuerzas inexistentes y caminos ajenos', () => {
     const state = scenario()

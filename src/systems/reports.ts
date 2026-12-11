@@ -2,12 +2,17 @@
 // obras, tropas, investigación, diplomacia, comercio…) con su estado leído / no leído.
 // Fuente: las noticias del diario (`YearReport.news`, src/game/news.ts), que `syncReports` copia tras cada año, y las batallas
 // resueltas (`onBattle`), que aportan detalle. Página: 'reports' (lista con filtros y ficha de cada informe).
-import { ord } from '../data/regions'
+import { storageCaps } from '../game/city'
+import { applyEventEffects } from './world'
+import { ord, regions } from '../data/regions'
 import type { Stock } from '../data/rules'
 import { reportText as rt } from '../data/text-campaign'
 import { regionName } from '../data/text-world'
 import { chronicleNews, normalizeNews, type NewsItem, type NewsKind, type NewsTone } from '../game/news'
+import type { Rout } from '../game/combat'
+import type { Terrain } from '../game/contracts'
 import type { State, YearReport } from '../game/types'
+import { CLASH_MS, clashScreen, playClash } from '../ui/battle-panel'
 import { reportsPanel } from '../ui/reports-panel'
 import { registerPage, registerSystem, withSlice } from './registry'
 
@@ -29,6 +34,13 @@ export type BattleDetails = {
   enemyForce?: number
   ownLossPct?: number
   enemyLossPct?: number
+  terrain?: Terrain
+  naval?: boolean
+  rout?: Rout
+  prisoners?: number
+  prisonerDecision?: 'ransom' | 'work'
+  triumph?: 'pending' | 'held'
+  rounds?: string[]
   playerLosses: Record<string, number>
   enemyLosses: Record<string, number>
 }
@@ -150,8 +162,10 @@ registerSystem({
     const region = regionName(o.region)
     const battle: BattleDetails = {
       kind: o.kind, region, enemy: o.enemy.name ?? '—', result: o.result, won: o.won, general: o.general, fate: o.generalFate,
+      terrain: o.naval ? 'coast' : regions[o.region].terrain, naval: o.naval,
       loot: o.loot ?? {}, tactic: d.tactic, playerForce: d.playerForce, enemyForce: d.enemyForce, ownLossPct: d.ownLossPct, enemyLossPct: d.enemyLossPct,
-      playerLosses: d.playerLosses ?? {}, enemyLosses: d.enemyLosses ?? {},
+      playerLosses: d.playerLosses ?? {}, enemyLosses: d.enemyLosses ?? {}, rout: d.rout, rounds: d.rounds,
+      prisoners: d.prisoners || undefined, triumph: o.result === 'crushing' && (d.enemyForce ?? 0) >= 450 && !o.naval ? 'pending' : undefined,
     }
     const report: Report = {
       id: slice.nextId, year: state.year, kind: 'battle', tone: o.won ? 'good' : 'bad', icon: 'sword', read: false,
@@ -162,6 +176,45 @@ registerSystem({
   },
 })
 
+export function resolveWarReward(state: State, id: number, decision: string) {
+  const box = reportsOf(state)
+  const report = box.items.find(item => item.id === id)
+  const battle = report?.battle
+  if (!report || !battle || !battle.won) return
+  const cost = Math.max(50, Math.round((battle.enemyForce ?? 0) / 8))
+  const prisonerCount = battle.prisoners ?? 0
+  let next = state
+  let details: BattleDetails
+  let title: string
+  let detail: string
+  if (decision === 'triumph' && battle.triumph === 'pending') {
+    if (state.stock.coins < cost) return { error: `El desfile requiere ${cost} denarios.` }
+    next = { ...applyEventEffects(state, { happiness: 4 }, 'Triunfo de Roma'), glory: state.glory + 12,
+      stock: { ...state.stock, coins: state.stock.coins - cost } }
+    details = { ...battle, triumph: 'held' }
+    title = 'Triunfo en Roma'
+    detail = `Los estandartes y trofeos de ${battle.region} desfilan por el Foro. Roma gana 12 de Gloria.`
+  } else if ((decision === 'ransom' || decision === 'work') && prisonerCount > 0 && !battle.prisonerDecision) {
+    details = { ...battle, prisonerDecision: decision }
+    title = 'Decisión sobre los prisioneros'
+    if (decision === 'ransom') {
+      const room = Math.max(0, storageCaps(state).coins - state.stock.coins)
+      const reward = prisonerCount * 3
+      if (reward > room) return { error: 'Amplía el almacén para cobrar todo el rescate.' }
+      next = { ...state, stock: { ...state.stock, coins: state.stock.coins + reward } }
+      detail = `${prisonerCount} prisioneros regresan a su pueblo. Roma cobra ${reward} denarios.`
+    } else {
+      const boost = Math.min(0.18, prisonerCount / 220)
+      next = applyEventEffects(state, { mods: [{ years: 5, mods: { 'production.stone': boost, 'production.wood': boost } }] }, 'Trabajos forzados')
+      detail = `${prisonerCount} prisioneros son esclavizados. Aumenta la producción de piedra y madera durante cinco años.`
+    }
+  } else {
+    return
+  }
+  next = put(next, { ...box, items: box.items.map(item => item.id === report.id ? { ...item, battle: details } : item) })
+  return { state: addReport(next, { kind: 'battle', tone: 'neutral', icon: 'reportBattle', title, detail, action: { page: 'reports', value: `r:${id}` } }) }
+}
+
 registerPage({
   id: 'reports',
   title: () => rt.title,
@@ -170,7 +223,19 @@ registerPage({
     const items = reportsOf(state).items
     const filter = String(ui.view.reportsFilter ?? 'all')
     const open = value.startsWith('r:') ? items.find(r => r.id === Number(value.slice(2))) : undefined
+    const replay = value.startsWith('replay:') ? items.find(r => r.id === Number(value.slice(7))) : undefined
+    if (replay?.battle && replay.battle.playerForce !== undefined) {
+      const battle = replay.battle
+      const losses = (units: Record<string, number>) => Object.values(units).reduce((sum, n) => sum + n, 0)
+      return clashScreen(battle.terrain ?? 'plain', battle.won, losses(battle.playerLosses), losses(battle.enemyLosses), battle.naval, replay.id)
+    }
     return reportsPanel({ items, shown: filterReports(items, filter), filter, open, counts: Object.fromEntries(reportFilters.map(f => [f.id, filterReports(items, f.id).length])) })
+  },
+  mount: (root, _state, value, _ui, done) => {
+    if (!value.startsWith('replay:') || !root.querySelector('.war-clash')) return
+    const stop = playClash(root)
+    const timer = setTimeout(() => done({ open: { page: 'reports', value: `r:${value.slice(7)}` } }), CLASH_MS + 450)
+    return () => { clearTimeout(timer); stop() }
   },
   click: (action, value, state, ui) => {
     switch (action) {
@@ -179,6 +244,19 @@ registerPage({
       case 'reports-view': {
         const id = Number(value)
         return { state: setRead(state, [id], true), open: { page: 'reports', value: `r:${id}` } }
+      }
+      case 'reports-reward': {
+        const [raw, decision] = value.split(':')
+        const id = Number(raw)
+        const result = resolveWarReward(state, id, decision)
+        if (!result) return
+        if ('error' in result && result.error) return { toast: { message: result.error, kind: 'error' } }
+        return { state: result.state, open: { page: 'reports', value: `r:${id}` } }
+      }
+      case 'reports-replay': {
+        const item = reportsOf(state).items.find(r => r.id === Number(value))
+        if (item?.battle?.playerForce !== undefined) return { open: { page: 'reports', value: `replay:${item.id}` } }
+        return
       }
       case 'reports-toggle': {
         const item = reportsOf(state).items.find(r => r.id === Number(value))

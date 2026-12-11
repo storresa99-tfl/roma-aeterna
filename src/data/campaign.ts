@@ -68,7 +68,7 @@ export const goals: readonly GoalDef[] = [
   goal('max-extent', 4, 30, f => f.held.size, { glory: 30, influence: 5, stock: { coins: 800 } }),
   goal('imperial-rome', 4, 5, f => f.level('forum'), { glory: 15, stock: { stone: 300, coins: 500 } }),
   // Crisis del siglo III
-  goal('survive-crisis', 5, 49, f => span(f, 235, 284), { glory: 30, influence: 5, stock: { coins: 800 } }),
+  goal('survive-crisis', 5, 49, f => span(f, 235, 284), { glory: 30, influence: 5, stock: { coins: 650 } }),
   goal('aurelian-walls', 5, 3, f => f.level('wall'), { glory: 12, stock: { stone: 300 } }),
   goal('keep-treasury', 5, 500, f => f.coins, { glory: 8, influence: 2 }),
   goal('reconquer-east-west', 5, 2, f => count(f, ['gallia', 'syria']), { glory: 20, influence: 3, stock: { coins: 600 } }),
@@ -76,7 +76,7 @@ export const goals: readonly GoalDef[] = [
   goal('empire-decision', 6, 1, f => flag(f, 'dominate', 'principate-kept'), { glory: 8, influence: 2 }),
   goal('reunified', 6, 1, f => flag(f, 'reunified'), { glory: 15, influence: 3, stock: { coins: 600 } }),
   goal('eight-provinces', 6, 8, f => f.held.size, { glory: 20, influence: 3, stock: { coins: 800 } }),
-  goal('hold-476', 6, 192, f => span(f, 284, 476), { glory: 50, influence: 5, stock: { coins: 1000 } }),
+  goal('hold-476', 6, 192, f => span(f, 284, 476), { glory: 50, influence: 5, stock: { coins: 800 } }),
 ]
 export const goalById = (id: string) => goals.find(g => g.id === id)
 export const goalsOfEra = (era: number) => goals.filter(g => g.era === era)
@@ -117,6 +117,7 @@ export type Chain = {
 }
 const opt = (id: string, effects: ChainEffects, next?: string, flags?: readonly string[]): ChainOption => ({ id, effects, ...(next ? { next } : {}), ...(flags ? { flags } : {}) })
 
+// Fechas de referencia y desplazamientos históricos [VALIDAR]; ver DECISIONES-NOCHE.md.
 export const chains: readonly Chain[] = [
   {
     id: 'fall-of-monarchy', era: 1, year: -509, anyFlags: ['republic', 'monarchy-kept'], window: 40, entry: ['consuls', 'king-holds'],

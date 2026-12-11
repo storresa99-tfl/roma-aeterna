@@ -211,3 +211,44 @@
 @media (prefers-reduced-motion: reduce) {
   .war *, .war *::before, .war *::after { animation: none !important; transition: none !important; }
 }
+
+.clash-paint { display: none; position: absolute; inset: 0; }
+.clash-paint img { width: 100%; height: 100%; object-fit: cover; }
+.war-clash[data-phase="0"] [data-clash-paint="0"],
+.war-clash[data-phase="1"] [data-clash-paint="1"],
+.war-clash[data-phase="2"] [data-clash-paint="2"],
+.war-clash[data-phase="3"] [data-clash-paint="3"] { display: block; }
+.war-round { display: grid; gap: .5rem; padding: .8rem var(--pad); background: var(--paper); color: var(--ink); }
+.war-round h3, .war-round-log { margin: 0; }
+.war-round h3 small { font: 600 var(--fs-1)/1 var(--font-body, system-ui); color: var(--muted); }
+.war-round .war-chips > span { display: inline-flex; gap: .25rem; align-items: center; }
+.war-round .war-chips svg { width: var(--ic-sm); height: var(--ic-sm); }
+.war-round-actions { display: flex; flex-wrap: wrap; gap: .35rem; }
+.war-round-actions > button { flex: 1 1 7rem; }
+.report-rounds li { overflow-wrap: anywhere; }
+
+.clash-diorama { display: block; position: absolute; inset: 0; pointer-events: none; }
+.has-diorama .clash-field { visibility: hidden; }
+@media (prefers-reduced-motion: reduce) {
+  .war-clash [data-clash-paint], .war-clash .clash-line, .war-clash .clash-line i,
+  .war-clash .clash-phase span, .war-clash[data-phase] .clash-field { animation: none; }
+  .war-clash .arrow, .war-clash .spark { display: none; }
+}
+
+.war-commander { display: flex; align-items: center; gap: .65rem; }
+.war-commander :is(svg,img) { inline-size: 3rem; block-size: 3.75rem; object-fit: cover; border-radius: .35rem; }
+.war-commander small { display: block; }
+
+.war-clash[data-naval="true"] .clash-line i {
+  height: 20px;
+  background: linear-gradient(var(--c), var(--c)) 50% 30% / 2px 75% no-repeat;
+  animation-duration: .9s;
+}
+.war-clash[data-naval="true"] .clash-line i::before {
+  top: 3px; left: 50%; width: 9px; height: 8px; border-radius: 0;
+  background: #e7dcc0; clip-path: polygon(0 0, 100% 88%, 0 100%);
+}
+.war-clash[data-naval="true"] .clash-line i::after {
+  bottom: 1px; left: calc(50% - 8px); width: 16px; height: 6px; border-width: 0;
+  border-radius: 0 0 60% 40%; background: var(--shield);
+}

@@ -1,7 +1,7 @@
 // Dibujos del comercio: pictogramas de bienes, gráfico de precio, glifos de caravana y barco, cabecera y mapa de rutas.
 // Todo es SVG propio (no hay ilustraciones pintadas de estas piezas todavía); la cabecera usa `headers/market` si existe.
 import type { MarketId } from '../data/goods'
-import { goods, tradeRules } from '../data/goods'
+import { goods } from '../data/goods'
 import { mapSize, regions } from '../data/regions'
 import type { RegionId } from '../game/contracts'
 import { icon, type Icon } from './icons'
@@ -32,28 +32,23 @@ export const glyphBody = { land: caravanBody, sea: shipBody } as const
 export const glyph = (kind: 'land' | 'sea', cls = '') =>
   `<svg class="pict glyph ${cls}" viewBox="0 0 24 24" aria-hidden="true">${glyphBody[kind]}</svg>`
 
-/** Ratio de un precio respecto al base en escala logarítmica dentro de [mín, máx] → 0 (abajo) … 1 (arriba). */
-const ratioPos = (ratio: number) => {
-  const lo = Math.log(Math.max(tradeRules.minPrice, 0.55)), hi = Math.log(Math.min(tradeRules.maxPrice, 1.8))
-  return Math.max(0, Math.min(1, (Math.log(Math.max(ratio, 0.01)) - lo) / (hi - lo)))
-}
-/**
- * Gráfico de precio de 3 puntos (el motor no guarda histórico): línea base discontinua, inicio de año y ahora.
- * Lo que queda por encima de la base se pinta en ámbar (caro); por debajo, en verde (barato).
- */
-export function sparkline(id: MarketId, now: number, open: number) {
+/** Serie nominal anual y precio de la sesión. La línea discontinua es la referencia sin inflación. */
+export function sparkline(id: MarketId, now: number, open: number, history: readonly number[] = []) {
   const base = goods[id].price
   const W = 76, H = 34, pad = 4
-  const y = (price: number) => pad + (1 - ratioPos(price / base)) * (H - pad * 2)
-  const x0 = pad + 2, x1 = W - pad - 2, xm = (x0 + x1) / 2
-  const yb = y(base), yo = y(open), yn = y(now)
-  const up = now > open * 1.01, down = now < open * 0.99
+  const series = [...history, now]
+  const min = Math.min(base, ...series), max = Math.max(base, ...series)
+  const span = Math.max(max - min, base * 0.12)
+  const y = (price: number) => pad + ((max + min) / 2 + span / 2 - price) / span * (H - pad * 2)
+  const x = (i: number) => pad + i / Math.max(1, series.length - 1) * (W - pad * 2)
+  const x0 = x(0), x1 = x(series.length - 1), yb = y(base), yn = y(now)
+  const pts = series.map((price, i) => `${x(i).toFixed(2)},${y(price).toFixed(2)}`).join(' ')
   const cls = now > base * 1.01 ? 'rich' : now < base * 0.99 ? 'cheap' : 'even'
-  const trendCls = up ? 'up' : down ? 'down' : 'flat'
-  const pts = `${x0},${yb} ${xm},${yo} ${x1},${yn}`
-  return `<svg class="tspark ${cls} ${trendCls}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Precio: base, inicio de año y ahora">
+  const trend = now > open * 1.01 ? 'up' : now < open * 0.99 ? 'down' : 'flat'
+  const label = history.length ? `Precio · ${history.length} años registrados. Actual: ${now.toFixed(2)} denarios.` : `Precio actual: ${now.toFixed(2)} denarios. Aún no hay historial.`
+  return `<svg class="tspark ${cls} ${trend}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${label}">
     <line class="tspark-base" x1="1" y1="${yb}" x2="${W - 1}" y2="${yb}"/>
-    <polygon class="tspark-area" points="${x0},${yb} ${xm},${yo} ${x1},${yn} ${x1},${yb}"/>
+    <polygon class="tspark-area" points="${x0},${yb} ${pts} ${x1},${yb}"/>
     <polyline class="tspark-line" points="${pts}" pathLength="1"/>
     <circle class="tspark-dot" cx="${x1}" cy="${yn}" r="3"/></svg>`
 }

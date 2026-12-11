@@ -6,7 +6,7 @@ import { collegiumText, goodText, regionLabel, tradeErrors, tt } from '../data/t
 import type { Era, Mods, RegionId } from '../game/contracts'
 import { CurrencyFault, debase, isFrozen, priceIndex, proclaimEdict, quoteDebasement, revokeEdict } from '../game/currency'
 import {
-  annonaCost, buyVehicle, capacityPool, createRoute, dissolveCollegium, foundCollegium, levelFor, quoteRoute, removeRoute,
+  annonaCost, buyVehicle, capacityPool, contractOffer, createRoute, dissolveCollegium, foundCollegium, levelFor, quoteRoute, removeRoute,
   setAnnona, spreadOf, tradeGoods, TradeFault, trend, unitPrice, usedCapacity, validateRoute, vehicleCost, vehicleUpkeep,
   type Pay, type RouteInput, type RouteKind, type TradeFacts, type TradeState, type Vehicle,
 } from '../game/trade'
@@ -32,6 +32,8 @@ export type TradeView = {
   taxes: number
   mods: Mods
   facts: TradeFacts
+  fleets?: readonly { id: string; name: string }[]
+  contractEsteem?: boolean
   regionName?: (id: RegionId) => string
   lot?: Lot
   tab?: TradeTab
@@ -104,7 +106,7 @@ function marketCard(view: TradeView, id: MarketId) {
       <div class="mk-name"><h4>${goodName(id)}</h4><span class="mk-stock" title="${tt.stock}">${num(have(view, id))}</span>${lux}</div>
       <div class="mk-price" title="Denarios por unidad"><strong>${num(price)}</strong>
         <span class="mk-trend ${t > 0 ? 'up' : t < 0 ? 'down' : 'flat'}" role="img" aria-label="${t > 0 ? tt.up : t < 0 ? tt.down : tt.flat}">${tarrow(t as -1 | 0 | 1)}<small class="${ratio > 1 ? 'rich' : ratio < 1 ? 'cheap' : ''}">${pct === 0 ? '0' : delta(pct)} %</small></span></div>
-      ${sparkline(id, view.slice.prices[id], view.slice.open[id])}
+      ${sparkline(id, unitPrice(view.slice, id), view.slice.open[id] * (unitPrice(view.slice, id) / view.slice.prices[id]), view.slice.priceHistory?.map(entry => entry.prices[id]))}
     </div>
     <div class="mk-ops">
       ${action('Vender', 'trade-sell', `${id}/${lot}`, { css: 'mk-sell', disabled: sell === undefined, small: sell === undefined ? '' : `+${num(sell)}`, title: `Vender ${lot} ${goodName(id)}` })}
@@ -128,6 +130,33 @@ const tradeFlow = (route: RouteInput, q: ReturnType<typeof quoteRoute>) =>
   `<div class="rt-flow"><span class="rt-good">${goodPict(route.export)}<b>${num(q.units)}</b></span><span class="rt-arrow" aria-hidden="true">${icon('arrow')}</span><span class="rt-good">${goodPict(route.import)}<b>${num(q.importUnits)}</b></span></div>`
 const riskChip = (q: ReturnType<typeof quoteRoute>) =>
   `<span class="tr-chip risk ${q.risk >= 0.25 ? 'bad' : q.risk <= 0.1 ? 'ok' : ''}" title="${tt.risk}">${icon('shield')}${percent(Math.round(q.risk * 100))}</span>`
+const escapeText = (value: string) => value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+function contractCard(view: TradeView) {
+  const active = view.slice.contract
+  const offer = active ?? contractOffer(view.slice, view.facts, view.year, view.era)
+  if (!offer) return ''
+  const ready = have(view, offer.good) >= offer.amount
+  const year = `${Math.abs(offer.deadline)} ${offer.deadline < 0 ? 'a. C.' : 'd. C.'}`
+  return `<article class="rt-card">
+    <header>${icon('pact')}<div><h4>Contrato · ${names(view)(offer.to)}</h4><span class="tr-meta">Hasta ${year}</span></div></header>
+    <p>${goodPict(offer.good)} ${offer.amount} de ${goodName(offer.good)} · ${num(offer.coins)} denarios</p>
+    <div class="button-row">${active
+      ? action('Entregar por denarios', 'trade-contract-deliver', 'coins', { css: 'primary', disabled: !ready }) +
+        (view.contractEsteem ? action('Entregar por estima', 'trade-contract-deliver', 'esteem', { css: 'quiet', disabled: !ready }) : '')
+      : action('Aceptar contrato', 'trade-contract-accept', '', { css: 'primary' })}</div></article>`
+}
+
+function escortOptions(view: TradeView, id: number, assigned: string | undefined) {
+  const fleets = view.fleets ?? []
+  if (!fleets.length && !assigned) return ''
+  const selected = fleets.find(fleet => fleet.id === assigned)
+  return `<details class="rt-escorts"><summary>${selected ? `Escolta · ${escapeText(selected.name)}` : 'Asignar escolta'}</summary>
+    <div class="button-row">${fleets.filter(fleet => fleet.id !== assigned).map(fleet =>
+      action(escapeText(fleet.name), 'trade-escort', `${id}:${escapeText(fleet.id)}`, { css: 'quiet' })).join('')}
+    ${assigned ? action('Retirar escolta', 'trade-escort', String(id), { css: 'quiet' }) : ''}</div></details>`
+}
+
 function routeCard(view: TradeView, id: number) {
   const route = view.slice.routes.find(r => r.id === id)!
   const q = routeQuote(view, route)
@@ -137,6 +166,7 @@ function routeCard(view: TradeView, id: number) {
     ${tradeFlow(route, q)}
     <footer>${riskChip(q)}<span class="tr-chip" title="${tt.customs}">${icon('scroll')}${percent(Math.round(q.customs * 100))}</span><span class="tr-chip" title="${tt.portoria}">${icon('coins')}+${num(q.portoria)}</span>
       ${action(icon('close'), 'trade-route-remove', String(id), { css: 'quiet danger rt-remove', title: tt.remove })}</footer>
+    ${route.kind === 'sea' ? escortOptions(view, id, route.escort) : ''}
     ${q.units < 1 ? `<p class="blocked">${tt.idle}</p>` : ''}</article>`
 }
 const select = (field: string, value: string, options: [string, string][]) =>
@@ -202,7 +232,7 @@ export function routesPanel(view: TradeView) {
     <p class="tr-meta">${icon('coins')} ${tt.upkeep}: ${num(vehicleUpkeep(s))} ${tt.perYear}</p>
     <h3 class="tr-group">${tt.routes}</h3>
     ${quotes.length ? quotes.map(({ r }) => routeCard(view, r.id)).join('') : `<p class="tr-meta">${tt.noRoutes}</p>`}
-    ${routeForm(view)}</section>`
+    ${contractCard(view)}${routeForm(view)}</section>`
 }
 
 // ── Política: annona, collegia, moneda ─────────────────────────────────────────

@@ -1,3 +1,4 @@
+import type { Rout } from '../game/combat'
 // Registro de sistemas: el motor, el guardado y la interfaz recorren esta lista.
 // Cada sistema se conecta desde su propio fichero en src/systems/ y llama a `registerSystem` / `registerPage`.
 import { eras, type Stock } from '../data/rules'
@@ -39,12 +40,14 @@ export type BattleRequest = {
   /** Ejército propio (id del sistema army). Sin él, defiende la guarnición. */
   force?: string | number
   naval?: boolean
+  walls?: number
   /** Id del ejército extranjero en el mapa, si lo hay. */
   foreignArmy?: number
 }
 export type BattleOutcome = BattleRequest & {
   result: 'crushing' | 'victory' | 'defeat' | 'disaster'
   won: boolean
+  settlement?: 'ally'
   general?: string
   generalFate?: 'safe' | 'wounded' | 'captured' | 'dead'
   xp?: number
@@ -52,7 +55,7 @@ export type BattleOutcome = BattleRequest & {
   /** Datos para el informe de batalla (bajas por unidad, fuerzas, táctica). */
   details?: {
     tactic?: string; playerForce?: number; enemyForce?: number; ownLossPct?: number; enemyLossPct?: number
-    playerLosses?: Record<string, number>; enemyLosses?: Record<string, number>
+    playerLosses?: Record<string, number>; enemyLosses?: Record<string, number>; rout?: Rout; prisoners?: number; rounds?: string[]
   }
 }
 

@@ -98,7 +98,7 @@ export const stopText = {
   revolt: t.revolt, end: t.finished, manual: t.manualStop,
 }
 export const errors = {
-  resources: 'No hay recursos suficientes.', builders: 'Todos los constructores están ocupados.',
+  resources: 'No hay recursos suficientes.', builders: 'La cola de obras está llena.',
   copies: 'El Foro no permite más copias.', level: 'Se ha alcanzado el límite de nivel.',
   forum: 'Mejora el Foro para continuar.', prerequisites: 'Faltan edificios o habitantes.',
   era: 'Aún no ha llegado la época de este edificio.', needs: 'Falta construir un edificio previo.',

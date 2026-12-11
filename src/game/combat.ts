@@ -1,12 +1,15 @@
+import { veteranBonus, type Experience } from './experience'
 // Resolución de combate (§8.3), terrestre y naval. Pura y determinista: toda la aleatoriedad entra por `roll()`.
 import { chronicleLine, siegeChronicle } from '../data/text-army'
 import { combat, stances, stanceTerrain, tacticFit, tacticIds, tactics, terrainMods, type OutcomeId, type TacticFit, type TacticId } from '../data/tactics'
-import { defaultUnit, units } from '../data/units'
+import { defaultUnit, factionRoster, units } from '../data/units'
+import type { EquipmentId } from '../data/armory'
+import { equipmentMods } from './armory'
 import type { Stock } from '../data/rules'
 import type { Chronicle, Era, ModKey, Mods, Stance, Terrain, UnitCategory } from './contracts'
 import { applyLosses, armyPower, countUnits, type ArmyState, type GeneralInfo, type Units } from './army'
 
-export type Side = { units: Units; morale: number; general?: GeneralInfo; mods?: Mods; name?: string }
+export type Side = { units: Units; morale: number; general?: GeneralInfo; mods?: Mods; name?: string; experience?: Experience; equipment?: readonly EquipmentId[] }
 export type Composition = Record<UnitCategory, number>
 export type StanceWeights = Record<Stance, number>
 export type GeneralFate = 'safe' | 'dead' | 'captured'
@@ -24,6 +27,7 @@ export type BattleInput = {
   lootFactor?: number
   siegeFactor?: number
   roll: () => number
+  rounds?: { force: number; ownLoss: number; enemyLoss: number; pursuit?: boolean }
 }
 export type BattleMods = { triangle: number; enemyTriangle: number; tactic: number; general: number; morale: number; terrain: number; walls: number; random: number }
 export type BattleResult = {
@@ -47,6 +51,7 @@ export type BattleResult = {
   /** Años que dura el asedio por hambre (0 si se lucha). */
   years: number
   chronicle: Chronicle
+  rout?: Rout
 }
 export type BattleSetup = {
   armyId: string
@@ -108,7 +113,9 @@ function baseForce(side: Side, f: Frame) {
     else if (f.attacking && u.category === 'siege') a *= combat.siege.open
     if (f.boarding && u.corvus) a *= combat.corvus
     total += a
-    terrainWeighted += a * terrainMods[f.terrain][u.category]
+    const kit = side.equipment ? equipmentMods(u.category, side.equipment) : {}
+    const equipmentFactor = 1 + (kit[`attack.${u.category}`] ?? 0) + (!f.attacking ? kit.defense ?? 0 : 0) + (kit.morale ?? 0) / 140
+    terrainWeighted += a * terrainMods[f.terrain][u.category] * (1 + (u.terrain[f.terrain] ?? 0)) * (1 + (u.morale - 60) / 300) * equipmentFactor * veteranBonus(side.experience?.[id] ?? 0)
   }
   const terrain = total ? terrainWeighted / total * (f.stance ? stanceTerrain[f.terrain]?.[f.stance] ?? 1 : 1) : 1
   return { total, terrain }
@@ -122,6 +129,17 @@ export function scaleLosses(u: Units, pct: number): Units {
   return Object.fromEntries(entries.filter(e => e.floor > 0).map(e => [e.id, e.floor]))
 }
 const pickBand = (ratio: number) => combat.bands.find(b => ratio >= b.from)!
+
+export type Rout = { side: 'own' | 'enemy'; unit: string; fled: number; chased: number }
+
+function routOf(side: Side, losses: Units, enemyWon: boolean, pursuit: boolean, moraleShock: number): Rout | undefined {
+  const unitsLeft = Object.entries(side.units).map(([id, n]) => ({ id, n: n - (losses[id] ?? 0) }))
+    .filter(unit => unit.n >= 4).sort((a, b) => units[a.id].morale - units[b.id].morale)
+  const unit = unitsLeft[0]
+  if (!unit || side.morale + (side.mods?.morale ?? 0) + (units[unit.id].morale - 60) / 2 - moraleShock >= 45) return
+  const fled = Math.max(1, Math.floor(unit.n * 0.33))
+  return { side: enemyWon ? 'own' : 'enemy', unit: unit.id, fled, chased: pursuit ? Math.max(1, Math.floor(fled * 0.35)) : 0 }
+}
 
 export function resolveBattle(input: BattleInput): BattleResult {
   const { player, enemy, tactic, stance, roll } = input
@@ -144,7 +162,7 @@ export function resolveBattle(input: BattleInput): BattleResult {
   const morale = moraleMod(player)
   const defendBonus = defends ? 1 + (player.mods?.defense ?? 0) : 1
   const home = naval ? 1 : combat.defender
-  const playerForce = mine.total * tacticMod * general * morale * mine.terrain * wallsMod * defendBonus * (defends ? home : 1) * random
+  const playerForce = mine.total * tacticMod * general * morale * mine.terrain * wallsMod * defendBonus * (defends ? home : 1) * random * (input.rounds?.force ?? 1)
   const enemyForce = Math.max(1e-6, theirs.total * generalMod(enemy, false) * moraleMod(enemy) * theirs.terrain * enemyWalls * (defends ? 1 : home))
   const mods: BattleMods = {
     triangle: triangleMod(player.units, enemy.units), enemyTriangle: triangleMod(enemy.units, player.units), tactic: tacticMod,
@@ -166,8 +184,8 @@ export function resolveBattle(input: BattleInput): BattleResult {
   }
 
   const band = pickBand(rawRatio)
-  const ownLossPct = lerp(band.own, roll())
-  const enemyLossPct = lerp(band.enemy, roll())
+  let ownLossPct = clamp(lerp(band.own, roll()) * (input.rounds?.ownLoss ?? 1), 0, 1)
+  let enemyLossPct = clamp(lerp(band.enemy, roll()) * (input.rounds?.enemyLoss ?? 1), 0, 1)
   const playerLosses = scaleLosses(player.units, ownLossPct)
   const enemyLosses = scaleLosses(enemy.units, enemyLossPct)
   let generalFate: GeneralFate = 'safe'
@@ -176,9 +194,18 @@ export function resolveBattle(input: BattleInput): BattleResult {
     generalFate = r < combat.generalFate.dead ? 'dead' : r < combat.generalFate.dead + combat.generalFate.captured ? 'captured' : 'safe'
   }
   const won = band.id === 'crushing' || band.id === 'victory'
+  const rout = input.rounds?.pursuit !== undefined && !naval
+    ? routOf(won ? enemy : player, won ? enemyLosses : playerLosses, !won, won ? input.rounds.pursuit : stance === 'charge',
+      band.id === 'crushing' || band.id === 'disaster' ? 21 : 8) : undefined
+  if (rout?.chased) {
+    const losses = won ? enemyLosses : playerLosses
+    losses[rout.unit] = (losses[rout.unit] ?? 0) + rout.chased
+    if (won) enemyLossPct = countUnits(losses) / Math.max(1, countUnits(enemy.units))
+    else ownLossPct = countUnits(losses) / Math.max(1, countUnits(player.units))
+  }
   const variant = Math.floor(roll() * 2)
   return {
-    tactic, stance, fit, riskFailed, outcome: band.id, ratio: rawRatio, playerForce, enemyForce, mods, ownLossPct, enemyLossPct, playerLosses, enemyLosses,
+    tactic, stance, fit, riskFailed, outcome: band.id, ratio: rawRatio, playerForce, enemyForce, mods, ownLossPct, enemyLossPct, playerLosses, enemyLosses, rout,
     loot: won ? lootOf(enemyLosses, input.lootFactor) : {}, xp: Math.round(band.xp * clamp(1 / rawRatio, 0.5, 2)), moraleDelta: band.morale, generalFate, years: 0,
     chronicle: { text: chronicleLine(tactic, fit, band.id, terrain, variant, riskFailed), tone: won ? 'good' : 'bad' },
   }
@@ -231,10 +258,12 @@ export function pickStance(weights: StanceWeights, roll: () => number): Stance {
   return stances[stances.length - 1]
 }
 /** Fuerza enemiga abstracta a partir de una fuerza total y una composición (para facciones y regiones). */
-export function forceFromStrength(strength: number, comp: Partial<Composition>, era: Era): Units {
+export function forceFromStrength(strength: number, comp: Partial<Composition>, era: Era, faction?: keyof typeof factionRoster): Units {
   const out: Units = {}
   for (const [cat, share] of Object.entries(comp) as [UnitCategory, number][]) {
-    const u = defaultUnit(cat, era)
+    const localId = faction && factionRoster[faction]?.[cat]
+    const local = localId ? units[localId] : undefined
+    const u = local && local.era <= era ? local : defaultUnit(cat, era)
     const n = u ? Math.round(strength * share / u.attack) : 0
     if (n > 0) out[u.id] = n
   }

@@ -1,5 +1,7 @@
 // Textos del tutorial guiado y de los consejos de primera visita. Todo en castellano, corto y concreto.
 
+import type { Icon } from '../ui/icons'
+
 export const tutorialUi = {
   guide: 'Rómulo', aria: 'Tutorial de Roma Aeterna', next: 'Siguiente', back: 'Atrás', skip: 'Saltar tutorial',
   finish: '¡A gobernar!', stepOf: (n: number, total: number) => `${n} de ${total}`,
@@ -12,6 +14,7 @@ export type TutorialStep = {
   /** Selectores CSS de lo que se ilumina. Con varios, se ilumina la zona que los abarca. Sin ellos, el aviso va centrado. */
   target?: string[]
   title: string
+  icon?: Icon
   text: string
   /** Líneas cortas con viñeta (paso final). */
   list?: string[]
@@ -47,12 +50,36 @@ export const tutorialSteps: TutorialStep[] = [
     text: 'La milicia de Roma defiende la ciudad, y en Ejército puedes reclutar más tropas. En el Mapa eliges la región y el ejército que atacará. La conquista da botín, gloria y un nuevo territorio.',
   },
   {
-    id: 'more', target: ['.dock-nav [data-action="more"]'], title: 'Todo lo demás está en Más',
-    text: 'Aquí están el resto de secciones. Consulta el glosario o repite el tutorial en Más → Cómo se juega.',
-    list: [
-      'Academia: investiga mejoras.', 'Senado: leyes y facciones.', 'Diplomacia: tratados y alianzas.',
-      'Comercio: rutas y mercancías.', 'Provincias: gobierna lo conquistado.', 'Héroes: cónsules y generales.',
-    ],
+    id: 'more', target: ['.dock-nav [data-action="more"]'], title: 'Más secciones', icon: 'more',
+    text: 'Consulta las reglas o repite este tutorial en Más → Cómo se juega. Construye los edificios para abrir sus secciones.',
+  },
+  {
+    id: 'unlock-learning', title: 'Investiga y legisla', icon: 'academy',
+    text: 'Construye la Academia para investigar. La Curia abre el Senado, donde votas leyes y aceptas misiones.',
+  },
+  {
+    id: 'unlock-trade', title: 'Abre nuevas rutas', icon: 'market',
+    text: 'El Mercado permite comprar y vender. Construye un Puerto para abrir rutas marítimas y reclutar barcos.',
+  },
+  {
+    id: 'unlock-heroes', title: 'Pon un general al mando', icon: 'statue',
+    text: 'La Estatua del héroe permite gastar Gloria en héroes. Asigna un general en Ejército para dirigir tus tropas.',
+  },
+  {
+    id: 'recruitment', title: 'Forma tus tropas', icon: 'barracks',
+    text: 'Recluta en el Cuartel y las Cuadras. La Herrería equipa a tus tropas y prepara máquinas de asedio.',
+  },
+  {
+    id: 'queues', title: 'Consulta las colas', target: ['.queue-bar'], icon: 'hourglass',
+    text: 'Toca la barra sobre los turnos para ver plazos y costes. Reordena obras en espera o cancélalas para recuperar el 80 %.',
+  },
+  {
+    id: 'reports', title: 'Abre tus informes', target: ['.report-fab'], icon: 'reportBattle',
+    text: 'El botón flotante de Informes reúne combates, obras y comercio. Ábrelo para leer cada informe y volver a su sección.',
+  },
+  {
+    id: 'battery', title: 'Ahorra batería', target: ['.settings-button'], icon: 'settings',
+    text: 'Activa el modo de ahorro en Ajustes para reducir la resolución de la ciudad y limitar la animación.',
   },
   {
     id: 'objective', target: ['.objective'], title: 'Tu objetivo',
@@ -62,13 +89,13 @@ export const tutorialSteps: TutorialStep[] = [
 
 /** Consejo de primera visita de cada página registrada (se muestra una sola vez). */
 export const tipText: Record<string, string> = {
-  academy: 'Aquí investigas tecnologías. Cada una cuesta recursos y años, y desbloquea edificios, tropas y tácticas.',
+  academy: 'Invierte puntos de investigación de la Academia para desbloquear edificios, tropas y tácticas.',
   senate: 'En el Senado se debaten las leyes y se mide el peso de cada facción. Cada decisión tiene un coste de influencia y deja huella en Roma.',
   diplomacy: 'Aquí tratas con otros pueblos: tratados, alianzas y embajadas. Una buena relación te ahorra guerras.',
   trade: 'Compra y vende mercancías por rutas comerciales. Es la forma de conseguir lo que tus campos no producen.',
   provinces: 'Los territorios conquistados se gobiernan desde aquí. Si descuidas una ciudad sometida, puede rebelarse.',
   heroes: 'Los héroes de Roma te ayudan como cónsules o como generales. Reclútalos y mejóralos con el tiempo.',
   army: 'Tu milicia defiende Roma. Recluta tropas nuevas (cuestan recursos y mantenimiento) y reúnelas en ejércitos con un general.',
-  map: 'El mapa muestra a Roma y sus vecinos. Toca una región para ver sus datos y atacarla o enviar un ejército.',
+  map: 'El mapa muestra a Roma y sus vecinos. Toca una región para ver sus datos. Selecciona tu ejército para trazar una marcha y consultar cuándo llegará.',
   battle: 'Antes de luchar eliges una táctica. Cada una rinde mejor frente a una forma de combatir del enemigo, así que fíjate en cómo plantea la batalla.',
 }

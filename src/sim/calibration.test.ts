@@ -35,7 +35,7 @@ describe('calibrado del combate', () => {
 describe('escala de las invasiones', () => {
   it('los ejércitos extranjeros se miden en puntos de ataque, igual que las regiones (escala × crecimiento)', () => {
     expect(campaignUnit(rules.firstYear)).toBe(worldRules.campaign.strengthScale)
-    expect(campaignUnit(476)).toBeCloseTo(worldRules.campaign.strengthScale * worldRules.campaign.growthCap)
+    expect(campaignUnit(476)).toBeCloseTo(worldRules.campaign.strengthScale * worldRules.campaign.growthCap * worldRules.campaign.latePressure)
     expect(campaignUnit(-300)).toBeGreaterThan(campaignUnit(-700))
   })
 })

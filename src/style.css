@@ -987,3 +987,6 @@ summary { min-height: 44px; padding: .6rem .25rem; cursor: pointer; font-weight:
 
 /* En mòbil estret el títol no hi cabia sencer («ROMA AETE…»): es redueix l'espaiat i la mida. */
 @media (max-width: 430px) { .brand h1 { font-size: 14px; letter-spacing: .06em; } }
+
+.city-tour-skip { position: absolute; z-index: 1; bottom: 1rem; left: 50%; min-height: 44px; transform: translateX(-50%); }
+.city-tour-skip[hidden] { display: none; }

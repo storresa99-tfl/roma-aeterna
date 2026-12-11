@@ -5,7 +5,7 @@ import {
 } from '../data/goods'
 import { type Stock } from '../data/rules'
 import { tt, type TradeErrorCode } from '../data/text-trade'
-import type { Chronicle, Era, GoodId, Mods, RegionId, YearContext, YearOutcome } from './contracts'
+import { regionIds, type Chronicle, type Era, type GoodId, type Mods, type RegionId, type YearContext, type YearOutcome } from './contracts'
 import { initialCurrency, isFrozen, priceIndex, stepCurrency, validateCurrency, type CurrencyState } from './currency'
 import type { Signal } from './types'
 
@@ -14,11 +14,17 @@ export class TradeFault extends Error {
 }
 
 export type RouteKind = 'land' | 'sea'
-export type Route = { id: number; to: RegionId; kind: RouteKind; export: MarketId; import: MarketId; capacity: number }
-export type RouteInput = Omit<Route, 'id'>
+export type Route = { id: number; escort?: string; to: RegionId; kind: RouteKind; export: MarketId; import: MarketId; capacity: number }
+export type RouteInput = Omit<Route, 'id' | 'escort'>
 export type Vehicle = keyof typeof tradeRules.vehicles
 export type Pay = 'wheat' | 'coins'
+export type PriceSample = { year: number; prices: Record<MarketId, number> }
+export const priceHistoryYears = 20
+export type Contract = { to: RegionId; good: MarketId; amount: number; deadline: number; coins: number }
 export type TradeState = {
+  contract?: Contract
+  lastContract?: number
+  priceHistory?: PriceSample[]
   /** Precio real (sin inflación) de cada bien en el mercado de Roma. */
   prices: Record<MarketId, number>
   /** Precio al empezar el año: la flecha de tendencia compara con él. */
@@ -61,6 +67,7 @@ export type TradeFacts = {
   garrison: number
   /** Naves de guerra de patrulla. */
   patrol: number
+  escorts?: Record<string, number>
   /** 0–1: proporción de calzadas construidas. */
   roads?: number
   /** Reducción de riesgo por héroes (0,2 = −20 %), p. ej. Pompeyo contra los piratas. */
@@ -154,14 +161,16 @@ export function routeCustoms(route: Pick<Route, 'to'>, facts: TradeFacts) {
   return facts.regions[route.to]?.subject ? rules.subjectCustoms : rules.customs
 }
 /** Probabilidad anual de perder el cargamento. `tradeRisk` positivo = menos riesgo (tecnologías). */
-export function routeRisk(route: Pick<Route, 'to' | 'kind'>, facts: TradeFacts, mods: Mods = {}) {
+export function routeRisk(route: Pick<Route, 'to' | 'kind' | 'escort'>, facts: TradeFacts, mods: Mods = {}) {
   const r = rules.risk
   const danger = (facts.regions[route.to]?.danger ?? 0.3) * r.danger
   const guard = Math.min(r.garrisonMax, facts.garrison * r.garrison)
   const fleet = route.kind === 'sea' ? Math.min(r.patrolMax, facts.patrol * r.patrol) : (facts.roads ?? 0) * r.roads
-  let risk = r.base[route.kind] + danger - guard - fleet
+  const escort = route.kind === 'sea' && route.escort ? Math.min(0.20, (facts.escorts?.[route.escort] ?? 0) * 0.035) : 0
+  let risk = r.base[route.kind] + danger - guard - fleet - escort
   if (facts.agreements?.protected?.includes(route.to)) risk *= r.protectedFactor
-  risk *= clamp(1 - mod(mods, 'tradeRisk') - (facts.hero ?? 0), 0.1, 2)
+  const roads = route.kind === 'land' ? mod(mods, 'landTradeBonus') : 0
+  risk *= clamp(1 - mod(mods, 'tradeRisk') - (facts.hero ?? 0) - roads, 0.1, 2)
   return clamp(risk, r.min, r.max)
 }
 export type RouteQuote = {
@@ -173,7 +182,7 @@ export type RouteQuote = {
   profit: number
 }
 /** Trueque anual de una ruta: exporta `units` de un bien, el destino paga (menos aranceles) y se compra el otro bien con ese importe. */
-export function quoteRoute(slice: TradeState, route: RouteInput, facts: TradeFacts, mods: Mods = {}, available = Infinity): RouteQuote {
+export function quoteRoute(slice: TradeState, route: RouteInput & Pick<Route, 'escort'>, facts: TradeFacts, mods: Mods = {}, available = Infinity): RouteQuote {
   const idx = priceIndex(slice)
   const region = facts.regions[route.to]
   const monopoly = facts.agreements?.monopoly
@@ -181,7 +190,8 @@ export function quoteRoute(slice: TradeState, route: RouteInput, facts: TradeFac
   const customs = routeCustoms(route, facts)
   const dOut = goods[route.export].price * destFactor(route.export, route.to, region, monopoly?.includes(route.export)) * idx
   const dIn = goods[route.import].price * destFactor(route.import, route.to, region) * idx
-  const revenue = units * dOut * (1 - customs)
+  const roadBonus = route.kind === 'land' ? mod(mods, 'landTradeBonus') : 0
+  const revenue = units * dOut * (1 - customs) * Math.max(0, 1 + roadBonus)
   const black = isFrozen(slice) ? 1 - rules.currency.edictBlackMarket : 1
   const importUnits = Math.floor(revenue / dIn * black)
   const exportValue = units * unitPrice(slice, route.export)
@@ -269,6 +279,39 @@ export function dissolveCollegium(slice: TradeState, id: CollegiumId): TradeStat
   return { ...slice, collegia: slice.collegia.filter(c => c !== id) }
 }
 
+export function contractOffer(slice: TradeState, facts: TradeFacts, year: number, era: Era): Contract | undefined {
+  if (facts.marketLevel < 1 || slice.contract || slice.lastContract === year) return
+  const offers = regionIds.flatMap(to => (facts.regions[to]?.demands ?? []).map(good => ({ to, good })))
+  if (!offers.length) return
+  const choice = offers[Math.abs(year * 17) % offers.length]
+  const amount = 12 + era * 6
+  return { ...choice, amount, coins: Math.round(amount * goods[choice.good].price * priceIndex(slice) * 1.24),
+    deadline: year + 3 + (year < 0 && year + 3 >= 0 ? 1 : 0) }
+}
+
+export function deliverContract(slice: TradeState, wallet: Stock, year: number, takeCoins: boolean) {
+  const contract = slice.contract
+  if (!contract || year > contract.deadline) return
+  const { good, amount } = contract
+  const stock: Partial<Stock> = takeCoins && contract.coins > 0 ? { coins: contract.coins } : {}
+  const luxuries = { ...slice.luxuries }
+  if (isLuxury(good)) {
+    if (luxuries[good] < amount) return
+    luxuries[good] -= amount
+  } else {
+    if (wallet[good] < amount) return
+    stock[good] = -amount
+  }
+  return { slice: { ...slice, contract: undefined, lastContract: year, luxuries }, stock }
+}
+
+export function setEscort(slice: TradeState, id: number, fleet: string | undefined, facts: TradeFacts) {
+  if (!slice.routes.some(route => route.id === id && route.kind === 'sea')) return
+  if (fleet && !facts.escorts?.[fleet]) return
+  return { ...slice, routes: slice.routes.map(route => route.id === id ? { ...route, escort: fleet }
+    : fleet && route.escort === fleet ? { ...route, escort: undefined } : route) }
+}
+
 // ── Año ────────────────────────────────────────────────────────────────────────
 export type RouteResult = { id: number; units: number; importUnits: number; lost: boolean; sunk: boolean; profit: number }
 export type TradeReport = {
@@ -296,12 +339,17 @@ export function resolveTradeYear(ctx: YearContext, slice: TradeState, facts: Tra
   chronicle.push(...money.chronicle)
   let next: TradeState = { ...slice, currency: money.currency, luxuries: { ...slice.luxuries } }
 
+  if (next.contract && ctx.year >= next.contract.deadline) {
+    chronicle.push({ text: 'Vence un contrato comercial sin entregar la mercancía.', tone: 'bad' })
+    next = { ...next, contract: undefined, lastContract: ctx.year }
+  }
+
   // Rutas
   const used: Partial<Record<MarketId, number>> = {}
   const routes: RouteResult[] = []
   let portoria = 0
   for (const route of next.routes) {
-    const held = isLuxury(route.export) ? next.luxuries[route.export] : state.stock[route.export as keyof Stock]
+    const held = isLuxury(route.export) ? slice.luxuries[route.export] : state.stock[route.export as keyof Stock]
     const q = quoteRoute(next, route, facts, mods, held - (used[route.export] ?? 0))
     if (q.units < 1) { routes.push({ id: route.id, units: 0, importUnits: 0, lost: false, sunk: false, profit: 0 }); continue }
     used[route.export] = (used[route.export] ?? 0) + q.units
@@ -324,15 +372,16 @@ export function resolveTradeYear(ctx: YearContext, slice: TradeState, facts: Tra
   if (portoria > 0) chronicle.push({ text: tt.portoriaLine(portoria), tone: 'good' })
 
   // Lujos: consumo anual y bienestar
-  const need = Math.max(1, Math.round(people / rules.luxury.perPeople))
+  const demand = 1 + Math.max(0, ctx.era - 3) * 0.18
+  const need = Math.max(1, Math.round(people / rules.luxury.perPeople * demand))
   let luxuryHappiness = 0
   let culture = 0
   for (const id of luxuryIds) {
     const eaten = Math.min(next.luxuries[id], need)
     if (eaten <= 0) continue
     next.luxuries[id] -= eaten
-    luxuryHappiness += goods[id].happiness * eaten / need
-    culture += goods[id].culture * eaten / need
+    luxuryHappiness += goods[id].happiness * eaten / need * demand
+    culture += goods[id].culture * eaten / need * demand
   }
   luxuryHappiness = Math.min(rules.luxury.cap, Math.round(luxuryHappiness * 10) / 10)
   culture = Math.round(culture * 10) / 10
@@ -386,7 +435,9 @@ export function resolveTradeYear(ctx: YearContext, slice: TradeState, facts: Tra
     p += (base - p) * rules.reversion
     prices[id] = clamp(p, base * rules.minPrice, base * rules.maxPrice)
   }
-  next = { ...next, prices, open: { ...prices }, volume }
+  const sample = { year: ctx.year, prices: record(id => prices[id] * priceIndex(next.currency)) }
+  const priceHistory = [...(slice.priceHistory ?? []).filter(entry => entry.year !== ctx.year), sample].slice(-priceHistoryYears)
+  next = { ...next, prices, open: { ...prices }, volume, priceHistory }
   if (revolt) signals.push('choice')
 
   const clean = Object.fromEntries(Object.entries(stock).filter(([, v]) => v)) as Partial<Stock>
@@ -399,6 +450,10 @@ export function resolveTradeYear(ctx: YearContext, slice: TradeState, facts: Tra
 /** Comprueba la coherencia del estado (cargas, importaciones). Devuelve los problemas encontrados. */
 export function validateTrade(slice: TradeState): string[] {
   const bad: string[] = []
+  if (slice.priceHistory !== undefined && (!Array.isArray(slice.priceHistory) || slice.priceHistory.length > priceHistoryYears ||
+    slice.priceHistory.some((entry, i, entries) => !entry || !Number.isInteger(entry.year) || !entry.year ||
+      (i > 0 && entry.year <= entries[i - 1].year) ||
+      !entry.prices || marketIds.some(id => !Number.isFinite(entry.prices[id]) || entry.prices[id] <= 0)))) bad.push('priceHistory')
   for (const id of marketIds) {
     if (!(slice.prices[id] > 0) || !Number.isFinite(slice.prices[id])) bad.push(`price.${id}`)
     if (!(slice.open[id] > 0)) bad.push(`open.${id}`)
@@ -406,10 +461,19 @@ export function validateTrade(slice: TradeState): string[] {
   for (const id of luxuryIds) if (!Number.isInteger(slice.luxuries[id]) || slice.luxuries[id] < 0) bad.push(`luxury.${id}`)
   if (!Number.isInteger(slice.caravans) || slice.caravans < 0) bad.push('caravans')
   if (!Number.isInteger(slice.ships) || slice.ships < 0) bad.push('ships')
+  if (slice.lastContract !== undefined && (!Number.isInteger(slice.lastContract) || !slice.lastContract)) bad.push('lastContract')
+  if (slice.contract && (!regionIds.includes(slice.contract.to) || !marketIds.includes(slice.contract.good) ||
+    ![slice.contract.amount, slice.contract.coins].every(n => Number.isSafeInteger(n) && n > 0) ||
+    !Number.isInteger(slice.contract.deadline) || !slice.contract.deadline)) bad.push('contract')
   const ids = new Set<number>()
+  const escorts = new Set<string>()
   for (const r of slice.routes) {
     if (ids.has(r.id) || r.id >= slice.nextRoute) bad.push(`route.${r.id}.id`)
     ids.add(r.id)
+    if (r.escort !== undefined) {
+      if (r.kind !== 'sea' || typeof r.escort !== 'string' || escorts.has(r.escort)) bad.push(`route.${r.id}.escort`)
+      escorts.add(r.escort)
+    }
     if (!marketIds.includes(r.export) || !marketIds.includes(r.import) || r.export === r.import) bad.push(`route.${r.id}.goods`)
     if (r.kind !== 'land' && r.kind !== 'sea') bad.push(`route.${r.id}.kind`)
     if (!Number.isInteger(r.capacity) || r.capacity < 1) bad.push(`route.${r.id}.capacity`)

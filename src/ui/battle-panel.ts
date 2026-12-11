@@ -1,23 +1,27 @@
+import { averageExperience } from '../game/experience'
 // Pantalla de batalla «consejo de guerra»: informe de exploradores → táctica → choque animado → resultado.
 // HTML en cadenas; acciones con prefijo `battle-`. El choque y los números que suben los anima `playClash` / `animateResult`
 // (las llama la página desde `mount`); con movimiento reducido todo se muestra ya en su estado final.
 import './battle.css'
 import type { Stock } from '../data/rules'
 import { resources } from '../data/rules'
-import type { Era, FactionId, Stance, UnitCategory } from '../game/contracts'
+import type { Era, FactionId, Stance, Terrain, UnitCategory } from '../game/contracts'
 import { availableTactics, tacticFit, tactics, terrainMods, type TacticId } from '../data/tactics'
-import { battleUi, categoryText, fitText, lockText, navalStanceText, outcomeText, stanceText, tacticText, terrainText, unitText } from '../data/text-army'
+import { battleUi, categoryText, fitText, lockText, navalStanceText, outcomeText, routText, stanceText, tacticText, terrainText, unitText } from '../data/text-army'
 import { terrainNote, warUi } from '../data/battle-text'
 import { heroById } from '../data/heroes'
 import { units } from '../data/units'
 import { armyPower, countUnits, hasNaval, isNaval, type Units } from '../game/army'
 import { overwhelmingOdds, pickStance, resolveBattle, scoutReport, type BattleResult, type BattleSetup, type ScoutReport, type Side } from '../game/combat'
+import { generalMove, orders, playRound, roundModifiers, roundNames, roundOrderNames, weatherNames, type Round, type RoundOrder, type Weather } from '../game/battle-rounds'
+import { icon, tacticMark, unitMark, type Icon } from './icons'
 import { noEdges, type BattleEdges, type GeneralSummary } from '../game/heroes'
 import { sumMods } from '../game/contracts'
 import { btn, num, res } from './format'
-import { outcomeArt, tacticArt as artTactic, unitArt } from './art'
+import { outcomeArt, painted, portrait as factionPortrait, tacticArt as artTactic, unitArt } from './art'
 import { battleBackdrop } from './battle-art'
 import { portrait } from './heroes-panel'
+import { powerSaver } from './settings-power'
 
 export type BattleStep = 'scout' | 'tactic' | 'result'
 export type BattleMeta = { faction?: FactionId; regionName?: string; era: Era }
@@ -28,17 +32,19 @@ export type BattleFlow = {
   step: BattleStep; setup: BattleSetup; player: Side; stance: Stance; report: ScoutReport; tactic?: TacticId; result?: BattleResult; error?: string
   credited?: Partial<Stock>; conquered?: string
   meta?: BattleMeta; edges?: BattleEdges; hero?: GeneralSummary; gain?: HeroGain
+  commander?: { id: string; name: string; style: string; faction: FactionId }; rounds?: Round[]; weather?: Weather; fatigue?: number; specialReady?: boolean
 }
 export type BattleEnv = {
   era: Era; /** Tecnologías y talentos desbloqueados. */ unlocked: readonly string[]; roll: () => number
   meta?: BattleMeta; edges?: BattleEdges; hero?: GeneralSummary
+  commander?: BattleFlow['commander']; weather?: Weather; fatigue?: number; specialReady?: boolean
 }
 
 export function startBattle(setup: BattleSetup, player: Side, env: BattleEnv): BattleFlow {
   const stance = pickStance(setup.stanceWeights, env.roll)
   return {
     step: 'scout', setup, player, stance, report: scoutReport(setup.enemy.units, setup.stanceWeights, player.mods ?? {}, env.roll, player.general),
-    meta: env.meta ?? { era: env.era }, edges: env.edges, hero: env.hero,
+    commander: env.commander, meta: env.meta ?? { era: env.era }, edges: env.edges, hero: env.hero, weather: env.weather, fatigue: env.fatigue, specialReady: env.specialReady,
   }
 }
 
@@ -62,9 +68,15 @@ const mainCategory = (u: Units): UnitCategory => {
   for (const [id, n] of Object.entries(u)) if (units[id]) w[units[id].category] = (w[units[id].category] ?? 0) + units[id].attack * n
   return (Object.entries(w).sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'infantry') as UnitCategory
 }
+const forceArt = (troops: Units, era: Era, faction?: FactionId) => {
+  const preferred = Object.entries(troops).filter(([id]) => units[id])
+    .sort(([a, x], [b, y]) => y * units[b].attack - x * units[a].attack)[0]?.[0]
+  const exact = preferred ? painted(`units/unit-${preferred}`, unitText[preferred]?.[0] ?? '') : undefined
+  return exact ?? unitArt(mainCategory(troops), era, faction ? { faction } : {})
+}
 const pctBar = (label: string, pct: number, cls = '') => `<div class="war-bar ${cls}"><span>${label}</span><div class="war-track" role="img" aria-label="${pct} %"><i style="--w:${Math.min(100, pct)}%"></i></div><b>${num(pct)} %</b></div>`
 const unitList = (u: Units) => Object.keys(u).length ?
-  `<ul class="war-list">${Object.entries(u).map(([id, n]) => `<li><span>${unitText[id]?.[0] ?? id}</span><b>${num(n)}</b></li>`).join('')}</ul>` : `<p class="empty">${battleUi.none}</p>`
+  `<ul class="war-list">${Object.entries(u).map(([id, n]) => `<li><span>${unitMark(id)} ${unitText[id]?.[0] ?? id}</span><b>${num(n)}</b></li>`).join('')}</ul>` : `<p class="empty">${battleUi.none}</p>`
 const dl = (rows: [string, string][]) => `<dl class="war-dl">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl>`
 const eraOf = (flow: BattleFlow): Era => flow.meta?.era ?? 0
 
@@ -98,6 +110,26 @@ function heroCard(flow: BattleFlow) {
     ${notes.length ? `<h4>${warUi.heroEdges}</h4><ul class="war-chips edge">${notes.map(n => `<li title="${esc(n.ability)}">${esc(heroById[n.heroId]?.name ?? '')}: ${n.text}</li>`).join('')}</ul>` : ''}</section>`
 }
 
+const orderIcons: Record<RoundOrder, Icon> = { hold: 'shield', charge: 'sword', flank: 'pilum', reserve: 'army', withdraw: 'back' }
+
+function roundControls(flow: BattleFlow) {
+  const history = flow.rounds ?? []
+  const phase = history.length
+  const naval = flow.setup.naval
+  const special = flow.specialReady && !naval ? generalMove(flow.player.general?.id) : undefined
+  const labels = roundOrderNames(naval)
+  return `<section class="war-round" aria-label="Órdenes de batalla">
+    <h3>${roundNames(naval)[phase]} <small>${phase + 1} de 3</small></h3>
+    ${flow.commander && !history.length ? `<div class="war-commander">${painted(`commanders/${flow.commander.id}`, `Retrato de ${flow.commander.name}`) ?? factionPortrait(flow.commander.faction)}
+      <p><strong>${esc(flow.commander.name)}</strong><small>${esc(flow.commander.style)}</small></p></div>` : ''}
+    ${history.length ? `<p class="war-round-log" role="status">${esc(history[phase - 1].text)}</p>` : ''}
+    <div class="war-chips"><span>${icon('happy')} Moral ${num(flow.player.morale)}</span><span>${icon('time')} Marcha ${num(flow.fatigue ?? 0)} años</span><span>${icon('training')} Experiencia ${num(Math.round(averageExperience(flow.player.units, flow.player.experience)))}</span>
+      <span>${icon('map')} ${terrainText[flow.setup.terrain]}</span><span>${icon('flag')} ${weatherNames[flow.weather ?? 'clear']}</span></div>
+    <div class="war-round-actions">${orders.map(order => btn(labels[order], 'battle-round', order, order === 'withdraw' ? 'quiet' : 'quiet order-attack', orderIcons[order])).join('')}
+    ${special?.phase === phase ? btn(special.label, 'battle-round', 'general', 'primary', 'eagle') : ''}</div>
+  </section>`
+}
+
 function scoutScreen(flow: BattleFlow) {
   const { setup, report, player } = flow
   const ownPower = Math.round(armyPower(player.units, player.mods ?? {}))
@@ -114,13 +146,14 @@ function scoutScreen(flow: BattleFlow) {
     ${head(flow, warUi.council, setup.enemyName, 0)}
     <div class="war-stage"><div class="war-backdrop">${battleBackdrop(terrain)}</div>
       <div class="war-face">
-        ${army('own', player.name ?? warUi.yourArmy, unitArt(mainCategory(player.units), e), countUnits(player.units), ownPower, max)}
+        ${army('own', player.name ?? warUi.yourArmy, forceArt(player.units, e), countUnits(player.units), ownPower, max)}
         <div class="war-vs" aria-hidden="true"><span>VS</span></div>
-        ${army('foe', setup.enemyName, unitArt(mainCategory(setup.enemy.units), e, faction ? { faction } : {}), countUnits(setup.enemy.units), report.strength, max, '≈ ')}
+        ${army('foe', setup.enemyName, forceArt(setup.enemy.units, e, faction), countUnits(setup.enemy.units), report.strength, max, '≈ ')}
       </div></div>
     <div class="war-body">
       <section class="war-verdict v${verdict}"><strong>${warUi.verdict[verdict]}</strong><span>${warUi.verdictHint[verdict]}</span>
         <small>${battleUi.strength}: ${num(report.low)} – ${num(report.high)} · ${battleUi.margin} ±${Math.round(report.error * 100)} %</small></section>
+      ${roundControls(flow)}
       <section class="war-card"><h3>${battleUi.composition}</h3>${comp.map(k => pctBar(categoryText[k], report.composition[k], `c-${k}`)).join('')}</section>
       <section class="war-card"><h3>${battleUi.probableStance}: <strong>${stanceName(setup, report.likely)}</strong></h3>
         ${(['charge', 'ambush', 'phalanx'] as const).map(s => pctBar(stanceName(setup, s), report.stances[s], s === report.likely ? 'likely' : '')).join('')}</section>
@@ -132,7 +165,7 @@ function scoutScreen(flow: BattleFlow) {
       <section class="war-card"><h3>${battleUi.yours}${player.name ? ` · ${esc(player.name)}` : ''}</h3>
         ${dl([[battleUi.troops, num(countUnits(player.units))], [battleUi.power, num(ownPower)], [battleUi.morale, num(player.morale)]])}</section>
     </div>
-    <div class="war-actions sticky">${btn(battleUi.next, 'battle-next', '', 'primary')}${btn(battleUi.retreat, 'battle-close', '', 'quiet')}</div></div>`
+    <div class="war-actions">${btn('Tácticas avanzadas', 'battle-next', '', 'quiet', 'research')}</div></div>`
 }
 
 function tacticScreen(flow: BattleFlow, env: BattleEnv) {
@@ -149,7 +182,7 @@ function tacticScreen(flow: BattleFlow, env: BattleEnv) {
     const chosen = flow.tactic === a.id
     return `<button type="button" class="war-tactic fit-${fit}" data-action="battle-pick" data-value="${a.id}" aria-pressed="${chosen}" ${a.ok ? '' : 'disabled'}>
       <span class="war-tactic-art">${artTactic(a.id)}${a.ok ? `<span class="war-fit fit-${fit}">${warUi.fit[fit]}</span>` : ''}${chosen ? '<span class="war-picked" aria-hidden="true">✓</span>' : ''}</span>
-      <span class="war-tactic-body"><strong>${tacticText[a.id][0]}</strong><small>${tacticText[a.id][1]}</small>
+      <span class="war-tactic-body"><strong>${tacticMark(a.id)} ${tacticText[a.id][0]}</strong><small>${tacticText[a.id][1]}</small>
       <span class="war-rps"><span class="beats"><em>${warUi.beats}</em> ${names(t.good)}</span><span class="loses"><em>${warUi.losesTo}</em> ${names(t.bad)}</span></span>
       ${t.risk ? `<span class="war-risk">Riesgo de fallo: ${Math.round(t.risk.chance * 100)} %</span>` : ''}
       ${a.lock ? `<span class="war-lock">${battleUi.locked}: ${lockText[a.lock]}</span>` : ''}</span></button>`
@@ -208,6 +241,7 @@ function resultScreen(flow: BattleFlow) {
       ${flow.conquered ? `<div class="war-stamp" role="img" aria-label="${esc(flow.conquered)}: ${warUi.stamp}"><small>${warUi.stamp}</small><b>${esc(flow.conquered)}</b></div>` : ''}</figure>
     <div class="war-body">
       <p class="chronicle">${r.chronicle.text}</p>
+      ${r.rout ? `<p class="war-note">${routText(r.rout)}</p>` : ''}
       ${flow.conquered ? `<p class="war-note">${esc(flow.conquered)} pasa a ser provincia de Roma.</p>` : ''}
       ${r.years ? `<p class="war-note">${battleUi.years(r.years)}</p>` : ''}
       <section class="war-card war-loot"><h3>${warUi.lootTitle}</h3><div class="war-loot-row">${lootChips || `<span class="muted">${warUi.noLoot}</span>`}</div>
@@ -226,27 +260,33 @@ function resultScreen(flow: BattleFlow) {
 
 /** Secuencia del choque (3–5 s): escaramuza → carga → cuerpo a cuerpo → persecución. La anima `playClash`. */
 export const CLASH_MS = 4400
-function clashScreen(flow: BattleFlow) {
-  const r = flow.result!
-  const won = r.outcome === 'crushing' || r.outcome === 'victory'
-  const own = sumOf(r.playerLosses), foe = sumOf(r.enemyLosses)
-  const terrain = flow.setup.naval ? 'coast' : flow.setup.terrain
+const clashArt = ['clash-skirmish', 'clash-charge', 'clash-melee', 'clash-pursuit'] as const
+export function clashScreen(terrain: Terrain, won: boolean, own: number, foe: number, naval = false, reportId?: number) {
   const fig = (n: number) => Array.from({ length: n }, (_, i) => `<i style="--k:${i % 7};--r:${Math.floor(i / 7)}"></i>`).join('')
-  return `<div class="battle war war-clash ${won ? 'won' : 'lost'}" data-phase="0" data-own="${own}" data-foe="${foe}" data-terrain="${terrain}">
-    <div class="clash-stage"><div class="war-backdrop">${battleBackdrop(terrain)}</div>
+  return `<div class="battle war war-clash ${won ? 'won' : 'lost'}" data-phase="0" data-own="${own}" data-foe="${foe}" data-naval="${naval}">
+    <div class="clash-stage"><div class="war-backdrop">${battleBackdrop(terrain)}${clashArt.map((id, i) => {
+        const image = painted(`battle/${id}`)
+        return image ? `<div class="clash-paint" data-clash-paint="${i}">${image}</div>` : ''
+      }).join('')}</div>
       <div class="clash-field" aria-hidden="true">
-        <div class="clash-line own">${fig(21)}</div><div class="clash-line foe">${fig(21)}</div>
+        <div class="clash-line own">${fig(naval ? 7 : 21)}</div><div class="clash-line foe">${fig(naval ? 7 : 21)}</div>
         ${Array.from({ length: 6 }, (_, i) => `<s class="arrow a${i % 2 ? 'r' : 'l'}" style="--d:${(i * 0.13).toFixed(2)}s"></s>`).join('')}
         ${Array.from({ length: 7 }, (_, i) => `<b class="spark" style="--d:${(1.9 + i * 0.19).toFixed(2)}s;--x:${(i * 37) % 60 - 30}px;--y:${(i * 23) % 40 - 10}px"></b>`).join('')}
       </div>
       <div class="clash-hud"><p class="clash-phase" role="status" aria-live="polite"><strong>${warUi.orderGiven}</strong><span>${warUi.phases[0]}</span></p>
         <div class="clash-loss"><span class="own">${warUi.ownLosses}<b>0</b></span><span class="foe">${warUi.foeLosses}<b>0</b></span></div></div>
     </div>
-    <div class="war-actions"><button type="button" class="quiet" data-action="battle-skip"><span>${warUi.skip}</span></button></div></div>`
+    <div class="war-actions">${reportId === undefined ? btn(warUi.skip, 'battle-skip', '', 'quiet') : btn('Volver al informe', 'reports-view', String(reportId), 'quiet', 'back')}</div></div>`
 }
 
 export function battlePanel(flow: BattleFlow, env: BattleEnv, playback = false) {
-  if (playback && flow.result) return clashScreen(flow)
+  if (playback && flow.result) {
+    const { outcome, playerLosses, enemyLosses } = flow.result
+    return clashScreen(flow.setup.naval ? 'coast' : flow.setup.terrain, outcome === 'victory' || outcome === 'crushing',
+      sumOf(playerLosses), sumOf(enemyLosses), flow.setup.naval)
+  }
+  if (flow.step === 'scout' && flow.rounds?.length)
+    return `<div class="battle war">${head(flow, warUi.council, flow.setup.enemyName, 1)}${roundControls(flow)}</div>`
   return flow.step === 'scout' ? scoutScreen(flow) : flow.step === 'tactic' ? tacticScreen(flow, env) : resultScreen(flow)
 }
 
@@ -271,14 +311,35 @@ export function playClash(root: HTMLElement): () => void {
   const node = root.querySelector<HTMLElement>('.war-clash')
   if (!node) return () => {}
   const phase = node.querySelector<HTMLElement>('.clash-phase span')!
-  const timers = [0, 1000, 1900, 3400].map((at, i) => setTimeout(() => { node.dataset.phase = String(i); phase.textContent = warUi.phases[i]; phase.style.animation = 'none'; void phase.offsetWidth; phase.style.animation = ''; if (i === 2) haptic(30) }, at))
+  const losses = [...node.querySelectorAll<HTMLElement>('.clash-loss b')]
+  const total = (el: HTMLElement) => Number(el.parentElement!.classList.contains('own') ? node.dataset.own : node.dataset.foe)
+  if (reduced()) {
+    node.dataset.phase = '3'
+    phase.textContent = warUi.phases[3]
+    losses.forEach(el => { el.textContent = num(total(el)) })
+    return () => {}
+  }
+  const start = performance.now()
+  const timers = [0, 1000, 1900, 3400].map((at, i) => setTimeout(() => {
+    node.dataset.phase = String(i)
+    phase.textContent = warUi.phases[i]
+    phase.style.animation = 'none'
+    void phase.offsetWidth
+    phase.style.animation = ''
+    if (i === 2) haptic(30)
+  }, at))
   const stops: (() => void)[] = []
-  timers.push(setTimeout(() => {
-    for (const el of node.querySelectorAll<HTMLElement>('.clash-loss b')) {
-      stops.push(countTo(el, Number(el.parentElement!.classList.contains('own') ? node.dataset.own : node.dataset.foe), 1900))
-    }
-  }, 1900))
-  return () => { timers.forEach(clearTimeout); stops.forEach(s => s()) }
+  timers.push(setTimeout(() => losses.forEach(el => { stops.push(countTo(el, total(el), 1900)) }), 1900))
+  const stage = node.querySelector<HTMLElement>('.clash-stage')
+  let closed = false
+  let stopDiorama: (() => void) | undefined
+  if (stage && node.dataset.naval !== 'true' && !powerSaver.get() && navigator.hardwareConcurrency >= 4 &&
+      !stage.querySelector('.clash-paint')) {
+    void import('../scene/clash').then(({ mountClash }) => {
+      if (!closed && stage.isConnected) stopDiorama = mountClash(stage, node.classList.contains('won'), start, CLASH_MS)
+    }).catch(() => { /* Conserva la animación dibujada si WebGL no está disponible. */ })
+  }
+  return () => { closed = true; timers.forEach(clearTimeout); stops.forEach(stop => stop()); stopDiorama?.() }
 }
 
 /** Números que suben, barra de experiencia y botín que vuela hasta la cabecera. Devuelve la limpieza. */
@@ -324,6 +385,26 @@ export type BattleActionResult = { flow: BattleFlow; /** true al cerrar el resul
 export function handleBattleAction(flow: BattleFlow, action: string, value: string, env: BattleEnv): BattleActionResult | undefined {
   if (!action.startsWith('battle-')) return undefined
   switch (action) {
+    case 'battle-round': {
+      if (value === 'withdraw') return { flow, done: true }
+      const history = flow.rounds ?? []
+      if (flow.step !== 'scout' || history.length >= 3) return undefined
+      const special = value === 'general' && flow.specialReady && !flow.setup.naval ? generalMove(flow.player.general?.id) : undefined
+      const active = special?.phase === history.length ? special : undefined
+      const order = active?.order ?? value as RoundOrder
+      if (!orders.includes(order)) return undefined
+      const record = playRound(flow.stance, history.length, order, flow.setup.naval, flow.setup.terrain, flow.weather ?? 'clear', active)
+      const rounds = [...history, record]
+      if (rounds.length < 3) return { flow: { ...flow, rounds } }
+      const { tactic, ...factors } = roundModifiers(rounds, flow.setup.naval)
+      const edges = env.edges ?? flow.edges ?? noEdges()
+      const player = tactic === 'boarding' && edges.corvus
+        ? { ...flow.player, mods: sumMods(flow.player.mods ?? {}, { 'attack.naval': edges.corvus }) } : flow.player
+      const result = resolveBattle({ player, enemy: flow.setup.enemy, tactic, stance: rounds[1].response,
+        terrain: flow.setup.terrain, walls: flow.setup.walls, playerDefends: flow.setup.playerDefends,
+        lootFactor: edges.lootFactor, siegeFactor: edges.siegeFactor, roll: env.roll, rounds: factors })
+      return { flow: { ...flow, rounds, tactic, step: 'result', result } }
+    }
     case 'battle-next': return { flow: { ...flow, step: 'tactic', error: undefined } }
     case 'battle-back': return { flow: { ...flow, step: 'scout', error: undefined } }
     case 'battle-pick': {

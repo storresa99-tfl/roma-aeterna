@@ -80,3 +80,40 @@
 @media (prefers-reduced-motion: reduce) {
   .sheet[open], .sheet::backdrop, .toast.in, .playback-frames .art-frame { animation: none; }
 }
+
+.queue-bar { grid-column: 1 / -1; display: flex; justify-content: center; }
+.queue-bar-button { min-height: 44px; margin: 0; width: 100%; padding: 0 .65rem; }
+.queue-bar-button > span { display: flex; align-items: center; gap: .9rem; }
+.queue-bar-button > span > span { display: flex; align-items: center; gap: .25rem; }
+.queue-sheet { display: grid; gap: .55rem; }
+.queue-sheet summary { min-height: 44px; align-content: center; cursor: pointer; }
+
+/* Controles táctiles y textos de las hojas en pantallas estrechas. */
+.game :is(.sheet, .dock, .masthead, .floaters, .tut-bubble) button:where(:not([hidden])) {
+  min-block-size: 44px;
+  min-inline-size: 44px;
+}
+.game :is(.sheet-content, .handbook, .queue-sheet, .unit-list, .report-body) :is(h3, h4, p, li, button) {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.game .sheet-content button > span { min-inline-size: 0; overflow-wrap: anywhere; }
+.game .queue-sheet summary { min-block-size: 44px; align-content: center; cursor: pointer; }
+.game .map-card-head h3 { overflow-wrap: anywhere; min-inline-size: 0; }
+.game :is(button, summary, a):focus-visible {
+  outline: 2px solid #7e2428;
+  outline-offset: 3px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .game *, .game *::before, .game *::after {
+    animation-duration: .001ms !important;
+    transition-duration: .001ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+.game .photo-controls[hidden] { display: none; }
+.game .photo-controls { position: absolute; z-index: 3; inset: auto var(--pad) calc(var(--pad) + var(--safe-bottom)) var(--pad); display: flex; flex-wrap: wrap; justify-content: center; gap: .45rem; }
+.game.photo-mode { grid-template-rows: 1fr; }
+.game.photo-mode :is(.masthead, .dock, .floaters, .inspector) { display: none; }
+.game.photo-mode .workspace { grid-template-columns: minmax(0, 1fr); }
+.game.photo-mode .workspace, .game.photo-mode .stage { grid-template-rows: minmax(0, 1fr); height: 100%; }

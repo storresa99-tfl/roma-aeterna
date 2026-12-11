@@ -40,7 +40,7 @@ export const buildings: Record<BuildingKind, BuildingData> = {
   // Economía
   market: { cost: { wood: 45, stone: 25, coins: 40 }, copies: [1, 0], size: 2, maintenance: 3, group: 'economy', era: 0,
     perLevel: { tradeIncome: 0.03 } },
-  port: { cost: { wood: 70, stone: 45, coins: 70 }, copies: [1, 0], size: 2, maintenance: 4, group: 'economy', era: 0, needs: [['market', 1]], minForum: 3,
+  port: { cost: { wood: 70, stone: 45, coins: 70 }, copies: [1, 0], size: 2, maintenance: 5, group: 'economy', era: 0, needs: [['market', 1]], minForum: 3,
     perLevel: { tradeIncome: 0.02, tradeRisk: -0.01 } },
 
   // Militar
@@ -61,9 +61,9 @@ export const buildings: Record<BuildingKind, BuildingData> = {
     perLevel: { happiness: 0.8, culture: 0.03 } },
   statue: { cost: { wood: 20, stone: 50, coins: 35 }, copies: [1, 0], size: 1, maintenance: 2, group: 'civic', era: 0,
     perLevel: { morale: 0.5 } },
-  aqueduct: { cost: { wood: 25, stone: 110, coins: 80 }, copies: [1, 0], size: 2, maintenance: 4, group: 'civic', era: 2, minForum: 4,
+  aqueduct: { cost: { wood: 25, stone: 110, coins: 80 }, copies: [1, 0], size: 2, maintenance: 5, group: 'civic', era: 2, minForum: 4,
     perLevel: { growth: 0.008, plague: -0.04 } },
-  baths: { cost: { wood: 45, stone: 85, coins: 90 }, copies: [1, 0], size: 2, maintenance: 5, group: 'civic', era: 3, needs: [['aqueduct', 1]], minForum: 5,
+  baths: { cost: { wood: 45, stone: 85, coins: 90 }, copies: [1, 0], size: 2, maintenance: 6, group: 'civic', era: 3, needs: [['aqueduct', 1]], minForum: 5,
     perLevel: { happiness: 0.7, plague: -0.03, growth: 0.003 } },
 }
 export const forumPrerequisites = (level: number): readonly [BuildingKind, BuildingKind] =>

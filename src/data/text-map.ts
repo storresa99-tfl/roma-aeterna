@@ -17,6 +17,6 @@ export const mapUi = {
     noForce: 'Esa fuerza ya no existe.', noRoute: 'No hay camino hasta allí.', unsafe: 'El camino cruza territorio que no es tuyo.',
     notCoast: 'Una flota solo puede fondear en una región con costa.', same: 'Ya está allí.', noArmy: 'No hay ejércitos disponibles.',
   },
-  moved: (name: string, region: string) => `${name} llega a ${region}.`,
+  march: (name: string, region: string, years: number) => `${name} marcha a ${region} · ${years} ${years === 1 ? 'año' : 'años'}.`,
   aria: { unit: (kind: string, where: string) => `${kind} en ${where}` },
 } as const

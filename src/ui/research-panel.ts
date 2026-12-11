@@ -36,9 +36,7 @@ const unitAliases: Record<string, string> = {
   phalanx: 'phalanxServian', eques: 'equites', cretanArcher: 'cretanArchers', legionary: 'cohortLegionary',
   gallicCavalry: 'gallicAuxCavalry', sagittarius: 'sagittarii', scorpio: 'scorpion', ala: 'alaeAuxiliary',
   vexillatio: 'vexillation', mountedArcher: 'horseArcher', foederatus: 'foederati',
-}
-const absentUnits: Record<string, [string, Era]> = {
-  hastatus: ['Hastados', 1], princeps: ['Príncipes', 1], triarius: ['Triarios', 1], clibanarius: ['Clibanarios', 6],
+  hastatus: 'hastati', princeps: 'principes', triarius: 'triarii',
 }
 const extraBuildings: Record<string, string> = {
   siegeWorkshop: 'Taller de asedio', shipyard: 'Astillero', praetorianCamp: 'Campamento pretoriano',
@@ -46,11 +44,10 @@ const extraBuildings: Record<string, string> = {
 function unlockName(kind: keyof typeof unlockText, id: string, era: Era) {
   if (kind === 'units') {
     const key = unitAliases[id] ?? id
-    const planned = absentUnits[id]
-    const from = units[key]?.era ?? planned?.[1]
-    const label = unitText[key]?.[0] ?? planned?.[0]
+    const from = units[key]?.era
+    const label = key === 'quinquereme' ? 'Quinquerreme' : unitText[key]?.[0]
     return label && from !== undefined
-      ? `${label}${from > era ? ` (a partir de ${eraText[from]})` : ''}${planned ? ' (unidad independiente aún no incorporada)' : ''}`
+      ? `${label}${from > era ? ` (a partir de ${eraText[from]})` : ''}`
       : 'Unidad de época posterior'
   }
   if (kind === 'tactics') {

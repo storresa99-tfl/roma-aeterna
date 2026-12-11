@@ -119,3 +119,14 @@
 .army .militia-row { grid-template-columns: 5.5rem minmax(0, 1fr); }
 .army .militia-row .stat-chip { padding: .3rem .3rem; overflow-wrap: normal; }
 .army .militia-row .stat-chip small { font-size: .72rem; }
+
+.army-armory { margin: .75rem 0; }
+.army-armory summary { min-height: 44px; align-content: center; cursor: pointer; }
+.army-armory li { gap: .5rem; flex-wrap: wrap; }
+.army-armory li b { display: flex; align-items: center; gap: .3rem; }
+.army-armory li small { display: block; color: var(--muted); }
+
+.veteran-badge { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; color: var(--muted); font-size: var(--fs-sm); }
+.veteran-badge svg { width: var(--ic-sm); height: var(--ic-sm); }
+.veteran-badge progress { width: 4.5rem; height: .45rem; accent-color: var(--red); }
+.force-unit > svg, .war-list li svg, .war-tactic-body strong svg { width: var(--ic-sm); height: var(--ic-sm); vertical-align: middle; }

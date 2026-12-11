@@ -88,3 +88,5 @@
   .masthead .objective { grid-column: 1 / 4; }
   .honours { grid-column: 4; grid-row: 2; }
 }
+
+.report-text { white-space: pre-line; overflow-wrap: anywhere; }

@@ -1,4 +1,5 @@
 // Retratos (busto) con un kit facial paramétrico: edad, barba, pelo, tocado y atuendo por época y función.
+import { factions } from '../../data/factions'
 import { factionIds, type FactionId } from '../../game/contracts'
 import type { Era } from '../../game/contracts'
 import { P, Svg, f } from './ornaments'
@@ -417,7 +418,7 @@ const portraitTitle = (id: PortraitId, role?: PortraitRole) => {
   if (id === 'rival') return 'Retrato de un rival romano'
   if (id === 'consul') return 'Retrato de un cónsul'
   if (id === 'matron') return 'Retrato de una matrona romana'
-  return `Retrato de ${r} (${id})`
+  return `Retrato de ${r}${Object.hasOwn(factions, id) ? ` de ${factions[id as FactionId].name}` : ''}`
 }
 
 /** Retrato (busto) en viewBox 120×150. Héroes de §12, roles romanos genéricos y líderes/senadores/rivales por pueblo. */

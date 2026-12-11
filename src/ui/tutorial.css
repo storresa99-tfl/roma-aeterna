@@ -92,3 +92,6 @@
 @media (prefers-reduced-motion: reduce) {
   .tut-spot, .tut-bubble, .tip-card { animation: none !important; transition: none !important; }
 }
+
+.tut-bubble h3:has(> svg), .handbook h3:has(> svg) { display: flex; align-items: center; gap: .45rem; }
+.tut-bubble h3 > svg, .handbook h3 > svg { width: var(--ic-md); height: var(--ic-md); flex: 0 0 var(--ic-md); color: var(--red); }

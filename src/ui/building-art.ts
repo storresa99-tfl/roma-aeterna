@@ -1,4 +1,5 @@
 import type { BuildingKind } from '../data/buildings'
+import { painted as manifestArt } from './art/painted'
 
 // Original "painted" inline-SVG illustrations. Every scene is 360 x 200 and has three tiers
 // (0 = humble, 1 = established, 2 = grand) so the picture grows with the building level.
@@ -223,6 +224,8 @@ const painted: Partial<Record<BuildingKind, string>> = {
 }
 export function buildingArt(kind: BuildingKind, level: number, label = ''): string {
   const tier = tierOf(level)
+  const optionalArt = manifestArt(`buildings/${kind}-${tier}`, label) ?? (tier ? manifestArt(`buildings/${kind}-0`, label) : undefined)
+  if (optionalArt) return optionalArt
   const image = painted[kind]
   if (image) return `<img class="art art-${kind} tier-${tier} painted" src="${import.meta.env.BASE_URL}art/${image}.webp" alt="${label}" loading="lazy" decoding="async">`
   const id = `ba${++counter}`

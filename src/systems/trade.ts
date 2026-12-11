@@ -3,28 +3,31 @@
 // El mundo (slice `world`) manda sobre QUIÉN posee una región; este sistema guarda el detalle de cada ciudad (lealtad, tributo, gobernador).
 import { marketIds, tradeRules, type MarketId } from '../data/goods'
 import { heroById } from '../data/heroes'
-import { isRelevant, regions as regionData, strengthAt } from '../data/regions'
+import { isRelevant, ord, regions as regionData, strengthAt } from '../data/regions'
 import { resources, type Stock } from '../data/rules'
 import { tt } from '../data/text-trade'
 import { isUnit } from '../data/units'
-import { addUnits, countUnits, type ArmyState } from '../game/army'
+import { addRecruits, countUnits, type ArmyState } from '../game/army'
 import { forumLevel, storageCaps } from '../game/city'
 import { gateText } from '../data/text-buildings'
 import { buildNotice } from '../ui/building-gate'
-import { regionIds, sumMods, type RegionId } from '../game/contracts'
+import { factionIds, regionIds, sumMods, type RegionId } from '../game/contracts'
 import { isFrozen } from '../game/currency'
 import { assign as assignHero, type HeroesState } from '../game/heroes'
 import {
-  cultureLevel, initialSubjects, resolveSubjectsYear, statusOrder, subjectMods, subjectRules, validateSubjects,
+  cultureLevel, initialSubjects, romanizationOf, resolveSubjectsYear, statusOrder, subjectMods, subjectRules, validateSubjects,
   type GovernorInfo, type Subject, type SubjectsFacts, type SubjectsState, type SubjectStatus,
 } from '../game/subjects'
-import { collegiaMods, initialTrade, resolveTradeYear, validateTrade, type RegionTrade, type TradeFacts, type TradeState } from '../game/trade'
+import { atWar, honorContract, type DiplomacyState } from '../game/diplomacy'
+import { regionName } from '../data/text-world'
+import { addReport } from './reports'
+import { collegiaMods, contractOffer, deliverContract, initialTrade, resolveTradeYear, setEscort, validateTrade, type RegionTrade, type TradeFacts, type TradeState } from '../game/trade'
 import type { State } from '../game/types'
 import { economy } from '../game/year'
-import { heldRegions, setStatus, type WorldState } from '../game/world'
+import { recordProvinceLoss, heldRegions, setStatus, type WorldState } from '../game/world'
 import { handleSubjectAction, subjectsPanel, type SubjectsView } from '../ui/subjects-panel'
 import { handleTradeAction, tradePanel, type Lot, type RouteDraft, type TradeTab, type TradeView } from '../ui/trade-panel'
-import { activePrices } from './world'
+import { activePrices, eventsOf } from './world'
 import { eraIndex, globalMods, registerPage, registerSystem, withSlice, type PageResult, type UiContext } from './registry'
 
 // ── Slices ─────────────────────────────────────────────────────────────────────
@@ -77,6 +80,15 @@ const terrainDemand: Record<string, readonly MarketId[]> = {
   river: ['silk', 'spices'], city: ['spices', 'silver'], coast: ['iron', 'wood'], desert: ['wine', 'wood'],
 }
 
+const availableEscorts = (state: State) => (armyOf(state)?.fleets ?? []).filter(fleet =>
+  fleet.location === 'roma' && (fleet.orders === 'stay' || fleet.orders === 'patrol') && countUnits(fleet.units) > 0)
+
+const contractFaction = (state: State, to: RegionId) => {
+  const owner = worldOf(state)?.regions[to]?.owner
+  const dip = state.systems.diplomacy as DiplomacyState | undefined
+  return owner && owner !== 'rome' && owner !== 'free' && dip?.relations[owner] && !atWar(dip, owner) ? owner : undefined
+}
+
 export function tradeFacts(state: State): TradeFacts {
   const world = worldOf(state)
   const held = new Set<RegionId>(world ? heldRegions(world) : ['roma'])
@@ -103,10 +115,19 @@ export function tradeFacts(state: State): TradeFacts {
     if (mine && (status === 'colony' || status === 'municipium')) free.push(id)
     if (mine && status === 'ally') guarded.push(id)
   }
-  const patrol = army ? army.fleets.filter(f => f.orders === 'patrol').reduce((n, f) => n + countUnits(f.units), 0) : 0
+  const assigned = new Set(tradeOf(state)?.routes.flatMap(route => route.escort ? [route.escort] : []))
+  const escorts = Object.fromEntries(availableEscorts(state).map(fleet => [fleet.id, countUnits(fleet.units)]))
+  const patrol = army ? army.fleets.filter(f => f.orders === 'patrol' && !(assigned.has(f.id) && escorts[f.id])).reduce((n, f) => n + countUnits(f.units), 0) : 0
   // Choques de precios de los esdeveniments (sequía, cosecha…): se aplican al mercado cada año que duran.
   const shocks: Partial<Record<MarketId, number>> = {}
   for (const { good, pct } of activePrices(state)) if ((marketIds as readonly string[]).includes(good)) shocks[good as MarketId] = (shocks[good as MarketId] ?? 0) + pct
+  const dip = state.systems.diplomacy as DiplomacyState | undefined
+  if (dip && factionIds.some(f => atWar(dip, f))) shocks.iron = (shocks.iron ?? 0) + 0.06
+  if (held.has('aegyptus')) shocks.wheat = (shocks.wheat ?? 0) - 0.09
+  if (held.has('citerior') || held.has('ulterior')) shocks.silver = (shocks.silver ?? 0) - 0.06
+  if (world?.armies.some(army => army.faction === 'pirates')) {
+    for (const good of ['oil', 'silk', 'spices'] as const) shocks[good] = (shocks[good] ?? 0) + 0.05
+  }
   return {
     regions: out,
     shocks,
@@ -114,6 +135,7 @@ export function tradeFacts(state: State): TradeFacts {
     portLevel: portLevel(state),
     garrison: army ? countUnits(army.garrison) : state.garrison,
     patrol,
+    escorts,
     agreements: { free, protected: guarded },
   }
 }
@@ -129,7 +151,7 @@ export function subjectFacts(state: State, slice: SubjectsSlice): SubjectsFacts 
   const world = worldOf(state)
   const army = armyOf(state)
   const facts: SubjectsFacts = {
-    culture: slice.culture, regions: {}, garrisons: {}, governors: governorsOf(state), unrest: {}, citizenship: citizenship(state),
+    culture: slice.culture, regions: {}, garrisons: {}, governors: governorsOf(state), unrest: {}, integration: {}, citizenship: citizenship(state),
   }
   for (const city of slice.cities) {
     const id = city.region
@@ -140,7 +162,10 @@ export function subjectFacts(state: State, slice: SubjectsSlice): SubjectsFacts 
       levies: Math.round(data.yield / 6),
     }
     const strength = world?.regions[id].strength ?? strengthAt(id, state.year)
-    const required = Math.max(5, Math.round(strength * garrisonShare * subjectRules.status[city.status].garrison))
+    const trade = tradeOf(state).routes.some(route => route.to === id)
+    facts.integration![id] = (city.status === 'ally' ? 0.14 : city.status === 'municipium' ? 0.75 : 0.4) +
+      (trade ? 0.16 : 0) + (city.governor ? 0.2 : 0) + (facts.citizenship ? 0.24 : 0) + (city.colonists ? 0.3 : 0)
+    const required = Math.max(5, Math.round(strength * garrisonShare * subjectRules.status[city.status].garrison * (1 - romanizationOf(city) / 250)))
     const present = army
       ? army.armies.filter(f => f.location === id).reduce((n, f) => n + countUnits(f.units), 0)
       : required
@@ -192,7 +217,7 @@ function fits(state: State, delta: Partial<Stock> | undefined) {
   return resources.every(r => (delta?.[r] ?? 0) <= 0 || state.stock[r] + delta![r]! <= Math.max(caps[r], state.stock[r]))
 }
 const freeRegion = (world: WorldState, id: RegionId, troops: number): WorldState => ({
-  ...world,
+  ...world, lostProvinces: recordProvinceLoss(world, id),
   regions: { ...world.regions, [id]: { ...world.regions[id], owner: 'free', status: 'independent', strength: Math.max(world.regions[id].strength, troops) } },
 })
 
@@ -209,15 +234,47 @@ registerSystem({
     return sumMods(collegiaMods(s), happiness ? { happiness } : {})
   },
   year: (state, ctx) => {
-    const out = resolveTradeYear(ctx, tradeOf(state), tradeFacts(state))
+    const previous = tradeOf(state)
+    const facts = tradeFacts(state)
+    const routes = previous.routes.map(route => route.escort && !facts.escorts?.[route.escort] ? { ...route, escort: undefined } : route)
+    const out = resolveTradeYear(ctx, { ...previous, routes }, facts)
     const slice: TradeSlice = { ...out.slice, luxuryHappiness: out.report.luxuryHappiness, culture: out.culture }
-    return {
-      state: {
+    let next = {
         ...withSlice(state, 'trade', slice),
         stock: applyStock(state, out.stock),
         influence: Math.max(0, state.influence + out.influence),
         revolt: state.revolt || out.revolt,
-      },
+    }
+    const active = out.report.routes.filter(route => route.units > 0)
+    if (active.length) {
+      const best = active.reduce((a, b) => a.profit >= b.profit ? a : b)
+      const route = slice.routes.find(item => item.id === best.id)
+      const lost = active.filter(item => item.lost)
+      const fmt = (n: number) => Math.round(n).toLocaleString('es-ES')
+      const detail = [
+        ...active.map(item => {
+          const destination = slice.routes.find(candidate => candidate.id === item.id)
+          return `${destination ? regionName(destination.to) : 'Ruta comercial'} · ${fmt(item.profit)} denarios${item.lost ? ' (cargamento perdido)' : ''}`
+        }),
+        `Portoria · ${fmt(out.report.portoria)} denarios`,
+        `Pérdidas · ${fmt(-lost.reduce((sum, item) => sum + item.profit, 0))} denarios`,
+        ...(route && best.profit > 0 ? [`Mejor ruta · ${regionName(route.to)}`] : []),
+      ].join('\n')
+      next = addReport(next, { year: ctx.year, title: 'Balance comercial del año', detail,
+        kind: 'trade', tone: lost.length ? 'bad' : 'neutral', icon: 'reportEconomy', action: { page: 'trade', value: 'routes' } })
+    }
+    const grainConvoys = active.filter(item => item.lost && routes.some(route => route.id === item.id && route.kind === 'sea' &&
+      route.import === 'wheat' && (route.to === 'sicilia' || route.to === 'aegyptus')))
+    const events = eventsOf(next)
+    if (grainConvoys.length && previous.annona.active && ctx.era >= 4 &&
+        !events.done.includes('annona-ships') && !events.pending.some(event => event.id === 'annona-ships') &&
+        !events.followups?.some(event => event.id === 'annona-ships')) {
+      next = withSlice(next, 'events', { ...events, followups: [...(events.followups ?? []), { id: 'annona-ships', due: ord(ctx.year) + 1 }] })
+      next = addReport(next, { year: ctx.year, title: 'El convoy de la annona no llega', kind: 'trade', tone: 'bad',
+        icon: 'reportEconomy', detail: 'Roma revisará las raciones al comenzar el próximo año.' })
+    }
+    return {
+      state: next,
       chronicle: out.chronicle,
       signals: out.signals,
     }
@@ -255,18 +312,21 @@ registerSystem({
     if (world) result = withSlice(result, 'world', world)
     const army = armyOf(result)
     if (army && out.levies > 0 && isUnit('curiaWarrior'))
-      result = withSlice(result, 'army', { ...army, garrison: addUnits(army.garrison, { curiaWarrior: out.levies }) })
+      result = withSlice(result, 'army', addRecruits(army, { curiaWarrior: out.levies }))
     return { state: result, chronicle, signals: out.signals }
   },
 })
 
 // ── Páginas ────────────────────────────────────────────────────────────────────
-type TradeMemory = { tab?: TradeTab; lot?: Lot; draft?: RouteDraft }
+type TradeMemory = { seen?: string; tab?: TradeTab; lot?: Lot; draft?: RouteDraft }
 const memory = (ui: UiContext): TradeMemory => (ui.view.trade ??= {}) as TradeMemory
 
 function tradeView(state: State, ui: UiContext): TradeView {
   const mem = memory(ui)
+  const contract = tradeOf(state).contract
   return {
+    fleets: availableEscorts(state).map(fleet => ({ id: fleet.id, name: fleet.name })),
+    contractEsteem: !!contract && !!contractFaction(state, contract.to),
     slice: tradeOf(state), stock: state.stock, influence: state.influence, era: eraIndex(state.year), year: state.year, people: state.people,
     taxes: economy(state).taxes, mods: globalMods(state), facts: tradeFacts(state), tab: mem.tab, lot: mem.lot, draft: mem.draft,
   }
@@ -274,6 +334,28 @@ function tradeView(state: State, ui: UiContext): TradeView {
 
 function tradeAct(action: string, value: string, state: State, ui: UiContext): PageResult {
   const view = tradeView(state, ui)
+  const fail = (message: string): PageResult => ({ toast: { message, kind: 'error' } })
+  if (action === 'trade-escort') {
+    const [id, fleet] = value.split(':')
+    const result = setEscort(view.slice, Number(id), fleet || undefined, view.facts)
+    return result ? { state: withSlice(state, 'trade', result) } : fail('La flota no está disponible en Roma.')
+  }
+  if (action === 'trade-contract-accept') {
+    const contract = contractOffer(view.slice, view.facts, state.year, view.era)
+    return contract ? { state: withSlice(state, 'trade', { ...view.slice, contract, lastContract: state.year }) } : fail('No hay ningún contrato disponible.')
+  }
+  if (action === 'trade-contract-deliver') {
+    if (value !== 'coins' && value !== 'esteem') return {}
+    const contract = view.slice.contract
+    const faction = contract && contractFaction(state, contract.to)
+    if (!contract || (value === 'esteem' && !faction)) return fail('El contrato ya no admite esa recompensa.')
+    const delivery = deliverContract(view.slice, state.stock, state.year, value === 'coins')
+    if (!delivery) return fail('Falta mercancía o el contrato ha vencido.')
+    if (!fits(state, delivery.stock)) return fail(tt.storageFull)
+    let next = { ...withSlice(state, 'trade', delivery.slice), stock: applyStock(state, delivery.stock) }
+    if (value === 'esteem' && faction) next = withSlice(next, 'diplomacy', honorContract(next.systems.diplomacy as DiplomacyState, faction, state.year))
+    return { state: addReport(next, { title: 'Contrato entregado', detail: regionName(contract.to), kind: 'trade', tone: 'good', icon: 'reportEconomy' }) }
+  }
   const r = handleTradeAction(view, action, value)
   const mem = memory(ui)
   if (r.tab) mem.tab = r.tab
@@ -295,8 +377,12 @@ registerPage({
   id: 'trade',
   title: () => tt.trade,
   prefixes: ['trade-'],
-  render: (state, _value, ui) => `${marketLevel(state) < 1 ? buildNotice('market', gateText.noMarket, 'Construir el Mercado')
-    : portLevel(state) < 1 ? buildNotice('port', gateText.noPort, 'Construir el Puerto') : ''}${tradePanel(tradeView(state, ui))}`,
+  render: (state, value, ui) => {
+    const mem = memory(ui)
+    if (value !== (mem.seen ?? '')) { mem.seen = value; if (value === 'routes') mem.tab = value }
+    return `${marketLevel(state) < 1 ? buildNotice('market', gateText.noMarket, 'Construir el Mercado')
+    : portLevel(state) < 1 ? buildNotice('port', gateText.noPort, 'Construir el Puerto') : ''}${tradePanel(tradeView(state, ui))}`
+  },
   click: (action, value, state, ui) => tradeAct(action, value, state, ui),
   change: (action, node, state, ui) =>
     action === 'trade-draft' ? tradeAct(action, `${node.dataset.field ?? ''}:${node.value}`, state, ui) : undefined,

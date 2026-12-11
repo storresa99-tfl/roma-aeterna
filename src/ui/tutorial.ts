@@ -1,5 +1,6 @@
 // Tutorial guiado: capa con foco recortado sobre la interfaz real y un globo de Rómulo.
 // Es solo visual: no toca el estado de la partida ni el guardado.
+import { icon } from './icons'
 import './tutorial.css'
 import { tutorialSteps, tutorialUi, type TutorialStep } from '../data/text-tutorial'
 import {
@@ -69,9 +70,8 @@ export function createTutorial(host: TutorialHost): Tutorial {
     bubble.setAttribute('aria-labelledby', 'tut-title')
     bubble.innerHTML = `<div class="tut-body"><div class="tut-head"><img class="tut-portrait" src="${portrait()}" alt="" width="56" height="56">
         <div class="tut-who"><strong>${tutorialUi.guide}</strong><small>${tutorialUi.stepOf(step + 1, steps.length)}</small></div></div>
-      <h3 id="tut-title">${html(s.title)}</h3><p>${html(s.text)}</p>
+      <h3 id="tut-title">${s.icon ? icon(s.icon) : ''}${html(s.title)}</h3><p>${html(s.text)}</p>
       ${s.list ? `<ul>${s.list.map(l => `<li>${html(l)}</li>`).join('')}</ul>` : ''}
-      <div class="tut-dots" aria-hidden="true">${steps.map((_, i) => `<i${i === step ? ' class="on"' : ''}></i>`).join('')}</div>
       <div class="tut-actions">
         <button type="button" class="tut-back quiet" data-tut="back"${step === 0 ? ' hidden' : ''}>${tutorialUi.back}</button>
         <button type="button" class="tut-next primary" data-tut="next">${last ? tutorialUi.finish : tutorialUi.next}</button>

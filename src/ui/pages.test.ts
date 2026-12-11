@@ -10,13 +10,7 @@ import { settingsPanel } from './settings'
 
 const state = startGame(20260101)
 const ui = (): UiContext => ({ view: {}, year: state.year, era: 0, roll: () => 0.5 })
-// Fugas conocidas de ids internos que NO son de este archivo (quitar de aquí al corregirlas en su hoja):
-//  · academy: «Quinquerreme (con corvus)» enseña el id de la tecnología en lugar de su nombre.
-//  · diplomacy: aria-label «Retrato de líder (etruscans|latins|sabines)» enseña el id de la potencia.
-const knownLeaks: Record<string, string[]> = {
-  academy: ['id «corvus»'],
-  diplomacy: ['id «etruscans»', 'id «latins»', 'id «sabines»'],
-}
+const knownLeaks: Record<string, string[]> = {}
 // Hojas que necesitan un valor (región, edificio…) o un contexto de batalla/evento: se prueban con valores de ejemplo.
 const sample: Record<string, string[]> = { region: ['roma', 'gallia', 'aegyptus'], map: [''], trade: ['', 'routes'] }
 

@@ -1,0 +1,35 @@
+import { describe, expect, it } from 'vitest'
+import { generalMove, orders, playRound, roundModifiers, weatherAt } from './battle-rounds'
+import { handleBattleAction, startBattle } from '../ui/battle-panel'
+import type { BattleSetup } from './combat'
+
+const field: BattleSetup = { armyId: 'a1', enemyName: 'Guerreros galos', enemy: { units: { gallicWarband: 15 }, morale: 60 },
+  stanceWeights: { charge: 1, ambush: 0, phalanx: 0 }, terrain: 'plain', walls: 0, playerDefends: false, naval: false }
+const environment = { era: 2 as const, unlocked: [], roll: () => 0.4, weather: 'rain' as const, specialReady: true }
+
+describe('órdenes del combate', () => {
+  it('resuelve tres fases, conserva sus órdenes y registra un talento del general', () => {
+    let flow = startBattle(field, { units: { curiaWarrior: 18 }, morale: 60, general: { id: 'fabio', level: 2 } }, environment)
+    for (const [phase, order] of ['general', 'flank', 'charge'].entries()) {
+      flow = handleBattleAction(flow, 'battle-round', order, environment)!.flow
+      expect(flow.rounds).toHaveLength(phase + 1)
+      if (phase < 2) expect(flow.result).toBeUndefined()
+    }
+    expect(flow.step).toBe('result')
+    expect(flow.rounds?.[0].talent).toBe('fabio')
+    expect(flow.result?.tactic).toBe('cavalryFlank')
+    expect(flow.rounds?.map(round => round.response)).toEqual(['charge', 'phalanx', 'ambush'])
+    expect(handleBattleAction(flow, 'battle-round', 'charge', environment)).toBeUndefined()
+    expect(generalMove('fabio')?.cooldown).toBeGreaterThan(0)
+  })
+
+  it('altera bajas con el clima y cambia la táctica al dar una orden naval', () => {
+    expect(weatherAt(14, true, 'coast')).toBe('wind')
+    const wet = playRound('charge', 0, 'charge', false, 'plain', 'rain')
+    const dry = playRound('charge', 0, 'charge', false, 'plain', 'clear')
+    expect(wet.loss).toBeGreaterThan(dry.loss)
+    const plan = [0, 1, 2].map(phase => playRound('charge', phase, 'reserve', true, 'coast', 'wind'))
+    expect(roundModifiers(plan, true).tactic).toBe('boarding')
+    expect(orders).toContain('withdraw')
+  })
+})

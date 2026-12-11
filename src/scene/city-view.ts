@@ -1,12 +1,12 @@
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { BuildingKind } from '../data/buildings'
-import { areaDistance, districtOf, districts, type District } from '../data/districts'
+import { districtOf, districts, type District } from '../data/districts'
 import { nearestLanePoint, openLanes } from '../data/lanes'
 import { footprintOf, layout, slotAt } from '../data/layout'
 import { t } from '../data/text'
 import type { Plot, State } from '../game/types'
-import { forumLevel } from '../game/city'
+import { forumLevel, hasBuilding } from '../game/city'
 import { eraAt, model, setModelEra, type EraId } from './models'
 import { makeOutline, outlineUniforms, paint, smoothHull } from './models/materials'
 import { yardProps, yardSeeds } from './models/yard'
@@ -16,9 +16,10 @@ import { CameraRig } from './camera-rig'
 import { createIndicators, type Anchor } from './indicators'
 import { createLife } from './life'
 import { monumentModel, visibleMonuments } from './monuments'
-import { createNav, type NavTarget } from './nav'
-import { finishedWorks, upgradable } from './signals'
+import { cityWeather, finishedWorks, upgradeHighlights } from './signals'
 import { makeBackdrop, makeDriveways, makeLanes, makeTerrain, surface } from './terrain'
+import { ostiaQuay } from './quay'
+import { createPrecipitation } from './precipitation'
 import { makeWater } from './water'
 import { wallRing } from './wall-ring'
 
@@ -165,7 +166,8 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
   const renderer = new T.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' })
   const pixelRatio = () => Math.min(window.devicePixelRatio || 1, lowPower ? 1 : 1.65)
   renderer.setPixelRatio(pixelRatio())
-  const canvas = renderer.domElement
+  const canvas = Object.assign(renderer.domElement, { frameCount: 0 })
+  renderer.info.autoReset = false
   canvas.setAttribute('aria-label', t.ariaCity)
   canvas.setAttribute('aria-description', t.cameraKeys)
   canvas.tabIndex = 0
@@ -173,6 +175,7 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
   parent.append(canvas)
   const scene = new T.Scene()
   const atmosphere = createAtmosphere(scene, renderer)
+  const precipitation = createPrecipitation(scene)
   const terrain = makeTerrain()
   const terrainUniforms = terrain.userData.uniforms as { uTime: { value: number } }
   const water = makeWater()
@@ -196,7 +199,6 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
   let viewportWidth = 0
   let viewportHeight = 0
   let hasView = false
-  let bridgeOpen = false
   const narrow = () => parent.clientWidth / Math.max(1, parent.clientHeight) < 0.95
   /** The view that frames a district: its centre, the default tilt and a distance that fits it. */
   function viewOfDistrict(id: District) {
@@ -219,27 +221,7 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
     request()
   }
   rig.set(viewOfDistrict('palatine'))
-  const nav = createNav(parent, {
-    go: id => toTarget(id === 'bridge' ? viewOfBridge() : viewOfDistrict(id)),
-    center: () => toTarget(viewOfDistrict(nearestDistrict())),
-  })
-  /** The unlocked district the camera is over (or the nearest one). */
-  function nearestDistrict(): District {
-    const open = districts.filter(d => !currentState || currentState.districts.includes(d.id))
-    let best = open[0]?.id ?? 'palatine'
-    let bestDistance = Infinity
-    for (const d of open) {
-      const away = areaDistance(d.area, rig.x, rig.z)
-      if (away < bestDistance) { bestDistance = away; best = d.id }
-    }
-    return best
-  }
-  function syncNav() {
-    if (!currentState) return
-    const onBridge = bridgeOpen && Math.hypot(rig.x - viewOfBridge().x, rig.z - viewOfBridge().z) < 7
-    nav.active(onBridge ? 'bridge' : nearestDistrict())
-  }
-  // Render on demand; while ambient life is on and the view is visible, loop at a capped ~30 fps.
+  // Render on demand; while ambient life is on and the view is visible, loop at up to 60 fps. Low-power mode caps input draws at about 30 fps.
   let animating = false
   let dirty = true
   let lastFrame = 0
@@ -249,21 +231,51 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
   let lastTick = 0
   /** Seconds since the view started drawing (advances while frames are drawn, also with ambient life off). */
   let uiTime = 0
+  let pendingTour = false
+  let tour: { yaw: number; elapsed: number } | undefined
+  const skipTour = document.createElement('button')
+  skipTour.type = 'button'
+  skipTour.className = 'city-tour-skip quiet'
+  skipTour.textContent = 'Saltar recorrido'
+  skipTour.hidden = true
+  const stopTour = () => {
+    pendingTour = false
+    tour = undefined
+    skipTour.hidden = true
+  }
+  skipTour.addEventListener('click', () => { stopTour(); scheduleFocus(); canvas.focus() })
+  parent.append(skipTour)
+  const startTour = () => {
+    if (!pendingTour || obscured || !onScreen || document.visibilityState !== 'visible') return
+    if (!smooth() || lowPower) { stopTour(); return }
+    rig.interrupt()
+    tour = { yaw: rig.yaw, elapsed: 0 }
+    skipTour.hidden = false
+    pendingTour = false
+  }
   const frame = (now: number) => {
     pending = 0
     if (lowPower && !animating && now - lastFrame < 32) { pending = requestAnimationFrame(frame); return }
-    const dt = lastTick ? Math.min(0.1, (now - lastTick) / 1000) : 1 / 60
+    const elapsed = lastTick ? (now - lastTick) / 1000 : 1 / 60
+    const dt = Math.min(0.1, elapsed)
     lastTick = now
     uiTime += dt
     // Inertia, flights and the pull back inside the limits keep the loop running until the view settles.
-    const moving = rig.step(dt)
-    const idle = animating && !dirty && !moving && now - lastFrame < 31
+    startTour()
+    const activeTour = tour && !obscured && onScreen && document.visibilityState === 'visible'
+    if (activeTour && tour) {
+      tour.elapsed = Math.min(6, tour.elapsed + Math.min(elapsed, 0.25))
+      const phase = T.MathUtils.smoothstep(tour.elapsed, 0, 6)
+      rig.yaw = tour.yaw + phase * Math.PI * 2
+      if (tour.elapsed === 6) { rig.yaw = tour.yaw; stopTour(); scheduleFocus() }
+    }
+    const moving = rig.step(dt) || activeTour
+    const idle = animating && !dirty && !moving && now - lastFrame < 15
     if (!idle) {
       if (animating) animTime += Math.min(0.1, (now - lastFrame) / 1000)
       lastFrame = now
       dirty = false
       draw()
-      if (moving) syncNav()
     }
     if (animating || moving) pending = requestAnimationFrame(frame)
     else lastTick = 0
@@ -275,6 +287,7 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
   const sync = () => {
     const ambient = ambientPreference && !lowPower
     const next = ambient && onScreen && !obscured && document.visibilityState === 'visible'
+    if (!ambient) stopTour()
     life.setEnabled(ambient)
     atmosphere.setAmbient(ambient)
     if (next === animating) { request(); return }
@@ -305,9 +318,14 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
     water.update(animTime, atmosphere.sunDir)
     atmosphere.update(animTime, target, T.MathUtils.clamp(framedDistance * 0.8, 26, 66), camera.position)
     atmosphere.followCamera(camera)
+    precipitation.update(animTime, camera, animating)
     life.update(animTime)
     indicators.update(animTime, camera, uiTime)
+    canvas.frameCount++
+    renderer.info.reset()
     atmosphere.render(camera)
+    const calls = String(renderer.info.render.calls)
+    if (canvas.dataset.drawCalls !== calls) canvas.dataset.drawCalls = calls
   }
   new ResizeObserver(request).observe(parent)
   new IntersectionObserver(entries => { onScreen = entries[entries.length - 1].isIntersecting; sync() }).observe(parent)
@@ -366,10 +384,12 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
       if (event.shiftKey) pan(-x * 28, -y * 28)
       else rig.rotate(-x * 0.13, y * 0.09)
     } else return
+    stopTour()
     event.preventDefault()
     request()
   })
   canvas.addEventListener('pointerdown', event => {
+    stopTour()
     canvas.setPointerCapture(event.pointerId)
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY })
     rig.holding = true
@@ -437,7 +457,7 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
   canvas.addEventListener('pointercancel', release)
   canvas.addEventListener('lostpointercapture', release)
   canvas.addEventListener('contextmenu', e => e.preventDefault())
-  canvas.addEventListener('wheel', e => { e.preventDefault(); zoom(Math.exp(e.deltaY * 0.001)); request() }, { passive: false })
+  canvas.addEventListener('wheel', e => { stopTour(); e.preventDefault(); zoom(Math.exp(e.deltaY * 0.001)); request() }, { passive: false })
 
   const terraceFor = (x: number, z: number, r: number, top: number, low: number) => {
     const geo = new T.CylinderGeometry(r * 0.9, r * 1.05, top - low + 0.45, 9)
@@ -517,6 +537,7 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
         sources.push({ x: world.x, y: world.y, z: world.z, kind: 'house' })
       }
       objects.add(holder)
+      if (b.kind === 'port' && b.level > 0) objects.add(ostiaQuay(slot.x, slot.z, top))
       // Painted yard under the building, a small terrace where the hill falls away, and a path to its door.
       const side = Math.floor(hash(slot.x, slot.z, 5) * 3)
       yardDecals[side].push({ x: slot.x, y: top + 0.05, z: slot.z, w: r * (2.7 + luck * 0.5), d: r * (2.5 + hash(slot.x, slot.z, 7) * 0.6), ry: hash(slot.x, slot.z, 9) * Math.PI })
@@ -616,7 +637,7 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
     if (focusId === undefined) return
     clearTimeout(focusTimer)
     focusTimer = setTimeout(() => {
-      if (focusId === undefined || obscured || !onScreen) return // waits for the news window to close
+      if (focusId === undefined || obscured || !onScreen || tour || pendingTour) return // waits for the news window to close
       const id = focusId
       focusId = undefined
       focusNow(id)
@@ -625,11 +646,14 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
 
   return {
     pick,
+    capture() {
+      draw()
+      return new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'))
+    },
     setAmbientLife,
     setObscured(hidden: boolean) {
       obscured = hidden
       sync()
-      nav.hide(hidden)
       if (!hidden) scheduleFocus()
     },
     setNight(on: boolean) { atmosphere.setNight(on); request() },
@@ -638,7 +662,7 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
       if (!hasView) { rig.set(viewOfDistrict(id)); request(); return }
       toTarget(viewOfDistrict(id))
     },
-    goTo(target: NavTarget) { toTarget(target === 'bridge' ? viewOfBridge() : viewOfDistrict(target)) },
+    goTo(target: District | 'bridge') { toTarget(target === 'bridge' ? viewOfBridge() : viewOfDistrict(target)) },
     /** Briefly frames a building (a ring pulses around it) and returns to the previous view. */
     focusBuilding(id: number) { focusNow(id) },
     update(state: State) {
@@ -649,9 +673,16 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
       const before = currentState
       const yearChanged = before?.year !== state.year
       currentState = state
-      if (yearChanged) {
-        atmosphere.setYear(state.year)
+      const routes = (state.systems.trade as { routes?: unknown[] } | undefined)?.routes?.length ?? 0
+      life.setPopulation(state.people, hasBuilding(state, 'barracks'), hasBuilding(state, 'market') && routes > 0)
+      const weather = cityWeather(state)
+      if (yearChanged || weather !== (before && cityWeather(before))) {
+        atmosphere.setYear(state.year, weather)
+        precipitation.set(weather)
         request()
+      }
+      if (before && state.year === (before.year === -1 ? 1 : before.year + 1) && eraAt(before.year) !== era && smooth() && !lowPower) {
+        pendingTour = true
       }
       const finished = finishedWorks(before, state)
       if (finished.length) { focusId = finished[finished.length - 1]; scheduleFocus() }
@@ -660,10 +691,8 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
         buildCity(state, era)
         indicatorKey = ''
       }
-      bridgeOpen = bridgeLane.needs.every(id => state.districts.includes(id))
-      nav.set(districts.filter(d => state.districts.includes(d.id)).map(d => d.id), bridgeOpen)
       // Markers and sites follow stock, works and events, which change without the city being rebuilt.
-      const up = upgradable(state)
+      const up = upgradeHighlights(state)
       const nextKey = JSON.stringify([up.map(b => b.id), state.works, state.revolt, state.year, state.journal.at(-1)?.happinessAfter, state.systems?.events && (state.systems.events as { log?: unknown }).log, [...anchors.keys()].length])
       if (nextKey !== indicatorKey) {
         indicatorKey = nextKey
@@ -674,7 +703,6 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
         hasView = true
         rig.set({ ...viewOfDistrict('palatine') })
       }
-      syncNav()
       request()
     },
   }

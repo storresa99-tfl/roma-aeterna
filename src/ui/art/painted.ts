@@ -9,6 +9,10 @@ const set = (s: string) => new Set(s.split(/\s+/).filter(Boolean))
 
 /** Archivos disponibles por carpeta (id sin extensión). */
 export const paintedManifest: Record<string, Set<string>> = {
+  buildings: set(''),
+  headers: set(''),
+  battle: set(''),
+  icons: set(''),
   heroes: set('romulo numa servio bruto cincinato camilo escipionAfricano cesar augusto'),
   units: set('infantry-0 cavalry-0 ranged-0 infantry-1 cavalry-1 ranged-1 infantry-2 cavalry-2 ranged-2'),
   tactics: set('testudo triplexAcies cavalryFlank feignedRetreat starvationSiege nightAssault encirclement ram boarding maneuver'),

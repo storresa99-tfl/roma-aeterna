@@ -1,7 +1,7 @@
 import { buildings, type BuildingKind } from '../data/buildings'
 import { districts } from '../data/districts'
 import { eras, productivityBands, resources, rules, taxBands, zeroStock } from '../data/rules'
-import { builderCount, buildingMaintenance, forumLevel, GameError, storageCaps, workError } from './city'
+import { builderCount, activeWorkCount, buildingMaintenance, startWaitingWorks, forumLevel, GameError, storageCaps, workError } from './city'
 import { eraText } from '../data/text'
 import { sortNews, yearNews } from './news'
 import type { Building, Signal, State, Stop, YearReport } from './types'
@@ -30,7 +30,9 @@ export function economy(state: State) {
   const soldiers = state.warriors + state.cavalry + state.garrison + systemSoldiers(state)
   const workers = Math.max(0, state.people - soldiers)
   let jobs = 0
-  const administration = Math.round(state.people * rules.administrationPerPerson * (1 + state.people / rules.administrationScale))
+  const era = eraOf(state.year)
+  const administration = Math.round(state.people * rules.administrationPerPerson * (1 + state.people / rules.administrationScale) *
+    (rules.lateAdministration[era] ?? 1))
   let upkeep = soldiers * rules.upkeepPerSoldier + administration
   const base = zeroStock()
   for (const b of state.buildings) {
@@ -39,6 +41,7 @@ export function economy(state: State) {
     upkeep += buildingMaintenance(b.kind, b.level)
     if (data.output) base[data.output.resource] += data.output.amount * b.level
   }
+  base.wheat *= rules.lateFarmEfficiency[era] ?? 1
   base.iron += mods.ironIncome ?? 0
   const cover = jobs > 0 ? Math.min(1, workers / jobs) : 1
   const mood = morale(state)
@@ -74,7 +77,9 @@ export function advanceYear(previous: State, signals: readonly Signal[] = []): S
   const state = structuredClone(previous)
   const stops: Stop[] = []
   const finished: { id: number; kind: Building['kind']; level: number }[] = []
+  startWaitingWorks(state)
   state.works = state.works.filter(w => {
+    if (w.waiting) return true
     w.years--
     if (w.years > 0) return true
     const building = state.buildings.find(b => b.id === w.building)!
@@ -83,6 +88,7 @@ export function advanceYear(previous: State, signals: readonly Signal[] = []): S
     finished.push({ id: building.id, kind: building.kind, level: building.level })
     return false
   })
+  startWaitingWorks(state)
   const report = economy(state)
   const initialMood = morale(previous).score
   let population = populationFor(state, report, report.gross.wheat)
@@ -136,7 +142,7 @@ export function advanceYear(previous: State, signals: readonly Signal[] = []): S
     state.year = state.year === -1 ? 1 : state.year + 1
     if (eraOf(state.year) !== eraOf(entry.year)) stops.push({ kind: 'era' })
   }
-  const soon = state.works.filter(w => w.years === 1).flatMap(w => {
+  const soon = state.works.filter(w => !w.waiting && w.years === 1).flatMap(w => {
     const b = state.buildings.find(x => x.id === w.building)
     return b ? [{ id: b.id, kind: b.kind, level: w.target }] : []
   })
@@ -159,7 +165,7 @@ export const defaultFastReasons: readonly FastReason[] = ['work']
 
 /** ¿Hay un constructor libre y algo que se pueda pagar y empezar ahora (obra nueva o mejora)? */
 export function workAvailable(state: State): boolean {
-  if (state.revolt || state.works.length >= builderCount(state)) return false
+  if (state.revolt || activeWorkCount(state) >= builderCount(state)) return false
   const kinds = Object.keys(buildings) as BuildingKind[]
   return kinds.some(kind => kind !== 'forum' && !workError(state, kind, 1)) ||
     state.buildings.some(b => b.level >= 1 && !workError(state, b.kind, b.level + 1, b))

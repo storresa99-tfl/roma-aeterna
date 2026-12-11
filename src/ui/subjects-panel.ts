@@ -2,7 +2,7 @@
 // Todas las acciones llevan el prefijo `subject-`. `handleSubjectAction` aplica la acción y devuelve el nuevo estado.
 import type { Mods, RegionId } from '../game/contracts'
 import {
-  cultureLevel, garrisonRatio, loyaltyChange, maxCities, nextStatus, revolt, setGovernor, setTribute, startUpgrade, SubjectFault,
+  cultureLevel, garrisonRatio, loyaltyChange, maxCities, romanizationOf, nextStatus, revolt, setGovernor, setTribute, startUpgrade, SubjectFault,
   subjectRules, tributeOf, upgradeCost, validateUpgrade,
   type Subject, type SubjectsFacts, type SubjectsState, type SubjectsWallet, type TributeLevel,
 } from '../game/subjects'
@@ -69,6 +69,7 @@ function cityCard(view: SubjectsView, city: Subject) {
       <small class="${change.total < 0 ? 'loss' : 'gain'}">${change.total > 0 ? '+' : change.total < 0 ? '−' : ''}${num(Math.round(Math.abs(change.total) * 10) / 10)}</small></div>
     ${breakdown([
       line(tt.garrison, `<span class="${ratio < 1 ? 'loss' : ''}">${tt.garrisonNeed(g?.present ?? 0, g?.required ?? 0)}</span>`),
+      line('Romanización', `${Math.round(romanizationOf(city))} %`),
       line(tt.tribute, `+${num(tributeOf(city, facts).net)}`),
       passive ? line(tt.passive, passive) : '',
       risk > 0 ? line(tt.revoltRisk, `<span class="loss">${percent(Math.round(risk * 100))}</span>`) : '',

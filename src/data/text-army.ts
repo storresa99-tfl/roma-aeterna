@@ -3,6 +3,30 @@ import type { Stance, Terrain, UnitCategory } from '../game/contracts'
 import type { OutcomeId, TacticFit, TacticId, TacticLock } from './tactics'
 
 export const unitText: Record<string, [name: string, description: string]> = {
+  servianLevy: ['Leva censitaria', 'Infantes ciudadanos con equipo más ligero que la falange.'],
+  hastati: ['Hastados', 'Primera línea del manípulo, armada con jabalinas y espada.'],
+  principes: ['Príncipes', 'Segunda línea con mejor protección y disciplina.'],
+  triarii: ['Triarios', 'Veteranos con lanza que sostienen la última línea.'],
+  socii: ['Aliados itálicos', 'Contingente de los pueblos aliados de Italia.'],
+  balearicSlingers: ['Honderos baleares', 'Tiradores capaces de hostigar desde una ladera.'],
+  auxiliaryCohort: ['Cohorte auxiliar', 'Infantería del Principado reclutada fuera de las legiones.'],
+  clibanarius: ['Clibanarios', 'Jinetes pesados cubiertos de armadura.'],
+  bireme: ['Birreme', 'Nave ligera de dos órdenes de remos.'],
+  phalangites: ['Falangitas', 'Infantes helenísticos con picas largas.'],
+  warElephants: ['Elefantes de guerra', 'Quiebran las líneas abiertas pero sufren en terreno cerrado.'],
+  britishChariots: ['Carros britanos', 'Vehículos rápidos para hostigar y llevar guerreros al combate.'],
+  parthianCataphracts: ['Catafractos partos', 'Caballería pesada con lanza y protección para jinete y caballo.'],
+  parthianArchers: ['Arqueros partos a caballo', 'Jinetes que disparan mientras se retiran.'],
+  gallicWarband: ['Guerreros galos', 'Infantería de choque con espadas y escudos largos.'],
+  germanFramea: ['Lanceros de framea', 'Guerreros germánicos con lanza corta y escudo.'],
+  hunnicArchers: ['Arqueros hunos', 'Escuadrones montados de arquería rápida.'],
+  scythedChariots: ['Carros falcados', 'Carros pesados para abrir el frente.'],
+  punicInfantry: ['Infantería púnica', 'Formación cartaginesa de lanzas y grandes escudos.'],
+  numidianHorsemen: ['Jinetes númidas', 'Caballería ligera con jabalinas.'],
+  dacianFalx: ['Portadores de falx', 'Infantes dacios con cuchilla curva de dos manos.'],
+  iberianScutarii: ['Escutarios íberos', 'Infantería peninsular con escudo largo.'],
+  sassanidClibanarii: ['Clibanarios sasánidas', 'Caballería acorazada de las fuerzas sasánidas.'],
+  gothicSpears: ['Lanceros godos', 'Infantes con lanzas y escudos redondos.'],
   curiaWarrior: ['Guerreros de las curias', 'Ciudadanos armados que acuden a la llamada de cada curia.'],
   celeres: ['Jinetes céleres', 'La escolta montada del rey: pocos, rápidos y caros.'],
   slinger: ['Honderos', 'Pastores con honda: baratos y letales de lejos.'],
@@ -34,7 +58,7 @@ export const unitText: Record<string, [name: string, description: string]> = {
   lateArcher: ['Arqueros del Bajo Imperio', 'Arqueros reclutados para el ejército de campaña.'],
   foederati: ['Foederati', 'Guerreros federados bajo mando propio: fuertes pero poco disciplinados.'],
   trireme: ['Trirreme', 'Galera ágil de tres filas de remos.'],
-  quinquereme: ['Quinquerreme (con corvus)', 'Nave pesada con pasarela de abordaje, como en Milas (260 a. C.).'],
+  quinquereme: ['Quinquerreme', 'Nave pesada con corvus, una pasarela para el abordaje.'],
   liburna: ['Liburna', 'Nave ligera y rápida, de origen ilirio.'],
 }
 export const categoryText: Record<UnitCategory, string> = {
@@ -82,7 +106,7 @@ export const errorText: Record<string, string> = {
   era: 'Aún no disponible en esta época', stock: 'No hay recursos suficientes', people: 'No hay habitantes libres suficientes',
   units: 'No hay tantas unidades disponibles', naval: 'Una flota solo admite naves', land: 'Un ejército no admite naves',
   size: 'Supera el tamaño máximo para este general', notFound: 'No se encuentra ese ejército', general: 'Ese general ya manda otro ejército',
-  location: 'Deben estar en la misma región', noUpgrade: 'No hay mejora para esta unidad', busy: 'Ese ejército está en campaña',
+  location: 'Deben estar en la misma región', noUpgrade: 'No hay mejora para esta unidad', busy: 'Ese ejército está en campaña', trainingFull: 'La cola de este edificio está llena.',
 }
 
 export const armyUi = {
@@ -199,3 +223,6 @@ export const systemUi = {
   enemyDefault: 'Enemigo', enemyFleet: 'Flota enemiga', garrisonName: 'Guarnición de Roma', closeBattle: 'Cerrar',
   toastLoot: (loot: string) => `Botín: ${loot}`,
 }
+
+export const routText = (rout: import('../game/combat').Rout) =>
+  `Desbandada ${rout.side === 'own' ? 'romana' : 'enemiga'} · ${unitText[rout.unit]?.[0] ?? 'Tropa'}: huyen ${rout.fled}${rout.chased ? `, caen ${rout.chased} en la persecución` : ''}.`

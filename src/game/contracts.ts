@@ -13,7 +13,7 @@ export type Era = 0 | 1 | 2 | 3 | 4 | 5 | 6
 export const modKeys = [
   'production.wheat', 'production.wood', 'production.stone', 'production.iron', 'production.coins',
   'taxes', 'happiness' /* plano, puntos */, 'growth', 'research', 'builders' /* plano */, 'buildTime',
-  'ironIncome' /* plano por año */, 'storage', 'culture', 'influence' /* plano por año */, 'loyalty' /* plano */, 'diplomacy',
+  'ironIncome' /* plano por año */, 'wallDiscount', 'aqueductDiscount', 'landTradeBonus', 'storage', 'culture', 'influence' /* plano por año */, 'loyalty' /* plano */, 'diplomacy',
   'attack.infantry', 'attack.cavalry', 'attack.ranged', 'attack.siege', 'attack.naval',
   'defense', 'morale' /* plano */, 'scouting', 'recruitCost', 'upkeep', 'armySize',
   'tradeIncome', 'tradeRisk', 'tradeCapacity' /* plano */, 'inflation', 'plague', 'cityDefense',

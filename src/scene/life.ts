@@ -211,8 +211,19 @@ export function createLife(scene: T.Scene) {
   }
 
   let on = true
+  let population = 80
+  let hasBarracks = false
+  let hasTrade = false
+  function personActive(index: number) {
+    const person = people[index]
+    if (!active[person.path]) return false
+    if (person.role === 'soldier') return hasBarracks
+    if (person.role === 'shepherd') return era <= 1
+    return (index * 47) % people.length < Math.min(people.length, 6 + Math.floor(Math.sqrt(population)))
+  }
   const api = {
     group,
+    setPopulation(value: number, barracks: boolean, trade: boolean) { population = value; hasBarracks = barracks; hasTrade = trade },
     /** Era 0-6: the merchant ship sails the Tiber from the Republic (era 2) on. */
     setEra(value: number) { era = value },
     setEnabled(value: boolean) { on = value; group.visible = value },
@@ -304,7 +315,7 @@ export function createLife(scene: T.Scene) {
         dummy.rotation.set(0, Math.atan2(p.dx, p.dz), Math.sin(ph * 0.5) * 0.04)
         dummy.scale.setScalar(w.role === 'woman' ? 1.12 : 1.22)
         dummy.updateMatrix()
-        boatMatrix.copy(active[w.path] ? dummy.matrix : zero)
+        boatMatrix.copy(personActive(i) ? dummy.matrix : zero)
         if (w.role === 'woman') torsoLong.setMatrixAt(nLong++, boatMatrix)
         else torsoShort.setMatrixAt(nShort++, boatMatrix)
         heads.setMatrixAt(i, boatMatrix)
@@ -326,7 +337,7 @@ export function createLife(scene: T.Scene) {
           dummy.rotation.set(0, Math.atan2(p.dx, p.dz), Math.sin(ph * 0.5) * 0.04)
           dummy.scale.setScalar(w.role === 'woman' ? 1.12 : 1.22)
           dummy.updateMatrix()
-          g.mesh.setMatrixAt(n, active[w.path] ? dummy.matrix : zero)
+          g.mesh.setMatrixAt(n, personActive(i) ? dummy.matrix : zero)
         })
         g.mesh.instanceMatrix.needsUpdate = true
       }
@@ -345,7 +356,7 @@ export function createLife(scene: T.Scene) {
         dummy.rotation.set(Math.sin(time * 2 + f.seed) * 0.05, ang + Math.sin(time * 0.7 + f.seed) * 0.15, 0)
         dummy.scale.setScalar(f.scale * 1.15)
         dummy.updateMatrix()
-        sheep.setMatrixAt(i, dummy.matrix)
+        sheep.setMatrixAt(i, personActive(0) ? dummy.matrix : zero)
       })
       sheep.instanceMatrix.needsUpdate = true
 
@@ -357,7 +368,7 @@ export function createLife(scene: T.Scene) {
         dummy.rotation.set(0, Math.atan2(p.dx, p.dz), 0)
         dummy.scale.setScalar(1.15)
         dummy.updateMatrix()
-        boatMatrix.copy(active[c.path] ? dummy.matrix : zero)
+        boatMatrix.copy(hasTrade && active[c.path] ? dummy.matrix : zero)
         cartBodies[i].setMatrixAt(0, boatMatrix)
         const spin = walked / 0.26 / 1.15
         put(cartWheels, i * 2, boatMatrix, -0.4, 0, -0.05, spin)

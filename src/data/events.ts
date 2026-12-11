@@ -1,6 +1,8 @@
 // Esdeveniments históricos (§14.2) y aleatorios (§14.3). Solo mecánica: los textos están en text-world.ts (eventText).
 // Las cantidades de `stock` están en «unidades base» y se multiplican por `eraScale[época]` al aplicarlas.
 // Fechas: solo las de DISSENY §20 / §14.2. Lo legendario va marcado `legend` (el juego lo muestra «según la tradición»).
+import { nightEntries } from './events-night'
+import { nightThreats } from './threats-night'
 import type { Era, FactionId, GoodId, Mods, RegionId } from '../game/contracts'
 import type { Resource, Stock } from './rules'
 
@@ -17,7 +19,7 @@ export const eventRules = {
   maximumCostFactor: 3,
 } as const
 
-export type SpawnSpec = { faction: FactionId; strength: number; at: RegionId; target?: RegionId }
+export type SpawnSpec = { faction: FactionId; name?: string; strength: number; at: RegionId; target?: RegionId }
 export type PriceShock = { pct: number; years: number }
 /** Consecuencias en datos. Las aplica el motor; world.ts aplica `spawn`, `conquer`, `release` y `dismiss`. */
 export type Effects = {
@@ -78,6 +80,8 @@ const r = (id: string, def: Partial<EventDef> & { options?: readonly EventOption
 const o = (id: string, effects: Effects, followup?: EventOption['followup']): EventOption => ({ id, effects, followup })
 
 export const historicEvents: readonly EventDef[] = [
+  ...nightThreats,
+  ...nightEntries.filter(item => item.event.kind === 'historic').map(item => item.event),
   // Época 1 · Monarquía (tradición)
   h('sabine-women', -750, { legend: true, when: { free: ['sabina'] }, adapt: { if: { held: ['sabina'] }, auto: { happiness: 3 } }, options: [
     o('reparation', { stock: { coins: -30, wheat: -40 }, happiness: 4, unlock: ['sabine-alliance'] }),
@@ -101,14 +105,28 @@ export const historicEvents: readonly EventDef[] = [
   h('veii', -396, { when: { free: ['veii'] }, adapt: { if: { held: ['veii'] }, auto: { happiness: 4, stock: { coins: 40 } } }, options: [
     o('siege', { stock: { wheat: -80, wood: -40 }, army: -0.05, conquer: ['veii'], happiness: 4, unlock: ['veii-taken'] }),
     o('delay', {})] }),
+  // Representación de las tradiciones sobre la paga y de la transición manipular. Datación de juego [VALIDAR].
+  h('camillus-pay', -395, { options: [
+    o('pay', { stock: { coins: -32 }, unlock: ['military-pay'], mods: [{ mods: { morale: 4, upkeep: 0.06 }, years: 18 }] }),
+    o('levy', { happiness: -2, influence: 2 }),
+  ] }),
+  h('manipular-reform', -340, { options: [
+    o('reorganize', { stock: { iron: -20, wheat: -30 }, unlock: ['manipular-reform'], mods: [{ mods: { 'attack.infantry': 0.07, scouting: 0.04 }, years: 28 }] }),
+    o('keep', { happiness: 1, mods: [{ mods: { defense: 0.055 }, years: 12 }] }),
+  ] }),
+  // Fecha y atribución a Mario [VALIDAR]; la derrota de Arausio es un episodio aparte.
+  h('marian-mules', -107, { options: [
+    o('professional', { stock: { coins: -45, wheat: -25 }, unlock: ['marian-professionals'], mods: [{ mods: { armySize: 0.08, upkeep: -0.07 }, years: 25 }] }),
+    o('seasonal', { influence: 2, happiness: 1 }),
+  ] }),
   h('gaul-sack', -390, { when: { free: ['cisalpina'] }, adapt: { if: { held: ['cisalpina'] }, auto: { happiness: 3 } }, options: [
     o('ransom', { stock: { coins: -100 }, happiness: -8, influence: -2 }),
-    o('resist', { happiness: -4, mods: [{ mods: { morale: 3 }, years: 5 }], spawn: [{ faction: 'gauls', strength: 220, at: 'cisalpina', target: 'roma' }] })] }),
+    o('resist', { happiness: -4, mods: [{ mods: { morale: 3 }, years: 5 }], spawn: [{ faction: 'gauls', name: 'Hueste de Breno', strength: 220, at: 'cisalpina', target: 'roma' }] })] }),
   h('caudine-forks', -321, { when: { free: ['samnium'] }, adapt: { if: { held: ['samnium'] }, auto: { happiness: 3 } }, options: [
     o('accept', { stock: { coins: -40 }, happiness: -8, influence: -3, unlock: ['caudine-treaty'] }),
     o('reject', { happiness: 2, mods: [{ mods: { morale: -3 }, years: 4 }], spawn: [{ faction: 'samnites', strength: 260, at: 'samnium' }] })] }),
   h('pyrrhus', -280, { when: { free: ['tarentum'] }, adapt: { if: { held: ['tarentum'] }, auto: { happiness: 4, unlock: ['pyrrhic-war'] } }, options: [
-    o('fight', { stock: { wheat: -60 }, unlock: ['pyrrhic-war'], mods: [{ mods: { morale: 2 }, years: 5 }], spawn: [{ faction: 'epirus', strength: 350, at: 'tarentum' }] }),
+    o('fight', { stock: { wheat: -60 }, unlock: ['pyrrhic-war'], mods: [{ mods: { morale: 2 }, years: 5 }], spawn: [{ faction: 'epirus', name: 'Ejército de Pirro', strength: 350, at: 'tarentum' }] }),
     o('pact', { stock: { coins: -120 }, happiness: -5, unlock: ['pyrrhic-war'] })] }),
   h('pyrrhus-end', -275, { when: { flags: ['pyrrhic-war'] }, auto: { dismiss: ['epirus'], happiness: 4, stock: { coins: 60 } } }),
   // Época 3 · Guerras Púnicas
@@ -118,8 +136,8 @@ export const historicEvents: readonly EventDef[] = [
   h('mylae', -260, { when: { flags: ['punic-war-1'] }, auto: { happiness: 4, mods: [{ mods: { 'attack.naval': 0.25, morale: 2 }, years: 10 }], unlock: ['corvus'] } }),
   h('punic-war-1-end', -241, { when: { flags: ['punic-war-1'] }, auto: { dismiss: ['carthage'], stock: { coins: 150 }, happiness: 4 } }),
   h('hannibal-alps', -218, { adapt: { if: { heldCount: 12 }, auto: { happiness: 3, unlock: ['hannibal-war'] } }, options: [
-    o('legions', { stock: { wheat: -80, coins: -60 }, unlock: ['hannibal-war'], spawn: [{ faction: 'carthage', strength: 480, at: 'cisalpina' }] }),
-    o('wait', { happiness: -3, unlock: ['hannibal-war'], mods: [{ mods: { defense: 0.15 }, years: 5 }], spawn: [{ faction: 'carthage', strength: 480, at: 'cisalpina' }] })] }),
+    o('legions', { stock: { wheat: -80, coins: -60 }, unlock: ['hannibal-war'], spawn: [{ faction: 'carthage', name: 'Ejército de Aníbal', strength: 480, at: 'cisalpina' }] }),
+    o('wait', { happiness: -3, unlock: ['hannibal-war'], mods: [{ mods: { defense: 0.15 }, years: 5 }], spawn: [{ faction: 'carthage', name: 'Ejército de Aníbal', strength: 480, at: 'cisalpina' }] })] }),
   h('fabius', -217, { when: { flags: ['hannibal-war'] }, options: [
     o('attrition', { happiness: -3, influence: 2, mods: [{ mods: { defense: 0.1 }, years: 6 }] }),
     o('battle', { army: -0.03, mods: [{ mods: { 'attack.infantry': 0.1 }, years: 3 }] })] }),
@@ -138,15 +156,15 @@ export const historicEvents: readonly EventDef[] = [
     o('oppose', { happiness: -6, influence: 3 })] }),
   h('arausio', -105, { options: [
     o('marian', { stock: { coins: -80 }, happiness: -3, unlock: ['marian-levy', 'cimbri-war'], mods: [{ mods: { armySize: 0.15, recruitCost: -0.1 }, years: 15 }],
-      spawn: [{ faction: 'germans', strength: 700, at: 'narbonensis' }] }),
-    o('traditional', { happiness: 1, army: -0.1, unlock: ['cimbri-war'], spawn: [{ faction: 'germans', strength: 700, at: 'narbonensis' }] })] }),
+      spawn: [{ faction: 'germans', name: 'Cimbrios y teutones', strength: 700, at: 'narbonensis' }] }),
+    o('traditional', { happiness: 1, army: -0.1, unlock: ['cimbri-war'], spawn: [{ faction: 'germans', name: 'Cimbrios y teutones', strength: 700, at: 'narbonensis' }] })] }),
   h('vercellae', -101, { when: { flags: ['cimbri-war'] }, auto: { dismiss: ['germans'], happiness: 5, stock: { coins: 120 }, mods: [{ mods: { morale: 2 }, years: 5 }] } }),
   h('social-war', -91, { options: [
     o('citizenship', { happiness: 4, influence: -4, unlock: ['citizenship-italics'] }),
     o('force', { happiness: -6, army: -0.08, spawn: [{ faction: 'samnites', strength: 380, at: 'samnium' }] })] }),
   h('spartacus', -73, { options: [
-    o('legions', { stock: { coins: -80, wheat: -60 }, army: -0.04, happiness: 3 }),
-    o('ignore', { stock: { wheat: -100 }, happiness: -6 })] }),
+    o('legions', { stock: { coins: -80, wheat: -60 }, army: -0.04, happiness: 3, spawn: [{ faction: 'samnites', name: 'Rebeldes de Espartaco', strength: 240, at: 'campania' }] }),
+    o('ignore', { stock: { wheat: -100 }, happiness: -6, spawn: [{ faction: 'samnites', name: 'Rebeldes de Espartaco', strength: 380, at: 'campania' }] })] }),
   h('lex-gabinia', -67, { adapt: { if: { held: ['cilicia'] }, auto: { happiness: 3, mods: [{ mods: { tradeRisk: -0.2 }, years: 15 }] } }, options: [
     o('command', { stock: { coins: -150 }, happiness: 4, dismiss: ['pirates'], release: ['cilicia'], unlock: ['lex-gabinia'], mods: [{ mods: { tradeRisk: -0.4 }, years: 20 }] }),
     o('refuse', { happiness: -3, mods: [{ mods: { tradeRisk: 0.2 }, years: 6 }] })] }),
@@ -212,10 +230,10 @@ export const historicEvents: readonly EventDef[] = [
   h('division', 395, { auto: { happiness: -4, influence: -2, unlock: ['division-395'] } }),
   h('alaric', 410, { options: [
     o('ransom', { stock: { coins: -300 }, happiness: -6, influence: -3 }),
-    o('gates', { happiness: -3, spawn: [{ faction: 'goths', strength: 800, at: 'latium' }] })] }),
+    o('gates', { happiness: -3, spawn: [{ faction: 'goths', name: 'Hueste de Alarico', strength: 800, at: 'latium' }] })] }),
   h('catalaunian', 451, { options: [
     o('aetius', { stock: { coins: -200, wheat: -100 }, happiness: 4, dismiss: ['huns'], unlock: ['catalaunian'], mods: [{ mods: { morale: 3 }, years: 5 }] }),
-    o('stay', { happiness: -4, spawn: [{ faction: 'huns', strength: 1000, at: 'gallia' }] })] }),
+    o('stay', { happiness: -4, spawn: [{ faction: 'huns', name: 'Hueste de Atila', strength: 1000, at: 'gallia' }] })] }),
   h('vandal-sack', 455, { options: [
     o('negotiate', { stock: { coins: -250 }, happiness: -5, influence: -2 }),
     o('resist', { happiness: -3, spawn: [{ faction: 'vandals', strength: 800, at: 'sardinia' }] })] }),
@@ -223,6 +241,7 @@ export const historicEvents: readonly EventDef[] = [
 ]
 
 export const followupEvents: readonly EventDef[] = [
+  ...nightEntries.filter(item => item.followupOnly).map(item => item.event),
   r('fire-watch', { options: [
     o('found', { stock: { coins: -75 }, mods: [{ mods: { upkeep: -0.12, happiness: 2 }, years: 15 }] }),
     o('volunteers', { mods: [{ mods: { happiness: -2 }, years: 6 }] }),
@@ -234,6 +253,7 @@ export const followupEvents: readonly EventDef[] = [
 ]
 
 export const randomEvents: readonly EventDef[] = [
+  ...nightEntries.filter(item => item.event.kind === 'random' && !item.followupOnly).map(item => item.event),
   r('plague', { options: [
     o('isolate', { stock: { coins: -30 }, people: -0.03, happiness: -2 }),
     o('pray', { people: -0.08, happiness: -5 })] }),

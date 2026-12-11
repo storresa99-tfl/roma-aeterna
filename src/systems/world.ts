@@ -1,27 +1,32 @@
+import { appianRoadBuilt } from '../data/map-sites'
+import { campaignSieges } from './sieges'
 // Sistema «world»: mapa, potencias extranjeras (IA), esdeveniments y final de la partida.
 // Dos slices: `world` (dueños, ejércitos extranjeros) y `events` (decisiones, marcas, modificadores con duración).
 // Páginas: 'map' (mapa vivo), 'region' (ficha), 'threat' (defensa de una plaza), 'event' (tarjeta) y 'ending' (epílogo).
 import '../ui/map.css'
 import { eventById, type Effects } from '../data/events'
 import { factions, likelyStance } from '../data/factions'
-import { isRelevant, regions } from '../data/regions'
+import { isRelevant, landLinks, regions, seaLinks } from '../data/regions'
 import { resources, rules } from '../data/rules'
 import { resourceText, t } from '../data/text'
 import { eventText, modLine, regionName, wt, worldUi as ui_ } from '../data/text-world'
-import { allUnits, armyPower, legacyTroops, relocateForce, validateArmy, type ArmyState, type Force } from '../game/army'
+import { allUnits, armyPower, legacyTroops, hasSupply, marchEta, marchPath, orderForce, validateArmy, type ArmyState, type Force } from '../game/army'
 import { heroById } from '../data/heroes'
 import { mapUi } from '../data/text-map'
-import { forumLevel, storageCaps } from '../game/city'
-import { sumMods, type Chronicle, type Mods, type RegionId } from '../game/contracts'
-import { normalizeDiplomacy, pactKinds, supportBonus, traitsOf, type DiplomacyState } from '../game/diplomacy'
+import { forumLevel, hasBuilding, storageCaps } from '../game/city'
+import { factionIds, regionIds, sumMods, type Chronicle, type Mods, type RegionId } from '../game/contracts'
+import { normalizeDiplomacy, pactKinds, relationOf, supportBonus, traitsOf, type DiplomacyState } from '../game/diplomacy'
 import { uiText as dipUi } from '../data/text-politics'
+import { romanizationOf, revolt as revoltRisk, type SubjectsState } from '../game/subjects'
+import { subjectFacts } from './trade'
+import type { TradeState } from '../game/trade'
 import { earlyDefeat, endRules, endState, epilogue, eraScore, rankIndex, type EndFacts, type EraStats } from '../game/ending'
 import { chronicleNews, type NewsItem } from '../game/news'
 import { chooseOption, describeEvent, initEvents, resolveEventsYear, type EventsState } from '../game/events'
 import type { State } from '../game/types'
 import {
-  applyWorldEffects, claimRegion, distance, heldRegions, initWorld, resolveBattle, resolveWorldYear, strengthEstimate, validateWorld,
-  route, worldRules, type ForeignArmy, type WorldFacts, type WorldState,
+  applyWorldEffects, claimRegion, distance, heldRegions, initWorld, knownRegions, resolveBattle, resolveWorldYear, strengthEstimate, validateWorld,
+  worldRules, type ForeignArmy, type WorldFacts, type WorldState,
 } from '../game/world'
 import { eraBanner, eventArt, painted, resolveEventArt } from '../ui/art'
 import { effectLines, eventCard, parseChoice } from '../ui/event-panel'
@@ -205,7 +210,8 @@ registerSystem({
   },
   year: (state, ctx) => {
     const out = resolveWorldYear(ctx, worldOf(state), worldFacts(state, ctx.mods))
-    return { state: withSlice(state, WORLD, { ...out.slice, campaignNews: [] }), chronicle: [...(worldOf(state).campaignNews ?? []), ...out.chronicle], signals: out.signals }
+    const scouted = [...visibility(state)]
+    return { state: withSlice(state, WORLD, { ...out.slice, scouted, campaignNews: [] }), chronicle: [...(worldOf(state).campaignNews ?? []), ...out.chronicle], signals: out.signals }
   },
   pending: state => {
     const world = worldOf(state)
@@ -224,7 +230,7 @@ registerSystem({
         : { text: wt.ai.lost(factions[army.faction].name, regionName(outcome.region)), tone: 'bad' })
     } else if (outcome.won) {
       if (outcome.foreignArmy !== undefined) world = resolveBattle(world, outcome.foreignArmy, 'won')
-      world = claimRegion(world, outcome.region)
+      world = claimRegion(world, outcome.region, outcome.settlement)
       lines.push({ text: wt.ai.claimed(regionName(outcome.region)), tone: 'good' })
     }
     return withSlice(state, WORLD, { ...world, campaignNews: [...(world.campaignNews ?? []), ...lines] })
@@ -274,13 +280,13 @@ export function attackRequest(state: State, region: RegionId): BattleRequest | u
   const world = worldOf(state)
   const st = world.regions[region]
   if (!st || st.owner === 'rome' || !isRelevant(region, eraIndex(state.year))) return undefined
-  const here = world.armies.filter(a => a.at === region)
+  const host = world.armies.find(a => a.at === region && a.target === null)
   const owner = st.owner === 'free' ? undefined : st.owner
   const held = heldRegions(world)
   return {
     kind: 'attack', region,
-    enemy: { faction: owner, strength: campaignStrength(state, region), name: owner ? factions[owner].name : wt.owner.free },
-    foreignArmy: here.find(a => a.target === null)?.id,
+    enemy: { faction: host?.name ? host.faction : owner, strength: campaignStrength(state, region), name: host?.name ?? (owner ? factions[owner].name : wt.owner.free) },
+    foreignArmy: host?.id,
     naval: held.length > 0 && held.every(h => distance(h, region) === Infinity),
   }
 }
@@ -294,7 +300,7 @@ export function campaignStrength(state: State, region: RegionId) {
 }
 export const defendRequest = (army: ForeignArmy): BattleRequest => ({
   kind: 'defend', region: army.target ?? army.at,
-  enemy: { faction: army.faction, strength: army.strength, name: factions[army.faction].name },
+  enemy: { faction: army.faction, strength: army.strength, name: army.name ?? factions[army.faction].name },
   foreignArmy: army.id,
 })
 const openBattle = (request: BattleRequest, ui: UiContext): PageResult => {
@@ -304,9 +310,30 @@ const openBattle = (request: BattleRequest, ui: UiContext): PageResult => {
 }
 
 // ── Páginas ─────────────────────────────────────────────────────────────────
-const mapForce = (f: Force) => ({
+function visibility(state: State) {
+  const army = armySlice(state)
+  const world = worldOf(state)
+  const trade = state.systems.trade as TradeState | undefined
+  const diplomat = diplomacySlice(state)
+  const audiences = factionIds.filter(faction => (diplomat?.relations?.[faction]?.events ?? []).some(event => event.kind === 'embassy'))
+    .flatMap(faction => factions[faction].home)
+  const contacts = [...audiences, ...(trade?.routes ?? []).map(line => line.to), ...(army?.armies ?? []).map(force => force.location),
+    ...(army?.fleets ?? []).map(force => force.location)]
+  return knownRegions(world, contacts)
+}
+
+const scoutPrice = (state: State) => 18 + eraIndex(state.year) * 5
+
+function canScout(state: State, id: RegionId, known: ReadonlySet<RegionId>) {
+  return isRelevant(id, eraIndex(state.year)) && !known.has(id) && (landLinks[id].some(next => known.has(next)) ||
+    hasBuilding(state, 'port') && seaLinks[id].some(next => known.has(next)))
+}
+
+const mapForce = (f: Force, world: WorldState, fleet: boolean) => ({
   id: f.id, at: f.location, strength: Math.round(armyPower(f.units)), label: f.name, morale: f.morale, orders: f.orders,
+  supplied: hasSupply(world, f.location, fleet),
   general: f.general ? heroById[f.general]?.name : undefined,
+  path: f.orders === 'march' && f.target ? marchPath(f, f.target, world, fleet) ?? [] : [],
 })
 /** Dónde está cada ficha del mapa (claves «f:», «a:», «s:» de map-view): sirve para animar lo que se ha movido desde la última vez. */
 export const mapUnitSnapshot = (state: State): Record<string, RegionId> => {
@@ -317,8 +344,8 @@ export const mapUnitSnapshot = (state: State): Record<string, RegionId> => {
     ...Object.fromEntries((slice?.fleets ?? []).map(f => [`s:${f.id}`, f.location])),
   }
 }
-/** Lleva una fuerza propia a una región tuya por un camino tuyo (las flotas, a un puerto tuyo). El movimiento es inmediato; el mapa lo anima. */
-export function sendForce(state: State, forceId: string, region: RegionId): { state: State; name: string } | { error: string } {
+/** Emite una orden de marcha. Cada año el ejército recorre las etapas alcanzables. */
+export function sendForce(state: State, forceId: string, region: RegionId, forced = false): { state: State; name: string; years: number } | { error: string } {
   const slice = armySlice(state)
   const force = slice ? [...slice.armies, ...slice.fleets].find(f => f.id === forceId) : undefined
   if (!slice || !force) return { error: mapUi.err.noForce }
@@ -327,18 +354,46 @@ export function sendForce(state: State, forceId: string, region: RegionId): { st
   const fleet = slice.fleets.some(f => f.id === forceId)
   if (world.regions[region].owner !== 'rome') return { error: mapUi.err.unsafe }
   if (fleet && !regions[region].coast) return { error: mapUi.err.notCoast }
-  const path = route(force.location, region, true)
-  if (!path) return { error: mapUi.err.noRoute }
-  if (!fleet && path.some(id => world.regions[id].owner !== 'rome')) return { error: mapUi.err.unsafe }
-  return { state: withSlice(state, 'army', relocateForce(slice, forceId, region)), name: force.name }
+  const path = marchPath(force, region, world, fleet)
+  if (!path?.length) return { error: mapUi.err.noRoute }
+  const pushed = forced && !fleet
+  const plan = orderForce(slice, forceId, 'march', region, pushed)
+  if (!plan.ok) return { error: mapUi.err.noRoute }
+  return { state: withSlice(state, 'army', plan.slice), name: force.name, years: marchEta(force, path, pushed, !fleet && appianRoadBuilt(state)) }
 }
 function mapData(state: State, selected?: RegionId | null): MapData {
   const slice = armySlice(state)
   const era = eraIndex(state.year)
+  const world = worldOf(state)
+  const diplomacy = normalizeDiplomacy(diplomacySlice(state))
+  const subjects = state.systems.subjects as (SubjectsState & { culture: number }) | undefined
+  const facts = subjects && subjectFacts(state, subjects)
+  const trade = state.systems.trade as TradeState | undefined
+  const known = visibility(state)
   return {
-    year: state.year, era, world: worldOf(state), selected,
-    armies: slice?.armies.map(mapForce),
-    fleetForces: slice?.fleets.map(mapForce),
+    known, scout: id => canScout(state, id, known) ? scoutPrice(state) : undefined,
+    sieges: campaignSieges(state).active, appianRoad: appianRoadBuilt(state),
+    year: state.year, era, world, selected,
+    relations: Object.fromEntries(factionIds.map(faction => {
+      const relation = relationOf(diplomacy, faction)
+      return [faction, relation.war ? 'war' : relation.treaties.some(t => t.kind === 'client') ? 'client'
+        : relation.treaties.some(t => t.kind === 'alliance') ? 'ally' : relation.attitude < -20 ? 'hostile' : 'neutral']
+    })),
+    pacts: Object.entries(diplomacy.ties).filter(([, tie]) => tie.kind === 'ally').map(([key]) => key.split('|') as [typeof factionIds[number], typeof factionIds[number]]),
+    rumors: Object.keys(diplomacy.warnings) as (typeof factionIds[number])[],
+    romanization: Object.fromEntries(subjects?.cities.map(city => [city.region, romanizationOf(city)]) ?? []),
+    unrest: Object.fromEntries(subjects && facts ? subjects.cities.map(city => [city.region, revoltRisk(city, facts)]) : []),
+    trade: trade?.routes,
+    march: (force, destination) => {
+      const army = [...(slice?.armies ?? []), ...(slice?.fleets ?? [])].find(item => item.id === force)
+      if (!army) return undefined
+      const fleet = !!slice?.fleets.some(item => item.id === force)
+      const path = marchPath(army, destination, world, fleet)
+      const paved = !fleet && appianRoadBuilt(state)
+      return path ? { path, years: marchEta(army, path, false, paved), rushed: fleet ? undefined : marchEta(army, path, true, paved) } : undefined
+    },
+    armies: slice?.armies.map(f => mapForce(f, world, false)),
+    fleetForces: slice?.fleets.map(f => mapForce(f, world, true)),
     fleets: slice?.fleets.map(f => f.location),
     scouting: scoutingError(state), enemyStrength: id => campaignStrength(state, id),
     attitude: Object.fromEntries(Object.entries(diplomacySlice(state)?.relations ?? {}).map(([id, r]) => [id, r?.attitude ?? 0])),
@@ -381,10 +436,19 @@ registerPage({
     ui.view.mapUnits = mapUnitSnapshot(state)
     const controller = mountMap(root, previous ? { ...data, from: previous } : data, (action, target, extra) => {
       const region = target as RegionId
-      if (action === 'map-send') {
+      if (action === 'map-scout') {
+        if (!regionIds.includes(region) || !canScout(state, region, visibility(state)) || state.stock.coins < scoutPrice(state))
+          return done({ toast: { message: 'No se puede costear o alcanzar esta expedición.', kind: 'error' } })
+        const world = worldOf(state)
+        const next = withSlice({ ...state, stock: { ...state.stock, coins: state.stock.coins - scoutPrice(state) } },
+          WORLD, { ...world, scouted: [...(world.scouted ?? []), region] })
+        return done({ state: next, toast: { message: `Los exploradores regresan de ${regionName(region)}.`, kind: 'ok' }, open: { page: 'map', value: region } })
+      }
+      if (action === 'siege-open') return done({ open: { page: 'siege', value: region } })
+      if (action === 'map-send' || action === 'map-rush') {
         if (worldOf(state).regions[region]?.owner === 'rome') {
-          const sent = sendForce(state, extra ?? '', region)
-          return done('error' in sent ? { toast: { message: sent.error, kind: 'error' } } : { state: sent.state, toast: { message: mapUi.moved(sent.name, regions[region].name), kind: 'ok' }, open: { page: 'map', value: region } })
+          const sent = sendForce(state, extra ?? '', region, action === 'map-rush')
+          return done('error' in sent ? { toast: { message: sent.error, kind: 'error' } } : { state: sent.state, toast: { message: mapUi.march(sent.name, regions[region].name, sent.years), kind: 'ok' }, open: { page: 'map', value: region } })
         }
         ui.view.preferredCampaignForce = extra
       }
@@ -393,6 +457,10 @@ registerPage({
         const fleet = !!armySlice(state)?.fleets.some(f => f.id === target)
         ui.view.army = { tab: fleet ? 'fleets' : 'armies', selected: target, steps: (ui.view.army as { steps?: Record<string, number> } | undefined)?.steps ?? {} }
         return done({ open: { page: 'army' } })
+      }
+      if (action === 'map-diplomacy') {
+        ui.view.diplomacy = { open: target }
+        return done({ open: { page: 'diplomacy', value: target } })
       }
       if (action === 'map-threat') return done({ open: { page: 'threat', value: target } })
       if (action === 'map-attack' || action === 'map-send') {
@@ -451,7 +519,7 @@ registerPage({
     return `<article class="threat" data-army="${army.id}">
       <p class="event-kicker">${ui_.threat.kicker} · ${regionName(army.at)}</p>
       <h3>${factions[army.faction].name}</h3>
-      <p>${ui_.threat.text(factions[army.faction].name, regionName(army.at), lo, hi)}</p>
+      <p>${ui_.threat.text(army.name ?? factions[army.faction].name, regionName(army.at), lo, hi)}</p>
       <p class="threat-note">${ui_.threat.auto}</p>
       <div class="map-actions">${btn(ui_.threat.defend, 'threat-defend', String(army.id), 'primary')}${btn(ui_.threat.ignore, 'threat-ignore', String(army.id), 'quiet')}</div>
     </article>`

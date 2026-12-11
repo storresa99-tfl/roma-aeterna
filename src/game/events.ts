@@ -170,7 +170,7 @@ export function resolveEventsYear(ctx: YearContext, previous: EventsState, facts
 // ── Decisiones ──────────────────────────────────────────────────────────────
 export function describeEvent(pending: PendingEvent, stock?: Partial<Stock>): EventView {
   const def = eventById(pending.id)
-  if (!def) throw new Error(`esdeveniment desconocido: ${pending.id}`)
+  if (!def) throw new Error(`evento desconocido: ${pending.id}`)
   const c = copy(def, pending.adapted)
   const era = eraAtYear(pending.year)
   const options = def.options.map(o => {

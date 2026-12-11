@@ -20,7 +20,6 @@ try {
   const requests = new Map()
   page.on('Network.requestWillBeSent', e => requests.set(e.requestId, { url: e.request.url, bytes: 0 }))
   page.on('Network.loadingFinished', e => { const r = requests.get(e.requestId); if (r) r.bytes = e.encodedDataLength })
-  await page.send('Page.addScriptToEvaluateOnNewDocument', { source: `window.__draws = 0; for (const C of [WebGLRenderingContext, WebGL2RenderingContext]) { const clear = C.prototype.clear; C.prototype.clear = function (...a) { window.__draws++; return clear.apply(this, a) } }` })
   const started = Date.now()
   await page.send('Page.navigate', { url })
   await page.evaluate(`localStorage.setItem('roma-aeterna:tutorial', 'done'); 0`).catch(() => {})
@@ -38,14 +37,24 @@ try {
   console.log(`  ${boot.length} peticiones · JS ${kb(js.reduce((a, r) => a + r.bytes, 0))} en ${js.length} ficheros · imágenes ${kb(img.reduce((a, r) => a + r.bytes, 0))} en ${img.length}`)
   console.log(`  ficheros JS: ${js.map(r => `${r.url.split('/').pop()} ${kb(r.bytes)}`).join(', ')}`)
 
-  // Cada dibujo de la escena empieza con gl.clear: se cuentan esas llamadas (instaladas antes de cargar la página).
+  // El visor cuenta sus fotogramas completos, incluidos los dos pases de renderizado.
   const fps = async (label, move) => {
-    await page.evaluate(`window.__draws = 0`)
-    const mover = (async () => { for (let i = 0; move && i < 24; i++) { await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 120 + (i % 2) * 90, y: 450 }); await sleep(120) } })()
+    const start = await page.evaluate(`({ count: document.querySelector('#scene canvas')?.frameCount ?? 0, time: performance.now() })`)
+    const mover = (async () => {
+      if (!move) return
+      await page.send('Input.dispatchMouseEvent', { type: 'mousePressed', x: 120, y: 450, button: 'left', buttons: 1, clickCount: 1 })
+      for (let i = 0; i < 24; i++) {
+        await page.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: 120 + (i % 5) * 11, y: 450, buttons: 1 })
+        await sleep(120)
+      }
+      await page.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: 120, y: 450, button: 'left', buttons: 0, clickCount: 1 })
+    })()
     await sleep(3000)
-    const draws = await page.evaluate(`window.__draws`)
+    const end = await page.evaluate(`({ count: document.querySelector('#scene canvas')?.frameCount ?? 0, time: performance.now() })`)
     await mover
-    console.log(`  ${label}: ${(draws / 3).toFixed(1)} dibujos/s de la escena`)
+    const calls = await page.evaluate(`document.querySelector('#scene canvas')?.dataset.drawCalls`)
+    const fps = (end.count - start.count) / ((end.time - start.time) / 1000)
+    console.log(`  ${label}: ${fps.toFixed(1)} dibujos/s de la escena · ${calls ?? '—'} draw calls/imagen`)
   }
   console.log('Fluidez de la escena 3D (parada y con la cámara en movimiento)')
   await fps('modo normal, quieto', false)

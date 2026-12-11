@@ -1,3 +1,5 @@
+import { enemyCommander } from '../data/enemy-commanders'
+import { mergeExperience } from '../game/experience'
 import '../ui/army.css'
 // Integración del sistema «army»: ejército, flota y batalla en el motor (páginas `army` y `battle`).
 // Contrato de batalla: quien la origina guarda un `BattleRequest` en `ui.view.battleRequest` y devuelve `{ open: { page: 'battle' } }`.
@@ -10,10 +12,13 @@ import { resources, type Stock } from '../data/rules'
 import { requiredIds } from '../data/units'
 import { outcomeText, systemUi } from '../data/text-army'
 import {
-  addUnits, applyLosses, countUnits, relocateForce, emptyArmy, legacyTroops, population, resolveArmyYear, validateArmy,
+  addUnits, applyLosses, recordBattleExperience, countUnits, relocateForce, emptyArmy, legacyTroops, population, resolveArmyYear, validateArmy,
   type ArmyState, type Caps, type Force, type GeneralInfo, type Generals, type Units,
 } from '../game/army'
 import { forceFromStrength, applyBattleResult, intelligenceSeed, type BattleResult, type Composition, type Side, type StanceWeights } from '../game/combat'
+import { equipment, equipmentIds } from '../data/armory'
+import { forge } from '../game/armory'
+import { generalMove, weatherAt } from '../game/battle-rounds'
 import { buildingLevel, storageCaps } from '../game/city'
 import { sumMods, type Era, type Mods } from '../game/contracts'
 import { assign, battleEdges, generalBonus, generalSummary, hasKey, recordOf, xpFor, type BattleEdges, type GeneralSummary, type HeroesState } from '../game/heroes'
@@ -72,7 +77,12 @@ function capsOf(state: State, era: Era): Caps {
   const freePeople = Math.max(0, state.people - militia - population(army(state)))
   return { era, buildings, techs: unitTechs(state), freePeople }
 }
+const armory = (state: State, era: Era) => ({
+  era, stock: state.stock, smithy: buildingLevel(state, 'smithy'),
+  known: equipmentIds.map(id => equipment[id].tech).filter(tech => hasTech(state, tech)),
+})
 const armyEnv = (state: State, ui: UiContext): ArmyEnv => ({
+  armory: armory(state, ui.era),
   era: ui.era, caps: capsOf(state, ui.era), stock: state.stock, mods: globalMods(state), generals: generalsOf(state),
   militia: { warriors: state.warriors, cavalry: state.cavalry, garrison: state.garrison },
 })
@@ -144,6 +154,13 @@ registerPage({
   },
   click: (action, value, state, ui): PageResult | undefined => {
     const slice = army(state)
+    if (action === 'army-forge') {
+      const result = forge(slice, value, armory(state, ui.era))
+      if (!result) return { toast: { message: 'La mejora aún no está disponible.', kind: 'error' } }
+      const stock = payStock(state.stock, result.cost)
+      return { state: withSlice({ ...state, stock }, 'army', result.slice),
+        toast: { message: `Mejora instalada · ${result.title}`, kind: 'ok' } }
+    }
     if (action === 'army-campaign') {
       const force = [...slice.armies, ...slice.fleets].find(item => item.id === value)
       if (!force) return { toast: { message: systemUi.noTroops, kind: 'error' } }
@@ -199,10 +216,13 @@ function buildSession(state: State, ui: UiContext, request: BattleRequest): Batt
   const faction = request.enemy.faction ? factions[request.enemy.faction] : undefined
   const composition: Partial<Composition> = naval ? { naval: 1 } : faction?.mix ?? defaultMix
   const enemyStrength = request.enemy.strength * (1 - edges.enemyWeaken)
-  let enemyUnits = forceFromStrength(enemyStrength, composition, ui.era)
+  let enemyUnits = forceFromStrength(enemyStrength, composition, ui.era, request.enemy.faction)
   if (countUnits(enemyUnits) === 0) enemyUnits = forceFromStrength(enemyStrength, defaultMix, ui.era)
-  const player: Side = { units: own, morale: force?.morale ?? 60, general, mods, name: force?.name ?? systemUi.garrisonName }
+  const player: Side = { units: own, morale: force?.morale ?? 60, general, mods, equipment: slice.equipment,
+    experience: force ? force.experience : mergeExperience(slice.garrison, militia, own, slice.garrisonExperience), name: force?.name ?? systemUi.garrisonName }
   const stanceWeights: StanceWeights = faction ? { ...faction.stance } : { charge: 1, ambush: 1, phalanx: 1 }
+  const commander = enemyCommander(request.enemy.faction, request.enemy.name, request.region, state.year)
+  if (commander && !naval) stanceWeights[commander.posture] += 0.8
   const defends = request.kind === 'defend'
   const setup = {
     armyId: force?.id ?? 'garrison',
@@ -210,7 +230,7 @@ function buildSession(state: State, ui: UiContext, request: BattleRequest): Batt
     enemy: { units: enemyUnits, morale: 60 } satisfies Side,
     stanceWeights,
     terrain: naval ? 'coast' as const : regions[request.region].terrain,
-    walls: defends && request.region === 'roma' ? wallLevel(state) : !defends && !naval && regions[request.region].terrain === 'city' ? worldRules.campaign.walls : 0,
+    walls: request.walls ?? (defends && request.region === 'roma' ? wallLevel(state) : !defends && !naval && regions[request.region].terrain === 'city' ? worldRules.campaign.walls : 0),
     playerDefends: defends,
     naval,
   }
@@ -219,7 +239,11 @@ function buildSession(state: State, ui: UiContext, request: BattleRequest): Batt
     hero: general ? generalSummary(heroesOf(state), general.id) : undefined,
     combatant: force ? { forceId: force.id, kind: 'force' } : { forceId: 'garrison', kind: 'garrison' },
   }
-  session.flow = startBattle(setup, player, battleEnv(state, ui, session))
+  const heroState = heroesOf(state)
+  const heroRecord = general && heroState ? recordOf(heroState, general.id) : undefined
+  session.flow = startBattle(setup, player, { ...battleEnv(state, ui, session),
+    commander, weather: weatherAt(intelligenceSeed(state.seed, state.year, request.region, defends), naval, setup.terrain),
+    fatigue: force?.campaignYears, specialReady: heroRecord?.cooldown === 0 })
   return session
 }
 /** Devuelve la sesión en curso; una petición nueva sustituye a la anterior. */
@@ -262,6 +286,7 @@ function finishBattle(state: State, ui: UiContext, session: BattleSession): Page
     : withSlice(state, 'army', applyBattleResult(army(state), session.combatant.forceId, result))
   next = { ...next, stock: payStock(next.stock, {}, result.loot, storageCaps(next)) }
   const won = result.outcome === 'crushing' || result.outcome === 'victory'
+  next = withSlice(next, 'army', recordBattleExperience(army(next), session.combatant.forceId, won))
   const outcome: BattleOutcome = {
     ...session.request,
     result: result.outcome,
@@ -272,7 +297,10 @@ function finishBattle(state: State, ui: UiContext, session: BattleSession): Page
     loot: result.loot,
     details: {
       tactic: result.tactic, playerForce: result.playerForce, enemyForce: result.enemyForce, ownLossPct: result.ownLossPct, enemyLossPct: result.enemyLossPct,
-      playerLosses: result.playerLosses, enemyLosses: result.enemyLosses,
+      playerLosses: result.playerLosses, enemyLosses: result.enemyLosses, rout: result.rout,
+      prisoners: won && !session.request.naval ? Math.min(120, Math.floor(
+        (countUnits(session.flow.setup.enemy.units) - countUnits(result.enemyLosses)) * (result.outcome === 'crushing' ? 0.25 : 0.08))) : 0,
+      rounds: session.flow.rounds?.map(round => round.text),
     },
   }
   const credited = Object.fromEntries(resources.flatMap(r => next.stock[r] > state.stock[r] ? [[r, next.stock[r] - state.stock[r]]] : []))
@@ -280,6 +308,10 @@ function finishBattle(state: State, ui: UiContext, session: BattleSession): Page
   const heroesBefore = heroesOf(next)
   const heroId = session.flow.player.general?.id
   const before = heroId && heroesBefore ? recordOf(heroesBefore, heroId) : undefined
+  const move = generalMove(session.flow.rounds?.find(round => round.talent)?.talent)
+  if (move && heroesBefore && before)
+    next = withSlice(next, 'heroes', { ...heroesBefore, recruited: heroesBefore.recruited.map(record =>
+      record.id === heroId ? { ...record, cooldown: move.cooldown } : record) })
   next = applyBattle(next, outcome)
   // El general cae o es capturado: sale del mando y el mejor héroe en reserva lo releva.
   const lines: Chronicle[] = []
@@ -360,6 +392,10 @@ registerPage({
     if (action === 'battle-confirm') haptic(25)
     const res = handleBattleAction(session.flow, action, _value, battleEnv(state, ui, session, true))
     if (!res) return undefined
+    if (res.done) {
+      delete ui.view.battle
+      return session.request.kind === 'attack' ? { open: { page: 'map', value: session.request.region } } : { close: true }
+    }
     const updated = { ...session, flow: res.flow }
     ui.view.battle = updated
     return res.flow.result ? finishBattle(state, ui, updated) : {}
@@ -393,6 +429,7 @@ registerPage({
       ${warning ? '<p class="notice">Atacar a este pueblo deteriorará las relaciones y romperá los pactos vigentes.</p>' : ''}
       ${forces.map(force => btn(`${force.name} · ${countUnits(force.units)} efectivos · ${regionName(force.location)}`, 'campaign-send', force.id, force.id === ui.view.preferredCampaignForce ? 'primary' : 'quiet', 'army')).join('')}
       ${garrison ? btn(`${systemUi.garrisonName} · ${garrison} efectivos`, 'campaign-send', 'garrison', 'quiet', 'wall') : ''}
+      ${!request.naval && forces.length ? btn('Organizar un asedio', 'siege-open', request.region, 'quiet', 'wall') : ''}
       ${!forces.length ? '<p>Forma un ejército con las tropas de la guarnición, o prepara una flota para una campaña marítima.</p>' : ''}
       <div class="button-row">${btn('Gestionar el ejército', 'army', '', 'quiet', 'army')}${btn('Volver al mapa', 'map-open', request.region, 'quiet', 'map')}</div></div>`
   },

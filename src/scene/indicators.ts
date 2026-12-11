@@ -2,7 +2,7 @@ import * as T from 'three'
 import type { Building, State } from '../game/types'
 import { Kit } from './models/kit'
 import { paint } from './models/materials'
-import { burning, unrest, upgradable, workProgress } from './signals'
+import { burning, unrest, upgradeHighlights, workProgress } from './signals'
 
 // Live markers drawn over the (batched, static) city: building sites with a scaffold, a small treadwheel crane and
 // workers; the «up» arrow over buildings that can be upgraded; fire and smoke after a fire event; and unrest
@@ -230,7 +230,7 @@ export function createIndicators(scene: T.Scene) {
     }
 
     // ── "up" markers ──
-    for (const b of upgradable(state)) {
+    for (const b of upgradeHighlights(state)) {
       const a = anchors.get(b.id)
       if (!a) continue
       const material = new T.SpriteMaterial({ map: arrow(), transparent: true, depthTest: false, depthWrite: false, fog: false })

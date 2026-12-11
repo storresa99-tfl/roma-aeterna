@@ -25,6 +25,7 @@ export type Subject = {
   upgrade?: { to: SubjectStatus; years: number }
   /** Habitantes de Roma enviados como colonos (informativo). */
   colonists: number
+  romanization?: number
 }
 export type Rebel = { region: RegionId; year: number; troops: number }
 export type SubjectsState = { cities: Subject[]; rebels: Rebel[] }
@@ -93,6 +94,7 @@ export type SubjectsFacts = {
   unrest?: Partial<Record<RegionId, number>>
   /** Templos y acueductos locales (número de edificios). */
   local?: Partial<Record<RegionId, number>>
+  integration?: Partial<Record<RegionId, number>>
   /** Investigada la Guerra Social o la Constitutio Antoniniana: permite municipios. */
   citizenship?: boolean
 }
@@ -171,9 +173,12 @@ export function setGovernor(slice: SubjectsState, region: RegionId, hero: string
 
 // ── Cálculos anuales ───────────────────────────────────────────────────────────
 const loyaltyFactor = (loyalty: number) => loyalty >= 50 ? 1 : 0.5 + loyalty / 100
+export const romanizationOf = (city: Subject) =>
+  city.romanization ?? clamp((city.status === 'ally' ? 8 : city.status === 'province' ? 15 : city.status === 'colony' ? 35 : 55) + Math.min(city.years / 3, 25))
 export function tributeOf(city: Subject, facts: SubjectsFacts, mods: Mods = {}) {
   const base = facts.regions[city.region]?.tribute ?? rules.baseTribute
-  const gross = base * rules.status[city.status].tribute * rules.tributeLevels[city.tribute].rate * loyaltyFactor(city.loyalty) * Math.max(0, 1 + (mods.taxes ?? 0))
+  const integration = facts.integration?.[city.region] === undefined ? 1 : 0.87 + romanizationOf(city) * 0.0026
+  const gross = integration * base * rules.status[city.status].tribute * rules.tributeLevels[city.tribute].rate * loyaltyFactor(city.loyalty) * Math.max(0, 1 + (mods.taxes ?? 0))
   const corrupt = city.governor && facts.governors?.[city.governor]?.corrupt ? Math.round(gross * rules.corruption) : 0
   return { net: Math.round(gross) - corrupt, corrupt }
 }
@@ -198,7 +203,8 @@ export const revolt = (city: Subject, facts: SubjectsFacts) => {
   const l = rules.loyalty
   if (city.loyalty >= l.revoltBelow) return 0
   const base = (l.revoltBase + (l.revoltBelow - city.loyalty) * l.revoltPerPoint) * rules.status[city.status].revolt
-  return clamp(garrisonRatio(facts, city.region) >= 1 ? base * l.revoltGarrisonFactor : base, 0, 0.9)
+  const integration = facts.integration?.[city.region] === undefined ? 1 : 1.15 - romanizationOf(city) * 0.0065
+  return clamp((garrisonRatio(facts, city.region) >= 1 ? base * l.revoltGarrisonFactor : base) * integration, 0, 0.9)
 }
 /** Pasivos regionales (§9.3) escalados por estatus, más las bonificaciones de los gobernadores. */
 export function subjectMods(slice: SubjectsState, facts: SubjectsFacts): Mods {
@@ -235,6 +241,8 @@ export function resolveSubjectsYear(ctx: YearContext, slice: SubjectsState, fact
   const cities: Subject[] = []
   for (const original of slice.cities) {
     let city: Subject = { ...original, years: original.years + 1 }
+    const integration = facts.integration?.[city.region]
+    if (integration !== undefined) city.romanization = clamp(romanizationOf(original) + integration)
     const t = tributeOf(city, facts, ctx.mods)
     tribute += t.net
     const region = facts.regions[city.region]
@@ -285,6 +293,7 @@ export function validateSubjects(slice: SubjectsState, facts?: SubjectsFacts): s
     if (!statusOrder.includes(c.status)) bad.push(`status.${c.region}`)
     if (!(c.loyalty >= 0 && c.loyalty <= 100)) bad.push(`loyalty.${c.region}`)
     if (![0, 1, 2].includes(c.tribute)) bad.push(`tribute.${c.region}`)
+    if (c.romanization !== undefined && !(c.romanization >= 0 && c.romanization <= 100)) bad.push(`romanization.${c.region}`)
     if (c.years < 0 || c.colonists < 0) bad.push(`counters.${c.region}`)
     if (c.upgrade && nextStatus(c.status) !== c.upgrade.to) bad.push(`upgrade.${c.region}`)
     if (c.governor) {

@@ -18,6 +18,8 @@ export const regionName: Record<RegionId, string> = {
 }
 const buildingName: Record<string, string> = {
   wall: 'la muralla', granary: 'el granero', forum: 'el Foro', house: 'las casas', farm: 'la granja', aqueduct: 'un acueducto',
+  barracks: 'el cuartel', stables: 'las cuadras', smithy: 'la herrería', port: 'el puerto',
+  library: 'la biblioteca', curia: 'la curia',
 }
 export const goalText = (g: MissionGoal) =>
   g.kind === 'conquer' ? `Conquista ${regionName[g.region]}`

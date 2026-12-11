@@ -3,7 +3,7 @@ import { districts } from '../data/districts'
 import { layout } from '../data/layout'
 import { resources, rules, taxBands } from '../data/rules'
 import { stopText } from '../data/text'
-import { duration, fits, GameError, storageCaps } from './city'
+import { duration, fits, GameError, nextSlot, plotOf, storageCaps } from './city'
 import type { Slot, State } from './types'
 import { initSystems, validateSystems } from '../systems/registry'
 
@@ -54,8 +54,8 @@ function toWorld(s: Record<string, unknown>) {
   if (!Array.isArray(s.buildings)) return
   for (const b of s.buildings) {
     if (!object(b) || !buildingKind(b.kind)) continue
-    const index = gridSlots[b.kind as string].findIndex(([d, x, z]) => d === b.district && x === b.x && z === b.z)
-    const slot = index < 0 ? undefined : layout[b.kind as keyof typeof layout][index]
+    const index = gridSlots[b.kind as string]?.findIndex(([d, x, z]) => d === b.district && x === b.x && z === b.z)
+    const slot = index === undefined || index < 0 ? undefined : layout[b.kind as keyof typeof layout][index]
     if (slot) Object.assign(b, { district: slot.district, x: slot.x, z: slot.z })
   }
 }
@@ -105,17 +105,30 @@ export function decode(text: string): State {
     state.buildings.filter(b => b.kind === 'forum' && b.level > 0).length !== 1 ||
     state.buildings.filter(b => b.kind === 'forum').length !== 1 ||
     !state.buildings.every(b => fits(state, b.kind, b, b.id)) ||
-    state.works.length > rules.builders + 5 || new Set(state.works.map(w => w?.building)).size !== state.works.length ||
+    state.works.length > rules.maxBuilders + rules.workQueueLimit || new Set(state.works.map(w => w?.building)).size !== state.works.length ||
     !state.works.every(w => {
       if (!object(w)) return false
       const building = state.buildings.find(b => b.id === w.building)
-      return building && w.target === building.level + 1 && int(w.target, 1, rules.buildingLevelLimit) &&
+      return (w.waiting === undefined || flag(w.waiting)) && (w.paid === undefined || stock(w.paid)) && building && w.target === building.level + 1 && int(w.target, 1, rules.buildingLevelLimit) &&
         int(w.years, 1, duration(building.kind, w.target))
     }) ||
+    state.works.filter(w => w.waiting).length > rules.workQueueLimit ||
     state.buildings.some(b => b.level === 0 && !state.works.some(w => w.building === b.id)) ||
     resources.some(r => state.stock[r] > storageCaps(state)[r])) throw new GameError('invalidSave')
   const full = initSystems(state)
   if (!validateSystems(full)) throw new GameError('invalidSave')
+  const research = full.systems.research
+  if (object(research) && Array.isArray(research.queue) && research.queue.length &&
+    !full.buildings.some(b => b.kind === 'academy' && b.level > 0)) {
+    const unfinished = full.buildings.find(b => b.kind === 'academy')
+    if (unfinished) {
+      unfinished.level = 1
+      full.works = full.works.filter(w => w.building !== unfinished.id)
+    } else {
+      const slot = nextSlot(full, 'academy')
+      if (slot) full.buildings.push({ ...plotOf(slot), id: full.nextId++, kind: 'academy', level: 1, variant: 0 })
+    }
+  }
   return full
 }
 

@@ -37,7 +37,7 @@ describe('fundación y obras', () => {
     const pending = addQuarry()
     const quarry = pending.buildings.at(-1)!
     expect(quarry).toMatchObject({ kind: 'quarry', level: 0, ...quarryPlot() })
-    expect(pending.works).toEqual([{ building: quarry.id, target: 1, years: 1 }])
+    expect(pending.works).toEqual([{ building: quarry.id, target: 1, years: 1, paid: cost('quarry', 1) }])
     expect(before.stock).toEqual(initialStock)
     for (const resource of resources) expect(before.stock[resource] - pending.stock[resource]).toBe(cost('quarry', 1)[resource])
     expect(economy(pending).gross.stone).toBe(0)
@@ -68,7 +68,7 @@ describe('fundación y obras', () => {
     higherForum.buildings[0].level = 2
     const noBuilders = dispatch(higherForum, { kind: 'build', building: 'granary' })
     expect(noBuilders.works).toHaveLength(rules.builders)
-    expect(workError(noBuilders, 'house', 1)).toBe('builders')
+    expect(workError(noBuilders, 'house', 1)).toBeUndefined()
     expect(workError({ ...higherForum, stock: zeroStock() }, 'house', 1)).toBe('resources')
   })
 

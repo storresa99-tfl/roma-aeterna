@@ -12,7 +12,7 @@ export const flatMods: readonly ModKey[] = ['ironIncome', 'happiness', 'builders
 
 export const modText: Record<ModKey, string> = {
   'production.wheat': 'Trigo', 'production.wood': 'Madera', 'production.stone': 'Piedra', 'production.iron': 'Hierro',
-  'production.coins': 'Denarios producidos', ironIncome: 'Hierro anual de la mina', taxes: 'Impuestos', happiness: 'Felicidad', growth: 'Crecimiento',
+  'production.coins': 'Denarios producidos', ironIncome: 'Hierro anual de la mina', wallDiscount: 'Descuento de murallas', aqueductDiscount: 'Descuento de acueductos', landTradeBonus: 'Rutas terrestres', taxes: 'Impuestos', happiness: 'Felicidad', growth: 'Crecimiento',
   research: 'Investigación', builders: 'Constructores', buildTime: 'Tiempo de obra', storage: 'Almacén',
   culture: 'Cultura', influence: 'Influencia anual', loyalty: 'Lealtad', diplomacy: 'Diplomacia',
   'attack.infantry': 'Ataque de infantería', 'attack.cavalry': 'Ataque de caballería', 'attack.ranged': 'Ataque a distancia',
@@ -46,7 +46,7 @@ export const techText: Record<TechId, readonly [name: string, description: strin
   // Militar
   serviusPhalanx: ['Falange serviana', 'Los ciudadanos con armadura pesada se alinean en formación cerrada, según la reforma atribuida a Servio Tulio.'],
   celeres: ['Celeres', 'La caballería ligera de la guardia del rey, rápida para explorar y hostigar.'],
-  manipularLegion: ['Legión manipular', 'La falange se divide en manípulos de hastati, príncipes y triarios, más flexibles en terreno difícil.'],
+  manipularLegion: ['Legión manipular', 'La falange se divide en manípulos de hastados, príncipes y triarios, más flexibles en terreno difícil.'],
   pilum: ['Pilum', 'La jabalina pesada rompe las filas enemigas antes del cuerpo a cuerpo.'],
   equites: ['Equites', 'La caballería de los ciudadanos acomodados, entrenada para cargar y flanquear.'],
   velites: ['Vélites', 'Infantería ligera con jabalinas que hostiga al enemigo y cubre a las legiones.'],

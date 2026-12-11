@@ -1,5 +1,6 @@
 import * as T from 'three'
 import { localRandom } from './terrain'
+import type { CityWeather } from './signals'
 
 const smooth = (a: number, b: number, x: number) => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)))
@@ -121,6 +122,7 @@ export function createAtmosphere(scene: T.Scene, renderer: T.WebGLRenderer) {
   let ambientOn = true
   let night = false
   let displayedYear = -753
+  let weather: CityWeather = 'clear'
 
   // Last pass: warm paper (cream wash, mottling, fine grain) plus an uneven sepia vignette like the edge of a gouache sheet.
   const vignetteScene = new T.Scene()
@@ -172,15 +174,16 @@ export function createAtmosphere(scene: T.Scene, renderer: T.WebGLRenderer) {
       api.setYear(displayedYear)
     },
     /** Season is purely cosmetic (4-year cycle); the last era mutes colours a little. */
-    setYear(year: number) {
+    setYear(year: number, currentWeather: CityWeather = weather) {
       displayedYear = year
+      weather = currentWeather
       hemi.color.setHex(night ? 0x9db6ed : 0xfff1d6)
       hemi.groundColor.setHex(night ? 0x66678a : 0xc2ae72)
       ;(skyUniforms.uTop.value as T.Color).setHex(night ? 0x111a40 : 0x86b4d2)
       ;(skyUniforms.uMid.value as T.Color).setHex(night ? 0x4c5c8a : 0xc4d8d6)
       ;(skyUniforms.uSunColor.value as T.Color).setHex(night ? 0xbfcdfb : 0xffcf94)
       puffMaterial.opacity = night ? 0.2 : 0.8
-      const season = ((Math.floor(year) % 4) + 4) % 4
+      const season = weather === 'snow' ? 3 : weather === 'rain' ? 2 : ((Math.floor(year) % 4) + 4) % 4
       const s = seasons[season]
       const muted = smooth(235, 476, year) * 0.35
       sun.color.setHex(s.sun).lerp(tmpColor.setHex(0xe2dccf), muted)
@@ -189,6 +192,11 @@ export function createAtmosphere(scene: T.Scene, renderer: T.WebGLRenderer) {
       sun.intensity = baseSun
       hemi.intensity = baseHemi
       fogColor.setHex(0xecdcb0).lerp(tmpColor.setHex(0xd6cfbc), muted)
+      if (weather !== 'clear') {
+        sun.intensity *= weather === 'rain' ? 0.61 : 0.74
+        ;(skyUniforms.uTop.value as T.Color).setHex(night ? 0x253052 : 0x879aab)
+        fogColor.setHex(0xd0d5d3)
+      }
       if (night) {
         sun.color.setHex(0xb7c9f8)
         sun.intensity = baseSun * 0.32

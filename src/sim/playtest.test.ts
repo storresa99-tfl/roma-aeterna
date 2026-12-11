@@ -68,3 +68,21 @@ describe('banco de pruebas jugado (50 años, política equilibrada)', () => {
     expect(result.rows.at(-1)!.territories).toBeGreaterThanOrEqual(1)
   })
 })
+
+it('conserva una campaña equilibrada de 1.229 años, incluida la exportación final', () => {
+  const full = playCampaign('balanced', 1)
+  expect(full.error).toBeUndefined()
+  expect(full.finished).toBe(true)
+  expect(full.rows).toHaveLength(1229)
+  expect(full.finalYear).toBe(476)
+  for (const row of full.rows) {
+    for (const value of Object.values(row)) expect(Number.isFinite(value)).toBe(true)
+    for (const key of resources) expect(row[key]).toBeGreaterThanOrEqual(0)
+  }
+  const transfer = encode(full.state)
+  expect(() => decode(transfer)).not.toThrow()
+  const restored = decode(transfer)
+  expect(restored.year).toBe(full.state.year)
+  expect(restored.stock).toEqual(full.state.stock)
+  expect(restored.systems.trade).toEqual(full.state.systems.trade)
+}, 90000)

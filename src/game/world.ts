@@ -15,6 +15,7 @@ export type RegionState = { owner: Owner; status: Status; strength: number }
 export type ForeignArmy = {
   id: number
   faction: FactionId
+  name?: string
   strength: number
   at: RegionId
   /** Región del jugador que quiere atacar; `null` si está acampado. */
@@ -35,6 +36,8 @@ export type WorldState = {
   /** Último año en que cada potencia avisó de su malestar (para no repetirse). */
   warned: Partial<Record<FactionId, number>>
   campaignNews?: Chronicle[]
+  lostProvinces?: RegionId[]
+  scouted?: RegionId[]
 }
 /** Lo que el motor aporta a la IA (los sistemas dueños de esos datos están fuera de este módulo). */
 export type WorldFacts = {
@@ -54,7 +57,7 @@ export type WorldOutcome = YearOutcome<WorldState> & { lost: RegionId[]; spawned
 export const worldRules = {
   /** Fracción de la distancia a su fuerza «objetivo» que recupera cada región al año. */
   growth: 0.1,
-  campaign: { strengthScale: 6.5, annualGrowth: 0.002, growthCap: 3, walls: 3 },
+  campaign: { strengthScale: 6.5, annualGrowth: 0.002, growthCap: 3, crisisPressure: 1.10, latePressure: 1.20, walls: 3 },
   /** Años de asedio tras los cuales, si nadie responde, la plaza se resuelve sola. */
   siegeYears: 2,
   /** Un ejército sin objetivo se disuelve tras tantos años. */
@@ -81,19 +84,19 @@ export const worldRules = {
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n))
 /** Puntos de ataque por unidad de fuerza de los datos (regiones, potencias, esdeveniments) en un año: escala × crecimiento con el tiempo. */
 export const campaignUnit = (year: number) =>
-  worldRules.campaign.strengthScale * Math.min(worldRules.campaign.growthCap, 1 + Math.max(0, year - rules.firstYear) * worldRules.campaign.annualGrowth)
+  worldRules.campaign.strengthScale * (year >= 284 ? worldRules.campaign.latePressure : year >= 235 ? worldRules.campaign.crisisPressure : 1) * Math.min(worldRules.campaign.growthCap, 1 + Math.max(0, year - rules.firstYear) * worldRules.campaign.annualGrowth)
 const diff = (facts: Pick<WorldFacts, 'difficulty'>) => worldRules.difficulty[facts.difficulty ?? 1]
 
 // ── Caminos ─────────────────────────────────────────────────────────────────
 const around = (id: RegionId, sea: boolean): readonly RegionId[] => (sea ? [...landLinks[id], ...seaLinks[id]] : landLinks[id])
 /** Camino más corto (sin incluir el origen). `[]` si ya está allí; `null` si no hay camino. Con `sea` se usan los enlaces marítimos. */
-export function route(from: RegionId, to: RegionId, sea = false): RegionId[] | null {
+export function route(from: RegionId, to: RegionId, sea = false, passable: (region: RegionId) => boolean = () => true): RegionId[] | null {
   if (from === to) return []
   const prev = new Map<RegionId, RegionId>([[from, from]])
   const queue: RegionId[] = [from]
   for (let i = 0; i < queue.length; i++) {
     for (const n of around(queue[i], sea)) {
-      if (prev.has(n)) continue
+      if (prev.has(n) || !passable(n)) continue
       prev.set(n, queue[i])
       if (n === to) {
         const path = [to]
@@ -130,10 +133,10 @@ const nearestHeld = (world: WorldState, from: RegionId, sea: boolean) => {
   }
   return best
 }
-const newArmy = (world: WorldState, faction: FactionId, strength: number, at: RegionId, year: number, target: RegionId | null, event: boolean): ForeignArmy => {
+const newArmy = (world: WorldState, faction: FactionId, strength: number, at: RegionId, year: number, target: RegionId | null, event: boolean, name?: string): ForeignArmy => {
   const goal = target && world.regions[target].owner === 'rome' ? { id: target, path: route(at, target, factions[faction].navy) } : nearestHeld(world, at, factions[faction].navy)
   const army: ForeignArmy = { id: world.nextArmy++, faction, strength: Math.max(1, Math.round(strength * campaignUnit(year))), at, target: goal?.path ? goal.id : null, path: goal?.path ?? [],
-    origin: at, since: year, siege: 0, event }
+    origin: at, since: year, siege: 0, event, ...(name ? { name } : {}) }
   if (army.target && !army.path.length) army.siege = 1
   world.armies.push(army)
   return army
@@ -143,6 +146,7 @@ const newArmy = (world: WorldState, faction: FactionId, strength: number, at: Re
 export function claimRegion(world: WorldState, id: RegionId, status: Status = 'province'): WorldState {
   const next = structuredClone(world)
   next.regions[id] = { ...next.regions[id], owner: 'rome', status: id === 'roma' ? 'capital' : status }
+  if (next.lostProvinces) next.lostProvinces = next.lostProvinces.filter(region => region !== id)
   next.armies = next.armies.filter(a => a.at !== id || a.target === null)
   return next
 }
@@ -157,18 +161,23 @@ export function resolveBattle(world: WorldState, armyId: number, result: 'won' |
   if (result === 'lost' && army.target && army.at === army.target) takeRegion(next, army)
   return next
 }
+export function recordProvinceLoss(world: WorldState, id: RegionId): RegionId[] {
+  const records = (world.lostProvinces ?? []).filter(region => region !== id)
+  return id === 'roma' || world.regions[id].owner !== 'rome' ? world.lostProvinces ?? [] : [...records, id]
+}
 function takeRegion(world: WorldState, army: ForeignArmy) {
+  world.lostProvinces = recordProvinceLoss(world, army.at)
   world.regions[army.at] = { owner: army.faction, status: 'independent', strength: Math.round(army.strength * 0.6) }
   world.armies = world.armies.filter(a => a.id !== army.id)
 }
 
 /** Aplica a un mundo los efectos de un esdeveniment que le conciernen (`spawn`, `conquer`, `release`, `dismiss`). */
 export function applyWorldEffects(world: WorldState, fx: Effects, year: number, difficulty: 0 | 1 | 2 = 1): WorldState {
-  const next = structuredClone(world)
-  for (const id of fx.conquer ?? []) next.regions[id] = { ...next.regions[id], owner: 'rome', status: 'province' }
+  let next = structuredClone(world)
+  for (const id of fx.conquer ?? []) next = claimRegion(next, id)
   for (const id of fx.release ?? []) if (next.regions[id].owner !== 'rome') next.regions[id] = { ...next.regions[id], owner: 'free' }
   for (const f of fx.dismiss ?? []) next.armies = next.armies.filter(a => a.faction !== f)
-  for (const s of fx.spawn ?? []) newArmy(next, s.faction, s.strength * worldRules.difficulty[difficulty].strength, s.at, year, s.target ?? null, true)
+  for (const s of fx.spawn ?? []) newArmy(next, s.faction, s.strength * worldRules.difficulty[difficulty].strength, s.at, year, s.target ?? null, true, s.name)
   return next
 }
 
@@ -299,10 +308,22 @@ export function resolveWorldYear(ctx: YearContext, previous: WorldState, facts: 
 }
 
 /** Problemas de coherencia del estado del mundo; vacío si está bien. */
+export function knownRegions(world: WorldState, contacts: readonly RegionId[] = []) {
+  const held = heldRegions(world)
+  return new Set<RegionId>(['roma', ...held, ...held.flatMap(id => landLinks[id]),
+    ...(world.scouted ?? []), ...(world.lostProvinces ?? []), ...contacts,
+    ...world.armies.flatMap(army => army.target && world.regions[army.target].owner === 'rome' ? [army.at] : [])])
+}
+
 export function validateWorld(world: WorldState): string[] {
+  if (world.lostProvinces !== undefined && (!Array.isArray(world.lostProvinces) ||
+    new Set(world.lostProvinces).size !== world.lostProvinces.length ||
+    world.lostProvinces.some(id => id === 'roma' || !regionIds.includes(id)))) return ['Historial de provincias inválido']
   if (world.campaignNews !== undefined && (!Array.isArray(world.campaignNews) ||
     !world.campaignNews.every(item => item && typeof item.text === 'string' && ['good', 'bad', 'neutral'].includes(item.tone ?? 'neutral'))))
     return ['Crónica de campaña inválida']
+  if (world.scouted !== undefined && (!Array.isArray(world.scouted) || world.scouted.some(id => !regionIds.includes(id)) ||
+      new Set(world.scouted).size !== world.scouted.length)) return ['Regiones exploradas inválidas']
   const problems: string[] = []
   const known = new Set<string>(regionIds)
   for (const id of regionIds) {
