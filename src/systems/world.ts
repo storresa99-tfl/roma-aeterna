@@ -1,5 +1,6 @@
 import { appianRoadBuilt } from '../data/map-sites'
 import { campaignSieges } from './sieges'
+import { recordOffensive, resistance, restYear, wearinessHappiness, wearinessOf, expansionRules } from '../game/expansion'
 import { autoSettle, garrisonOf } from './conquest'
 // Sistema «world»: mapa, potencias extranjeras (IA), esdeveniments y final de la partida.
 // Dos slices: `world` (dueños, ejércitos extranjeros) y `events` (decisiones, marcas, modificadores con duración).
@@ -217,13 +218,20 @@ registerSystem({
   validate: value => {
     try { return isObject(value) && Array.isArray(value.armies) && validateWorld(value as unknown as WorldState).length === 0 } catch { return false }
   },
+  mods: state => {
+    const world = state.systems[WORLD] as WorldState | undefined
+    const happiness = world ? wearinessHappiness(wearinessOf(world)) : 0
+    return happiness ? { happiness } : {}
+  },
   year: (start, ctx) => {
     // Lo que el jugador no ha decidido tras vencer pasa a provincia.
     const auto = worldOf(start).settling?.length ? autoSettle(start) : { state: start, lines: [] }
     const state = auto.state
     const out = resolveWorldYear(ctx, worldOf(state), worldFacts(state, ctx.mods))
     const scouted = [...visibility(state)]
-    const after = withSlice(state, WORLD, { ...out.slice, scouted, campaignNews: [] })
+    const tired = wearinessOf(out.slice) >= expansionRules.weariness.senateAt
+    const rested = withSlice(state, WORLD, { ...restYear(out.slice), scouted, campaignNews: [] })
+    const after = tired ? { ...rested, influence: Math.max(0, rested.influence - 1) } : rested
     return { state: out.slice.sacked !== undefined && worldOf(state).sacked === undefined ? sackLosses(after) : after, chronicle: [...(worldOf(state).campaignNews ?? []), ...auto.lines, ...out.chronicle], signals: out.signals }
   },
   pending: state => {
@@ -247,7 +255,12 @@ registerSystem({
         ? { text: wt.ai.repelled(factions[army.faction].name, regionName(outcome.region)), tone: 'good' }
         : sacked ? { text: wt.ai.sacked(factions[army.faction].name), tone: 'bad' }
         : { text: wt.ai.lost(factions[army.faction].name, regionName(outcome.region)), tone: 'bad' })
-    } else if (outcome.won) {
+    } else {
+      world = recordOffensive(world, state.year, outcome.won)
+      const w = wearinessOf(world)
+      if (w >= expansionRules.weariness.warnAt && wearinessOf(worldOf(state)) < expansionRules.weariness.warnAt) lines.push({ text: wt.ai.weary(wearinessHappiness(w)), tone: 'bad' })
+    }
+    if (outcome.kind === 'attack' && outcome.won) {
       if (outcome.foreignArmy !== undefined) world = resolveBattle(world, outcome.foreignArmy, 'won')
       // La plaza no pasa a Roma hasta que el jugador elige su destino (página 'settle'); si no decide, será provincia.
       world = queueSettlement(world, { region: outcome.region, year: state.year, via: outcome.settlement ? 'siege' : 'battle',
@@ -322,7 +335,10 @@ export function campaignStrength(state: State, region: RegionId) {
   const { strengthScale, annualGrowth, growthCap } = worldRules.campaign
   const years = Math.max(0, state.year - rules.firstYear)
   const growth = Math.min(growthCap, 1 + years * annualGrowth)
-  return Math.round(world.regions[region].strength * strengthScale * growth +
+  const st = world.regions[region]
+  const faction = st.owner === 'free' ? nominalFaction(region, state.year) : st.owner === 'rome' ? undefined : st.owner
+  const resist = resistance(region, state.year, faction, heldRegions(world).length).total
+  return Math.round(st.strength * strengthScale * growth * resist +
     world.armies.filter(army => army.at === region && army.target === null).reduce((sum, army) => sum + army.strength, 0))
 }
 export const defendRequest = (army: ForeignArmy): BattleRequest => ({

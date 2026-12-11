@@ -37,7 +37,7 @@ import {
 import { armyUnlockedIds, hasTech } from './research'
 import { openGate } from './attack-gate'
 import { seaChoice } from './sea-transport'
-import { afterAttack, canAttackNow, landForceHtml, marchToBorder } from './conquest'
+import { afterAttack, canAttackNow, landForceHtml, marchToBorder, paceNotes, seasonBlock } from './conquest'
 
 /* ───────────── Lectura de otros sistemas (defensiva: sus slices pueden no existir) ───────────── */
 
@@ -406,6 +406,10 @@ registerPage({
       delete ui.view.battle
       return session.request.kind === 'attack' ? afterAttack(state, session.request.region) : { close: true }
     }
+    if (action === 'battle-confirm' && session.request.kind === 'attack' && !session.flow.result) {
+      const block = seasonBlock(state)
+      if (block) return { toast: { message: block, kind: 'error' } }
+    }
     if (action === 'battle-pick') haptic(8)
     if (action === 'battle-confirm') haptic(25)
     const res = handleBattleAction(session.flow, action, _value, battleEnv(state, ui, session, true))
@@ -446,6 +450,7 @@ registerPage({
     const rel = faction ? (state.systems.diplomacy as { relations?: Record<string, { attitude?: number; treaties?: unknown[] }> } | undefined)?.relations?.[faction] : undefined
     const warning = faction && ((rel?.attitude ?? 0) > 15 || (rel?.treaties?.length ?? 0) > 0)
     return `<div class="battle"><h3>${regionName(request.region)}</h3>
+      ${paceNotes(state, request)}
       ${warning ? '<p class="notice">Atacar a este pueblo deteriorará las relaciones y romperá los pactos vigentes.</p>' : ''}
       ${land ? land.html : `${forces.map(force => btn(`${force.name} · ${countUnits(force.units)} efectivos · ${regionName(force.location)}`, 'campaign-send', force.id, force.id === ui.view.preferredCampaignForce ? 'primary' : 'quiet', 'army')).join('')}
       ${garrison ? btn(`${systemUi.garrisonName} · ${garrison} efectivos`, 'campaign-send', 'garrison', 'quiet', 'wall') : ''}`}

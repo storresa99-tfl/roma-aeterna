@@ -23,13 +23,13 @@ describe('campaña desde el mapa', () => {
     const initial = startGame(17)
     const state = withSlice(initial, 'army', {
       ...army(initial), nextId: 2,
-      armies: [{ id: 'a1', name: 'Ejército de prueba', units: { curiaWarrior: 55 },
+      armies: [{ id: 'a1', name: 'Ejército de prueba', units: { curiaWarrior: 120 },
         location: 'roma', orders: 'stay', morale: 80, campaignYears: 0 }],
     } satisfies ArmyState)
     state.stock.wheat = storageCaps(state).wheat
     const view = ui(state)
     expect(action(state, view, 'map', 'map-campaign', 'latium')?.open?.page).toBe('battle-force')
-    expect(render(state, view, 'battle-force')).toContain('Ejército de prueba · 55 efectivos')
+    expect(render(state, view, 'battle-force')).toContain('Ejército de prueba · 120 efectivos')
     expect(action(state, view, 'battle-force', 'campaign-send', 'missing')?.toast?.kind).toBe('error')
     expect(action(state, view, 'battle-force', 'campaign-send', 'a1')?.open?.page).toBe('battle')
     expect(render(state, view, 'battle')).toContain('Ejército de prueba') // informe de la fuerza asignada
@@ -41,7 +41,7 @@ describe('campaña desde el mapa', () => {
     expect(after.stock.coins).toBeGreaterThan(state.stock.coins)
     expect(after.stock.wheat).toBe(state.stock.wheat)
     expect(after.warriors).toBe(state.warriors)
-    expect(army(after).armies[0].units.curiaWarrior).toBeLessThan(55)
+    expect(army(after).armies[0].units.curiaWarrior).toBeLessThan(120)
     expect(army(after).armies[0].location).toBe('latium')
     expect(worldOf(after).regions.latium.owner).not.toBe('rome') // espera la decisión del jugador
     expect(render(after, view, 'battle')).toContain('Lacio ha sido vencida')

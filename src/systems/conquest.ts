@@ -11,13 +11,14 @@ import {
   type ArmyState, type Force,
 } from '../game/army'
 import { storageCaps } from '../game/city'
+import { offensivesLeft, resistance, seasonLimit, wearinessHappiness, wearinessOf, expansionRules } from '../game/expansion'
 import { regionIds, type Chronicle, type RegionId } from '../game/contracts'
 import { isSettlementChoice, settlementChoices, settlementPlan, type SettlementChoice } from '../game/settlement'
 import { requiredGarrison, statusOrder } from '../game/subjects'
 import type { State } from '../game/types'
-import { distance, queueSettlement, settleRegion, type WorldState } from '../game/world'
+import { distance, heldRegions, queueSettlement, settleRegion, type WorldState } from '../game/world'
 import { btn, breakdown, line, stockString } from '../ui/format'
-import { globalMods, registerPage, withSlice, type BattleRequest, type PageResult } from './registry'
+import { eraIndex, globalMods, registerPage, withSlice, type BattleRequest, type PageResult } from './registry'
 import { subjectFacts, syncSubjects } from './trade'
 import { sendForce, worldOf, WORLD } from './world'
 
@@ -275,6 +276,28 @@ registerPage({
     return undefined
   },
 })
+
+/** ¿Se puede abrir otra ofensiva este año? (estación de campaña). Devuelve el aviso si no. */
+export function seasonBlock(state: State): string | undefined {
+  const world = worldOf(state)
+  return offensivesLeft(world, state.year, eraIndex(state.year)) > 0 ? undefined : cu.pace.season(seasonLimit(eraIndex(state.year)))
+}
+/** Avisos de ritmo para la hoja de ataque: estación, cansancio de guerra y resistencia. */
+export function paceNotes(state: State, request: BattleRequest): string {
+  const world = worldOf(state)
+  const out: string[] = []
+  const block = seasonBlock(state)
+  if (block) out.push(`<p class="blocked">${block}</p>`)
+  const w = wearinessOf(world)
+  if (w >= expansionRules.weariness.warnAt) out.push(`<p class="settle-meta loss">${cu.pace.weary(w, wearinessHappiness(w))}</p>`)
+  const st = world.regions[request.region]
+  if (st && request.kind === 'attack') {
+    const faction = st.owner === 'free' || st.owner === 'rome' ? undefined : st.owner
+    const total = resistance(request.region, state.year, faction, heldRegions(world).length).total
+    if (total >= 1.15) out.push(`<p class="settle-meta">${cu.pace.resist(Math.round((total - 1) * 100))}</p>`)
+  }
+  return out.join('')
+}
 
 /** HTML de «Elegir fuerza de ataque» para una campaña terrestre: ataca quien está en la frontera, el resto marcha primero. */
 export function landForceHtml(state: State, request: BattleRequest, preferred?: string) {

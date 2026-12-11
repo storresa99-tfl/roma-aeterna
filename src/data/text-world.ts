@@ -53,6 +53,7 @@ export const wt = {
     depart: (faction: string, target: string, lo: number, hi: number) => `${faction} ${agree(faction, 'envía', 'envían')} un ejército de fuerza estimada ${lo === hi ? lo : `${lo}–${hi}`} contra ${target}.`,
     arrive: (faction: string, target: string) => `El ejército de ${faction} llega a ${target}. Si no actúas, la plaza caerá.`,
     lost: (faction: string, region: string) => `${faction} ${agree(faction, 'toma', 'toman')} ${region}.`,
+    weary: (happiness: number) => `El pueblo está cansado de tantas campañas: la felicidad baja ${Math.abs(happiness)}. Descansa unos años.`,
     repelled: (faction: string, region: string) => `Los defensores de ${region} rechazan al ejército de ${faction}.`,
     capital: (faction: string) => `${faction} ${agree(faction, 'ha tomado', 'han tomado')} Roma.`,
     sacked: (faction: string) => `${faction} saquea Roma, pero la ciudad resiste. Se pierden muchos hombres, grano y denarios.`,

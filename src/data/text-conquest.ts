@@ -47,6 +47,11 @@ export const conquestUi = {
   },
   leftMsg: (n: number, region: string) => `${n} soldados quedan de guarnición en ${region}.`,
   sentMsg: (n: number, region: string, years: number) => `${n} soldados salen de Roma hacia ${region} (${years} ${years === 1 ? 'año' : 'años'}).`,
+  pace: {
+    season: (n: number) => `Ya has abierto ${n} ${n === 1 ? 'ofensiva' : 'ofensivas'} este año: espera al siguiente para otra.`,
+    weary: (w: number, h: number) => `Cansancio de guerra ${w}/100: felicidad ${h}.`,
+    resist: (pct: number) => `Resistencia del enemigo +${pct} % por la distancia, su potencia y la alarma que causa tu tamaño.`,
+  },
   march: {
     here: 'En la frontera: puedes atacar.',
     tooFar: (region: string) => `${region} no es vecina de este ejército.`,

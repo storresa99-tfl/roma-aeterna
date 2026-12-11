@@ -88,6 +88,8 @@ export type SubjectRegion = {
   tribute?: number
   /** Reclutas anuales que aporta con estatus aliado o municipio. */
   levies?: number
+  /** Coste anual de administrar la región (denarios): crece con la distancia a Roma (ver `game/expansion`). */
+  admin?: number
 }
 export type GovernorInfo = { skill: number; corrupt?: boolean; mods?: Mods }
 export type SubjectsFacts = {
@@ -236,7 +238,10 @@ export const levies = (slice: SubjectsState, facts: SubjectsFacts) =>
 export type SubjectsOutcome = YearOutcome<SubjectsState> & {
   /** Variación de habitantes causada por los colonos (negativa solo al iniciar colonias; 0 al resolver el año). */
   people: number
+  /** Tributo neto: lo cobrado menos el coste de administrar las provincias. */
   tribute: number
+  /** Coste de administración ya descontado del tributo. */
+  admin: number
   levies: number
   revolts: RegionId[]
   /** Pasivos regionales vigentes tras resolver el año. */
@@ -251,6 +256,7 @@ export function resolveSubjectsYear(ctx: YearContext, slice: SubjectsState, fact
   const overextended = slice.cities.length > maxCities(facts.culture)
   const rebels = [...slice.rebels]
   let tribute = 0
+  let admin = 0
   let risk = false
   const cities: Subject[] = []
   for (const original of slice.cities) {
@@ -260,6 +266,7 @@ export function resolveSubjectsYear(ctx: YearContext, slice: SubjectsState, fact
     const t = tributeOf(city, facts, ctx.mods)
     tribute += t.net
     const region = facts.regions[city.region]
+    admin += region?.admin ?? 0
     for (const [k, v] of Object.entries(region?.yield ?? {}) as [keyof Stock, number][])
       stock[k] = (stock[k] ?? 0) + Math.round(v * rules.status[city.status].passive)
     city.loyalty = clamp(city.loyalty + loyaltyChange(city, facts, overextended).total)
@@ -292,13 +299,13 @@ export function resolveSubjectsYear(ctx: YearContext, slice: SubjectsState, fact
     cities.push(city)
   }
   if (overextended) chronicle.push({ text: tt.overextended, tone: 'bad' })
-  if (tribute > 0) {
-    stock.coins = (stock.coins ?? 0) + tribute
-    chronicle.push({ text: tt.tributeLine(tribute), tone: 'good' })
-  }
+  tribute -= admin
+  if (tribute !== 0) stock.coins = (stock.coins ?? 0) + tribute
+  if (tribute > 0) chronicle.push({ text: tt.tributeLine(tribute), tone: 'good' })
+  else if (tribute < 0) chronicle.push({ text: tt.adminLine(-tribute), tone: 'bad' })
   if (risk || revolts.length) signals.push('subjectRevolt')
   const next = { cities, rebels }
-  return { slice: next, stock, chronicle, signals, people: 0, tribute, levies: levies(next, facts), revolts, mods: subjectMods(next, facts) }
+  return { slice: next, stock, chronicle, signals, people: 0, tribute, admin, levies: levies(next, facts), revolts, mods: subjectMods(next, facts) }
 }
 
 /** Comprueba la coherencia del estado. `facts` opcional añade el control del límite de cultura. */

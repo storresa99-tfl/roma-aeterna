@@ -3,6 +3,7 @@
 // El mundo (slice `world`) manda sobre QUIÉN posee una región; este sistema guarda el detalle de cada ciudad (lealtad, tributo, gobernador).
 import { marketIds, tradeRules, type MarketId } from '../data/goods'
 import { heroById } from '../data/heroes'
+import { adminCost } from '../game/expansion'
 import { isRelevant, landLinks, ord, regions as regionData, strengthAt } from '../data/regions'
 import { resources, type Stock } from '../data/rules'
 import { tt } from '../data/text-trade'
@@ -161,6 +162,7 @@ export function subjectFacts(state: State, slice: SubjectsSlice): SubjectsFacts 
       mods: data.passive,
       yield: { [data.resource]: data.yield } as Partial<Stock>,
       levies: Math.round(data.yield / 6),
+      admin: adminCost(id, slice.cities.length),
     }
     const strength = world?.regions[id].strength ?? strengthAt(id, state.year)
     const trade = tradeOf(state).routes.some(route => route.to === id)

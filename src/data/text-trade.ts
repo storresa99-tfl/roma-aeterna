@@ -119,5 +119,6 @@ export const tt = {
   overextended: 'Roma gobierna más ciudades de las que su cultura sostiene: descontento en las provincias.',
   cultureUp: (level: number) => `Tu cultura alcanza el nivel ${level}: Roma puede gobernar ${level} ${level === 1 ? 'ciudad' : 'ciudades'}.`,
   storageFull: 'No hay sitio en los almacenes para esa carga.',
+  adminLine: (n: number) => `Administrar las provincias lejanas cuesta ${n} denarios más de lo que pagan.`,
   tributeLine: (n: number) => `Tributo de las ciudades sometidas: ${n} denarios.`,
 }

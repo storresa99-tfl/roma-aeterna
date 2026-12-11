@@ -46,6 +46,10 @@ export type WorldState = {
   scouted?: RegionId[]
   /** Año en que Roma sobrevivió a su primer saqueo (red de seguridad de las primeras eras; ver `safetyNet`). */
   sacked?: number
+  /** Cansancio de guerra (0–100): lo suben las ofensivas y lo baja el tiempo (ver `game/expansion`). */
+  weariness?: number
+  /** Ofensivas abiertas en el año en curso (estación de campaña). */
+  offensives?: { year: number; n: number }
 }
 /** Lo que el motor aporta a la IA (los sistemas dueños de esos datos están fuera de este módulo). */
 export type WorldFacts = {
@@ -374,6 +378,8 @@ export function validateWorld(world: WorldState): string[] {
       new Set(world.scouted).size !== world.scouted.length)) return ['Regiones exploradas inválidas']
   if (world.settling !== undefined && (!Array.isArray(world.settling) || world.settling.some(item => !item || !regionIds.includes(item.region) || !Number.isFinite(item.year))))
     return ['Plazas por decidir inválidas']
+  if (world.weariness !== undefined && !(world.weariness >= 0 && world.weariness <= 100)) return ['Cansancio de guerra inválido']
+  if (world.offensives !== undefined && !(Number.isFinite(world.offensives.year) && Number.isInteger(world.offensives.n) && world.offensives.n >= 0)) return ['Ofensivas del año inválidas']
   if (world.truce !== undefined && (typeof world.truce !== 'object' || world.truce === null || Object.values(world.truce).some(n => !Number.isFinite(n))))
     return ['Treguas inválidas']
   const problems: string[] = []
