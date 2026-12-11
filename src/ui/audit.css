@@ -1,5 +1,5 @@
 /* Refinamientos de legibilidad y respuesta para las pantallas existentes. */
-.objective { grid-column: 1 / -1; min-width: 0; }
+.objective { min-width: 0; }
 .objective-chip {
   width: 100%; justify-content: flex-start; min-height: 44px;
   padding: .3rem .6rem; border: 1px solid var(--line); background: var(--surface-hi);
@@ -20,13 +20,13 @@
 .sheet .sheet-tip { max-width: 100%; }
 .sheet .tip-card { animation: none; }
 .sheet .toast { position: absolute; inset: auto .5rem .75rem; width: auto; transform: none; margin: auto; }
-.toast { top: auto; bottom: calc(7.5rem + var(--safe-bottom)); pointer-events: none; }
+.toast { top: auto; bottom: calc(7.5rem + var(--safe-bottom)); }
+.sheet.has-toast .sheet-scroll { padding-bottom: 5.5rem; }
 .toast.in { animation: fade .18s ease; }
 .senate .tabs button.primary,
 .senate .tabs button.primary span,
 .sheet .tab-bar .primary { color: #fff; }
-[data-theme="dark"] .sheet-header h2,
-[data-theme="dark"] .brand h1 { color: #f4a8a0; }
+[data-theme="dark"] .sheet-header h2 { color: #f4a8a0; }
 
 .catalog-next, .handbook { display: grid; gap: .55rem; }
 .catalog .item-text { display: block; overflow: visible; -webkit-line-clamp: unset; white-space: normal; }
@@ -72,20 +72,21 @@
 @keyframes tactical-order { 0% { opacity: 0; transform: scale(1.05); } 16%, 49% { opacity: 1; } 64%, 100% { opacity: 0; } }
 @keyframes outcome-reveal { 0%, 45% { opacity: 0; } 77%, 100% { opacity: 1; } }
 
-@media (max-width: 390px) {
-  .masthead .resource { padding-inline: .12rem; }
-  .masthead .resource strong { font-size: clamp(.74rem, 3.35vw, .88rem); font-variant-numeric: tabular-nums; }
-  .masthead .resource em { font-size: .72rem; }
-}
 @media (prefers-reduced-motion: reduce) {
   .sheet[open], .sheet::backdrop, .toast.in, .playback-frames .art-frame { animation: none; }
 }
 
 .queue-bar { grid-column: 1 / -1; display: flex; justify-content: center; }
-.queue-bar-button { min-height: 44px; margin: 0; width: 100%; padding: 0 .65rem; }
-.queue-bar-button > span { display: flex; align-items: center; gap: .9rem; }
-.queue-bar-button > span > span { display: flex; align-items: center; gap: .25rem; }
+.queue-bar:empty { display: none; }
+.queue-bar-button { min-height: 44px; margin: 0; width: 100%; padding: .2rem .65rem; font-size: var(--fs-1); color: var(--ink); background: var(--subtle); border: 1px solid var(--line); border-radius: var(--r-md); }
+.queue-bar-button > span { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: .1rem .9rem; }
+.queue-item { display: inline-flex; align-items: center; gap: .3rem; font-weight: 650; white-space: nowrap; }
+.queue-item svg { --ic: var(--ic-sm); }
 .queue-sheet { display: grid; gap: .55rem; }
+.queue-sheet h3, .queue-sheet h4, .queue-sheet p { margin: 0; }
+.queue-sheet .card { display: grid; gap: .35rem; padding: var(--s-3); }
+.queue-sheet .card .button-row:empty { display: none; }
+.queue-sheet .card .costs { margin-top: .25rem; }
 .queue-sheet summary { min-height: 44px; align-content: center; cursor: pointer; }
 
 /* Controles táctiles y textos de las hojas en pantallas estrechas. */
@@ -117,3 +118,11 @@
 .game.photo-mode :is(.masthead, .dock, .floaters, .inspector) { display: none; }
 .game.photo-mode .workspace { grid-template-columns: minmax(0, 1fr); }
 .game.photo-mode .workspace, .game.photo-mode .stage { grid-template-rows: minmax(0, 1fr); height: 100%; }
+
+/* Títulos sobre las ilustraciones de Mercado y Diplomacia: placa oscura translúcida para que el contraste no dependa del dibujo. */
+.game .tr-hero h2, .game .diplo .dp-top h2 { width: fit-content; padding: .3rem .7rem; color: #fff; background: #2b1608d9; border-radius: var(--r-sm); text-shadow: none; }
+/* Tema oscuro: el rojo de texto de otras hojas pasa a la tinta clara (AA sobre superficies oscuras). */
+[data-theme="dark"] :is(.army .militia-count, .war-head h2, .war-steps li.on, .war-bar.likely span, .war-bar.likely b, .war-chosen strong, .war-counter li.likely i, .threat-chip svg, .threat-chip small, .weak-note svg, .fides-seal.high .fides-word b, .tile .di svg, .hx-banner h2) { color: var(--red-ink); }
+/* Insignias de lealtad y temperamento: el color del sello no se usa como color de texto (AA en claro y en oscuro). */
+.game .trait { color: color-mix(in srgb, var(--c) 58%, #000); }
+.game[data-theme="dark"] .trait { color: color-mix(in srgb, var(--c) 40%, #fff); }

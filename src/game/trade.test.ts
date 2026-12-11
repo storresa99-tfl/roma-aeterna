@@ -9,7 +9,7 @@ import {
   startUpgrade, subjectMods, tributeOf, validateAnnex, validateSubjects, validateUpgrade, type SubjectsFacts, type SubjectsState,
 } from './subjects'
 import {
-  buyVehicle, capacityPool, collegiaMods, createRoute, dissolveCollegium, foundCollegium, initialTrade, quote, quoteRoute, removeRoute,
+  annonaWheat, buyVehicle, capacityPool, collegiaMods, createRoute, dissolveCollegium, foundCollegium, initialTrade, quote, quoteRoute, removeRoute,
   resolveTradeYear, routeRisk, setAnnona, spreadOf, tradeGoods, trend, unitPrice, validateRoute, validateTrade,
   type TradeFacts, type TradeState,
 } from './trade'
@@ -65,11 +65,11 @@ describe('mercado (§6.2)', () => {
     expect(quote(s, 'wine', 10, {}, 6).coins).toBeLessThan(quote(s, 'wine', 10, {}, 1).coins)
   })
 
-  it('cada año el precio vuelve un 10 % hacia el base (con ruido nulo) y los choques lo desplazan', () => {
+  it('cada año el precio vuelve hacia el base (tradeRules.reversion, con ruido nulo) (con ruido nulo) y los choques lo desplazan', () => {
     const pushed = tradeGoods(initialTrade(), 'wine', 40, stock()).slice
     const gap = pushed.prices.wine - goods.wine.price
     const next = resolveTradeYear(ctx(), pushed, facts()).slice
-    expect(next.prices.wine - goods.wine.price).toBeCloseTo(gap * 0.9, 6)
+    expect(next.prices.wine - goods.wine.price).toBeCloseTo(gap * (1 - tradeRules.reversion), 6)
     expect(next.open.wine).toBe(next.prices.wine)
     expect(next.volume.wine).toBe(0)
     let s = pushed
@@ -219,7 +219,7 @@ describe('lujos, annona y collegia (§6.4–6.5)', () => {
     expect(fault(() => setAnnona(initialTrade(), true, 2))).toBe('annonaEra')
     const on = setAnnona(initialTrade(), true, 3)
     const out = resolveTradeYear(ctx(3, {}, 0.5, -100, 1000), on, facts())
-    expect(out.stock?.wheat).toBe(-180)
+    expect(out.stock?.wheat).toBe(-annonaWheat(1000))
     expect(out.happiness).toBe(tradeRules.annona.happiness)
     expect(out.slice.annona.years).toBe(1)
     expect(out.revolt).toBe(false)
@@ -413,10 +413,22 @@ describe('lealtad, tributo y revueltas (§9.4)', () => {
     expect(bare.parts.garrison).toBeLessThan(0)
     expect(bare.total).toBeLessThan(ok.total)
     let s = base()
+    s = { ...s, cities: s.cities.map(c => ({ ...c, years: 10 })) } // fuera del periodo de pacificación
     const f = sf({ garrisons: { sicilia: { required: 40, present: 0 }, citerior: { required: 40, present: 40 } } })
     for (let i = 0; i < 4; i++) s = resolveSubjectsYear(sctx(), s, f).slice
     expect(city(s, 'sicilia').loyalty).toBeLessThan(45)
     expect(city(s, 'citerior').loyalty).toBeGreaterThan(70)
+  })
+
+  it('pacificación: tras someter una plaza el castigo por guarnición corta es mucho más suave, y hasta el 60 % no hay castigo', () => {
+    const fresh = { ...city(base(), 'sicilia'), years: 1 }
+    const old = { ...fresh, years: 12 }
+    const bare = sf({ garrisons: { sicilia: { required: 40, present: 0 } } })
+    expect(loyaltyChange(fresh, bare).parts.garrison).toBeGreaterThan(loyaltyChange(old, bare).parts.garrison * 0.5)
+    expect(loyaltyChange(fresh, bare).parts.garrison).toBeCloseTo(loyaltyChange(old, bare).parts.garrison * 0.35, 5)
+    const enough = sf({ garrisons: { sicilia: { required: 40, present: 25 } } })
+    expect(loyaltyChange(old, enough).parts.garrison).toBe(0)
+    expect(loyaltyChange(old, sf({ garrisons: { sicilia: { required: 40, present: 10 } } })).parts.garrison).toBeLessThan(0)
   })
 
   it('por debajo de 25 hay revuelta con roll bajo (señal subjectRevolt y ciudad rebelde); con roll alto solo aviso', () => {

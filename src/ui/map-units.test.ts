@@ -9,7 +9,7 @@ import { startGame } from '../game/city'
 import { initWorld, type ForeignArmy } from '../game/world'
 import { withSlice } from '../systems/registry'
 import { mapUnitSnapshot, sendForce, worldOf } from '../systems/world'
-import { arrange, regionSheet, unitSheet, unitsOf, type MapData } from './map-view'
+import { arrange, militaryColor, ordersLabel, regionShade, regionSheet, unitSheet, unitsOf, type MapData } from './map-view'
 
 const army = (id: string, location: RegionId, orders = 'stay') => ({ id, name: `Legión ${id}`, units: { veteranManiple: 20 }, morale: 70, location, orders, campaignYears: 0 })
 const foe = (id: number, at: RegionId, extra: Partial<ForeignArmy> = {}): ForeignArmy =>
@@ -111,9 +111,54 @@ describe('fichas de ejércitos y flotas', () => {
     expect(regionSheet(data, 'sabina')).toContain('data-action="map-send"')
     const moving = units.find(u => u.key === 'a:a1')!
     const sheet = regionSheet(data, 'sabina', moving)
-    expect(sheet).toContain('Llevar Legión a1 aquí')
+    expect(sheet).toContain('Mover Legión a1 aquí')
     expect(sheet.match(/data-action="map-send"/g)).toHaveLength(1)
     expect(regionSheet(data, 'samnium', moving)).toContain('Atacar con Legión a1')
+  })
+})
+
+describe('ficha del mapa: coherencia de textos y tamaños', () => {
+  it('un solo verbo por caso: mover a una región propia, atacar a una ajena (también en la lista sin fuerza elegida)', () => {
+    const data = dataOf(scenario())
+    const list = regionSheet(data, 'sabina')
+    expect(list).toContain('Mover Legión a1 aquí')
+    expect(list).not.toMatch(/Enviar|Llevar/)
+    const foreign = regionSheet(data, 'samnium')
+    expect(foreign).toContain('Atacar con Legión a1')
+    expect(foreign).not.toMatch(/Enviar|Llevar|Mover/)
+  })
+  it('la ficha de región es compacta: «Detalles» va en la cabecera y no hay barra de acciones vacía', () => {
+    const data = dataOf(scenario())
+    const sheet = regionSheet(data, 'sabina')
+    expect(sheet).toMatch(/<header class="map-card-head">[^]*data-action="map-info"[^]*<\/header>/)
+    expect(sheet).toContain('data-action="map-fold"')
+    expect(sheet.match(/data-action="map-send"/g)!.length).toBeLessThanOrEqual(2)
+  })
+  it('una fuerza quieta fuera de territorio romano está «Acampada», no «En guarnición»', () => {
+    const data = dataOf(scenario())
+    const inRome = unitsOf(data).find(u => u.key === 'a:a1')!
+    expect(ordersLabel(data, inRome)).toBe('En guarnición')
+    const outside = { ...inRome, at: 'samnium' as RegionId }
+    expect(ordersLabel(data, outside)).toBe('Acampado')
+    expect(ordersLabel(data, { ...outside, orders: 'march' })).toBe('En marcha')
+    expect(ordersLabel(data, { ...outside, siege: true })).toBe('En asedio')
+  })
+  it('la fuerza de la región lleva etiqueta y unidad (no solo «1750–2350»)', () => {
+    const sheet = regionSheet(dataOf(scenario()), 'samnium')
+    expect(sheet).toContain('Defensa')
+    expect(sheet).toMatch(/<small>soldados<\/small>/)
+    expect(regionSheet(dataOf(scenario()), 'sabina')).toContain('Estado')
+  })
+  it('la capa militar usa un color propio, distinto del rojo de Roma y del de guerra', () => {
+    const data = { ...dataOf(scenario()), layer: 'military' as const }
+    expect(regionShade(data, 'etruria')).toBe(militaryColor)
+    expect(militaryColor).not.toBe('#a3262a')
+    expect(militaryColor).not.toBe('#9e272c')
+  })
+  it('las fichas contiguas quedan a ≥ 32 px de distancia con la escala mínima (--us 1,2)', () => {
+    const crowd = [...Array(3)].map((_, i) => ({ key: `a:x${i}`, kind: 'army' as const, id: `x${i}`, at: 'roma' as RegionId, name: 'x', strength: 1, siege: false, target: null }))
+    const { placed } = arrange(crowd)
+    for (let i = 1; i < placed.length; i++) expect(Math.abs(placed[i].dx - placed[i - 1].dx) * 1.2).toBeGreaterThanOrEqual(32)
   })
 })
 

@@ -3,6 +3,7 @@
 // Fuente: las noticias del diario (`YearReport.news`, src/game/news.ts), que `syncReports` copia tras cada año, y las batallas
 // resueltas (`onBattle`), que aportan detalle. Página: 'reports' (lista con filtros y ficha de cada informe).
 import { storageCaps } from '../game/city'
+import { num } from '../data/numbers'
 import { applyEventEffects } from './world'
 import { ord, regions } from '../data/regions'
 import type { Stock } from '../data/rules'
@@ -57,6 +58,10 @@ export type Report = {
   battle?: BattleDetails
   /** Id de región de un informe de batalla (para no repetir la noticia del diario). */
   region?: string
+  /** Veces que se ha repetido (informes agrupados: «Almacén lleno», «Umbría resiste»…). Sin dato = 1. */
+  count?: number
+  /** Año del primero de los informes agrupados. */
+  firstYear?: number
 }
 export type ReportsState = { items: Report[]; nextId: number; lastYear: number | null }
 
@@ -93,7 +98,36 @@ export function validateReports(value: unknown): boolean {
   return isObject(value) && Array.isArray(value.items) && typeof value.nextId === 'number'
     && (value.lastYear === null || typeof value.lastYear === 'number') && value.items.length <= REPORTS_MAX + 20
 }
-export const reportsOf = (state: State): ReportsState => ({ ...emptyReports(), ...(isObject(state.systems[REPORTS]) ? state.systems[REPORTS] as Partial<ReportsState> : {}) })
+/**
+ * Agrupa los informes repetidos (mismo tipo y mismo título; las cifras van en el detalle, no en el título) en uno solo con su contador, para que la
+ * insignia de no leídos siga siendo útil. Va de lo más nuevo a lo más viejo: el grupo conserva el texto y el año más recientes y
+ * queda leído si alguna vez se leyó (una repetición no vuelve a avisar). No agrupa batallas con una decisión por tomar.
+ */
+export const reportKey = (r: Report) => `${r.kind}|${r.title.toLowerCase()}`
+const pending = (r: Report) => !!r.battle && (r.battle.triumph === 'pending' || (!!r.battle.prisoners && !r.battle.prisonerDecision))
+export function groupReports(items: readonly Report[]): Report[] {
+  const sorted = [...items].sort((a, b) => b.id - a.id)
+  const heads = new Map<string, Report>()
+  const out: Report[] = []
+  for (const item of sorted) {
+    const key = reportKey(item)
+    const head = pending(item) ? undefined : heads.get(key)
+    if (!head) {
+      const copy = { ...item }
+      out.push(copy)
+      if (!pending(item)) heads.set(key, copy)
+      continue
+    }
+    head.count = (head.count ?? 1) + (item.count ?? 1)
+    head.firstYear = Math.min(item.firstYear ?? item.year, head.firstYear ?? head.year)
+    head.read = head.read || item.read
+  }
+  return out
+}
+export const reportsOf = (state: State): ReportsState => {
+  const raw: ReportsState = { ...emptyReports(), ...(isObject(state.systems[REPORTS]) ? state.systems[REPORTS] as Partial<ReportsState> : {}) }
+  return { ...raw, items: groupReports(raw.items) }
+}
 export const unreadCount = (state: State) => reportsOf(state).items.filter(r => !r.read).length
 const put = (state: State, slice: ReportsState) => withSlice(state, REPORTS, slice)
 
@@ -122,7 +156,7 @@ export function addReport(state: State, report: Omit<Report, 'id' | 'read' | 'ye
   const item: Report = { ...report, id: slice.nextId, year: report.year ?? state.year, read: false }
   return put(state, { ...slice, items: trim([item, ...slice.items]), nextId: slice.nextId + 1 })
 }
-const trim = (items: Report[]) => items.sort((a, b) => b.id - a.id).slice(0, REPORTS_MAX)
+const trim = (items: Report[]) => groupReports(items).slice(0, REPORTS_MAX)
 
 /** Copia al buzón las noticias de los años nuevos del diario. Idempotente. */
 export function syncReports(state: State): State {
@@ -188,7 +222,7 @@ export function resolveWarReward(state: State, id: number, decision: string) {
   let title: string
   let detail: string
   if (decision === 'triumph' && battle.triumph === 'pending') {
-    if (state.stock.coins < cost) return { error: `El desfile requiere ${cost} denarios.` }
+    if (state.stock.coins < cost) return { error: `El desfile requiere ${num(cost)} denarios.` }
     next = { ...applyEventEffects(state, { happiness: 4 }, 'Triunfo de Roma'), glory: state.glory + 12,
       stock: { ...state.stock, coins: state.stock.coins - cost } }
     details = { ...battle, triumph: 'held' }
@@ -202,11 +236,11 @@ export function resolveWarReward(state: State, id: number, decision: string) {
       const reward = prisonerCount * 3
       if (reward > room) return { error: 'Amplía el almacén para cobrar todo el rescate.' }
       next = { ...state, stock: { ...state.stock, coins: state.stock.coins + reward } }
-      detail = `${prisonerCount} prisioneros regresan a su pueblo. Roma cobra ${reward} denarios.`
+      detail = `${num(prisonerCount)} prisioneros regresan a su pueblo. Roma cobra ${num(reward)} denarios.`
     } else {
       const boost = Math.min(0.18, prisonerCount / 220)
       next = applyEventEffects(state, { mods: [{ years: 5, mods: { 'production.stone': boost, 'production.wood': boost } }] }, 'Trabajos forzados')
-      detail = `${prisonerCount} prisioneros son esclavizados. Aumenta la producción de piedra y madera durante cinco años.`
+      detail = `${num(prisonerCount)} prisioneros son esclavizados. Aumenta la producción de piedra y madera durante cinco años.`
     }
   } else {
     return

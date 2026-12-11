@@ -6,6 +6,7 @@ import type { Tendency } from './factions'
 import { nightEntries } from './events-night'
 import { nightThreatCopy } from './threats-night'
 import { regions } from './regions'
+import { agree } from './agree'
 
 /** Nombre en castellano de una región: única fuente para el mapa, el comercio y las provincias. */
 export const regionName = (id: RegionId): string => regions[id]?.name ?? id
@@ -48,12 +49,13 @@ export const wt = {
   },
   // Mensajes de la IA
   ai: {
-    warn: (faction: string, region: string) => `${faction} ve con malos ojos tu flota en ${region}.`,
-    depart: (faction: string, target: string, men: number) => `${faction} envía un ejército de unos ${men} hombres contra ${target}.`,
+    warn: (faction: string, region: string) => `${faction} ${agree(faction, 've', 'ven')} con malos ojos tu flota en ${region}.`,
+    depart: (faction: string, target: string, lo: number, hi: number) => `${faction} ${agree(faction, 'envía', 'envían')} un ejército de fuerza estimada ${lo === hi ? lo : `${lo}–${hi}`} contra ${target}.`,
     arrive: (faction: string, target: string) => `El ejército de ${faction} llega a ${target}. Si no actúas, la plaza caerá.`,
-    lost: (faction: string, region: string) => `${faction} toma ${region}.`,
+    lost: (faction: string, region: string) => `${faction} ${agree(faction, 'toma', 'toman')} ${region}.`,
     repelled: (faction: string, region: string) => `Los defensores de ${region} rechazan al ejército de ${faction}.`,
-    capital: (faction: string) => `${faction} ha tomado Roma.`,
+    capital: (faction: string) => `${faction} ${agree(faction, 'ha tomado', 'han tomado')} Roma.`,
+    sacked: (faction: string) => `${faction} saquea Roma, pero la ciudad resiste. Se pierden muchos hombres, grano y denarios.`,
     freed: (region: string) => `${region} queda sin dueño.`,
     retreat: (faction: string) => `El ejército de ${faction} se retira: ya no tiene objetivo.`,
     claimed: (region: string) => `${region} pasa a tu dominio.`,
@@ -306,8 +308,8 @@ export const worldUi = {
   badRequest: 'Ese ejército ya no está en el mapa.',
   threat: {
     title: 'Ejército enemigo', kicker: 'Plaza asediada',
-    text: (faction: string, region: string, lo: number, hi: number) =>
-      `El ejército de ${faction}, de fuerza estimada ${lo === hi ? lo : `${lo}–${hi}`}, asedia ${region}.`,
+    text: (faction: string, region: string, lo: number, hi: number, men?: number) =>
+      `El ejército de ${faction}, de fuerza estimada ${lo === hi ? lo : `${lo}–${hi}`}${men ? ` (unos ${men} soldados)` : ''}, asedia ${region}.`,
     auto: 'Si no actúas, tu guarnición resistirá por su cuenta y el resultado quedará en manos del azar.',
     defend: 'Defender la plaza', ignore: 'Dejar que se resuelva solo',
   },

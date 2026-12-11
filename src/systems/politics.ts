@@ -4,14 +4,14 @@ import '../ui/politics.css'
 // La gloria vive en `state.glory`: reclutar héroes la gasta y las misiones del Senado la dan.
 import { factions } from '../data/factions'
 import { heroById, succession, type Named } from '../data/heroes'
-import { senateRules } from '../data/politics'
+import { senateRules, type MissionGoal } from '../data/politics'
 import { curveAt, regions } from '../data/regions'
 import { dipText, uiText } from '../data/text-politics'
 import { allUnits, armyPower, countUnits, legacyTroops, type ArmyState, type Force } from '../game/army'
 import { buildingLevel, hasBuilding, heroCap, storageCaps } from '../game/city'
 import { factionIds, type Era, type FactionId, type Mods, type RegionId } from '../game/contracts'
 import {
-  atWar, dipAction, diplomacyMods, ensureActors, isNegotiable, normalizeDiplomacy, peaceConditions, registerBattle, relationOf, renewTreaty, resolveDiplomacyYear, sendEmbassy, startDiplomacy, treatyKinds, validateDiplomacy, warMandate,
+  actorsOf, atWar, dipAction, diplomacyMods, ensureActors, isNegotiable, normalizeDiplomacy, peaceConditions, pactKinds, registerBattle, relationOf, renewTreaty, resolveDiplomacyYear, sendEmbassy, startDiplomacy, treatyKinds, validateDiplomacy, warMandate,
   type DiplomacyState, type World,
 } from '../game/diplomacy'
 import {
@@ -29,7 +29,7 @@ import { diplomacyPanel, handleDiploAction, type DipEnv, type DipView } from '..
 import { handleHeroAction, heroesPanel, type HeroEnv } from '../ui/heroes-panel'
 import { reconcileGenerals } from '../game/generals'
 import { handleSenateAction, senatePanel, type SenateEnv } from '../ui/senate-panel'
-import { applyEventEffects, worldOf } from './world'
+import { applyEventEffects, attackRequest, campaignStrength, worldOf } from './world'
 import { rebuildCity, restoreProvince } from '../game/hero-city'
 import { syncSubjects } from './trade'
 import {
@@ -104,7 +104,31 @@ export function senateFacts(state: State): Facts {
   return {
     owned: ownedRegions(state), buildingLevels: buildingLevels(state), troopsSent: troopsSent(state),
     treaties: treatiesOf(state), stability: stability || undefined,
+    canDo: goal => missionIsRealistic(state, goal),
   }
+}
+
+/** ¿Tiene sentido encargar esta misión ahora? Evita conquistas sin ejército, contra un aliado o fuera de alcance. */
+export function missionIsRealistic(state: State, goal: MissionGoal): boolean {
+  if (!isObject(state.systems.world)) return true
+  const era = eraIndex(state.year)
+  const d = has(state, 'diplomacy') ? normalizeDiplomacy(sliceOf<DiplomacyState>(state, 'diplomacy')) : undefined
+  const a = armyOf(state)
+  const soldiers = a && isObject(a.garrison) ? countUnits(allUnits(a as ArmyState)) : state.warriors + state.cavalry + state.garrison
+  if (goal.kind === 'conquer') {
+    const request = attackRequest(state, goal.region)
+    if (!request || request.naval) return false
+    const target = diplomaticTarget(state, goal.region, request.enemy.faction)
+    // No se encarga atacar a un pueblo con quien Roma tiene un pacto.
+    if (target && d && relationOf(d, target).treaties.some(t => pactKinds.includes(t.kind) || t.kind === 'client')) return false
+    return dipWorld(state, globalMods(state)).ourPower >= 0.6 * campaignStrength(state, goal.region)
+  }
+  if (goal.kind === 'send') return soldiers >= 0.6 * goal.troops
+  if (goal.kind === 'treaty' && d) {
+    const rel = relationOf(d, goal.faction)
+    return goal.treaty === 'peace' ? rel.war : !rel.war && actorsOf(era).includes(goal.faction)
+  }
+  return true
 }
 
 /** Poder romano (el mayor entre el sistema army y la milicia heredada) y poder de cada pueblo según su curva histórica. */
@@ -137,6 +161,15 @@ export const activeHeroKeys = (state: State): (Named & { heroId: string; years: 
   has(state, 'heroes') ? activeKeys(sliceOf<HeroesState>(state, 'heroes')) : []
 export const heroKeyActive = (state: State, key: Named['key']) => has(state, 'heroes') && hasKey(sliceOf<HeroesState>(state, 'heroes'), key)
 export const lawKeys = (state: State): Named[] => has(state, 'senate') ? senateKeys(sliceOf<SenateState>(state, 'senate')) : []
+/** Pueblo al que afecta un ataque a `region`: el enemigo declarado o, si la region esta «libre» pero su pueblo tiene pacto con Roma, ese pueblo. */
+export function diplomaticTarget(state: State, region: RegionId, faction?: FactionId): FactionId | undefined {
+  if (faction || !has(state, 'diplomacy')) return faction
+  const owner = worldOf(state).regions[region]?.owner
+  if (owner && owner !== 'free' && owner !== 'rome') return owner as FactionId
+  if (owner !== 'free') return undefined
+  const d = normalizeDiplomacy(sliceOf<DiplomacyState>(state, 'diplomacy'))
+  return factionIds.find(f => factions[f].home.includes(region) && relationOf(d, f).treaties.some(t => pactKinds.includes(t.kind) || t.kind === 'client'))
+}
 export const isAtWar = (state: State, faction: FactionId) => has(state, 'diplomacy') && atWar(sliceOf<DiplomacyState>(state, 'diplomacy'), faction)
 export const attitudeTo = (state: State, faction: FactionId) =>
   has(state, 'diplomacy') ? relationOf(sliceOf<DiplomacyState>(state, 'diplomacy'), faction).attitude : 0
@@ -153,7 +186,7 @@ registerSystem({
     return { state: addCoins(withSlice(state, 'diplomacy', out.slice), out.stock?.coins ?? 0), chronicle: out.chronicle, signals: out.signals }
   },
   onBattle: (state, outcome) => {
-    const f = outcome.enemy.faction
+    const f = diplomaticTarget(state, outcome.region, outcome.enemy.faction)
     if (!f || outcome.settlement) return state
     return withSlice(state, 'diplomacy', registerBattle(sliceOf<DiplomacyState>(state, 'diplomacy'), f, outcome.kind, outcome.won, state.year))
   },

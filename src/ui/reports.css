@@ -24,6 +24,7 @@
 .report-body { flex: 1 1 auto; min-width: 0; display: grid; gap: .1rem; }
 .report-body b { font-size: var(--fs-2); line-height: 1.25; font-weight: 650; overflow-wrap: anywhere; }
 .report-body small { font-size: var(--fs-1); color: var(--muted); }
+.report-count { flex: 0 0 auto; padding: .1rem .5rem; font-size: var(--fs-1); font-weight: 700; color: var(--ink); background: var(--subtle); border: 1px solid var(--line); border-radius: 999px; white-space: nowrap; }
 .report-dot { flex: 0 0 auto; width: .6rem; height: .6rem; border-radius: 50%; background: var(--red); }
 .report-go { flex: 0 0 auto; opacity: .55; display: grid; place-items: center; }
 .report-go svg { width: 1.1rem; height: 1.1rem; color: var(--muted); }
@@ -46,9 +47,9 @@
 .report-fab {
   position: absolute; right: calc(var(--s-3) + var(--safe-right)); bottom: calc(var(--s-3) + 2.5rem);
   width: 2.9rem; height: 2.9rem; padding: 0; border-radius: 50%;
-  color: var(--red); background: var(--surface-hi); border: 1px solid var(--line-gold); box-shadow: var(--shadow-1);
+  color: var(--red-ink); background: var(--surface-hi); border: 1px solid var(--line-gold); box-shadow: var(--shadow-1);
 }
-.report-fab svg { --ic: var(--ic-lg); color: var(--red); }
+.report-fab svg { --ic: var(--ic-lg); color: var(--red-ink); }
 .report-fab.has-unread { border-color: var(--red); }
 .fab-badge {
   position: absolute; top: -.3rem; right: -.3rem; min-width: 1.25rem; height: 1.25rem; padding: 0 .3rem; display: grid; place-items: center;
@@ -60,8 +61,8 @@
   background: var(--surface-hi); border: 1px solid var(--line-gold); border-radius: var(--r-md); box-shadow: var(--shadow-1); overflow: hidden;
 }
 .goal-chip-head { justify-content: flex-start; gap: .4rem; min-height: 36px; padding: .2rem .65rem .2rem .55rem; border: 0; border-radius: 0; background: none; box-shadow: none; font-size: var(--fs-1); font-weight: 650; color: var(--ink); }
-.goal-chip-head svg { --ic: var(--ic-sm); color: var(--red); }
-.goal-chip-head b { color: var(--red); }
+.goal-chip-head svg { --ic: var(--ic-sm); color: var(--red-ink); }
+.goal-chip-head b { color: var(--red-ink); }
 .goal-chip-list { list-style: none; margin: 0; padding: .35rem .5rem .15rem; display: none; gap: .35rem; border-bottom: 1px solid var(--line); }
 .goal-chip.open .goal-chip-list { display: grid; }
 .goal-chip-item { display: grid; gap: .2rem; width: 100%; padding: .3rem .4rem; text-align: left; justify-content: stretch; font-weight: 400; color: var(--ink); background: none; border: 0; border-radius: var(--r-sm); box-shadow: none; min-height: 40px; }
@@ -74,19 +75,18 @@
   .goal-chip { bottom: 3.25rem; }
 }
 
-/* Gloria e influencia en la cabecera: dos fichas apiladas junto al objetivo. */
-.masthead .objective { grid-column: 1 / 3; }
-.honours { grid-column: 3; grid-row: 3; display: grid; gap: .1rem; align-self: stretch; align-content: center; }
+/* Gloria e influencia en la cabecera: dos fichas táctiles (44 px) con pictograma y cifra compacta; la etiqueta se ve desde 390 px. */
+.honours { display: flex; gap: var(--s-1); align-items: center; justify-content: flex-end; }
 .honour-chip {
-  min-height: 22px; height: 22px; padding: 0 .45rem 0 .3rem; gap: .25rem; justify-content: flex-start;
+  min-height: 44px; padding: .1rem .55rem .1rem .45rem; gap: .3rem; justify-content: flex-start;
   color: var(--rc-ink); font-variant-numeric: tabular-nums;
-  background: var(--rc-bg); border: 1px solid var(--line-gold); border-radius: 999px; box-shadow: none;
+  background: var(--rc-bg); border: 1px solid var(--line-gold); border-radius: var(--r-md); box-shadow: none;
 }
-.honour-chip svg, .honour-chip img { --ic: var(--ic-sm); flex: 0 0 auto; }
-.honour-chip strong { font-size: var(--fs-1); font-weight: 700; line-height: 1; white-space: nowrap; }
-@media (min-width: 1040px) {
-  .masthead .objective { grid-column: 1 / 4; }
-  .honours { grid-column: 4; grid-row: 2; }
-}
+.honour-chip svg, .honour-chip img { --ic: var(--ic-md); flex: 0 0 auto; }
+.honour-chip > span { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.1; min-width: 0; }
+.honour-chip strong { font-size: .9375rem; font-weight: 700; line-height: 1.1; white-space: nowrap; }
+.honour-chip small { display: none; font-size: var(--fs-1); font-weight: 600; line-height: 1.1; }
+@media (min-width: 390px) { .honour-chip small { display: block; } .honour-chip { padding-right: .65rem; } }
+@media (max-width: 389px) { .honour-chip svg, .honour-chip img { --ic: var(--ic-sm); } }
 
 .report-text { white-space: pre-line; overflow-wrap: anywhere; }

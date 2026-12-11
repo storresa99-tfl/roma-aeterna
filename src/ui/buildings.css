@@ -1,7 +1,7 @@
 /* Catálogo agrupado (Economía, Militar, Cívico) y avisos de edificio que falta. */
 .catalog-group { display: grid; gap: .6rem; margin-top: 1.1rem; }
 .catalog-group-head { display: grid; gap: .1rem; border-bottom: 1px solid var(--line-gold, #dcc58e); padding-bottom: .3rem; }
-.catalog-group-head h3 { margin: 0; font-size: 1.05rem; color: var(--red, #a3262a); }
+.catalog-group-head h3 { margin: 0; font-size: 1.05rem; color: var(--red-ink, #a3262a); }
 .catalog-group-head p { margin: 0; font-size: .8125rem; color: var(--muted, #6b6259); }
 .catalog .item-unlocks { margin: 0; font-size: .8125rem; line-height: 1.3; color: var(--muted, #6b6259); }
 .catalog .item-unlocks strong { color: var(--ink, #2a2320); }

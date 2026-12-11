@@ -17,7 +17,7 @@ describe('órdenes del combate', () => {
     }
     expect(flow.step).toBe('result')
     expect(flow.rounds?.[0].talent).toBe('fabio')
-    expect(flow.result?.tactic).toBe('cavalryFlank')
+    expect(flow.result?.tactic).toBe('triplexAcies') // ejército sin caballería: el flanqueo lo hace la infantería
     expect(flow.rounds?.map(round => round.response)).toEqual(['charge', 'phalanx', 'ambush'])
     expect(handleBattleAction(flow, 'battle-round', 'charge', environment)).toBeUndefined()
     expect(generalMove('fabio')?.cooldown).toBeGreaterThan(0)

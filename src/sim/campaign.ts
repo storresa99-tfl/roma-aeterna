@@ -3,7 +3,7 @@ import { eras, rules } from '../data/rules'
 import { regions, isRelevant } from '../data/regions'
 import { armyPower, allUnits, legacyTroops } from '../game/army'
 import { economy, fastStop, morale, type FastReason } from '../game/year'
-import { storageCaps } from '../game/city'
+import { forumLevel, storageCaps } from '../game/city'
 import { heldRegions } from '../game/world'
 import type { RegionId } from '../game/contracts'
 import { campaignStrength, endFacts, eventsOf } from '../systems/world'
@@ -34,6 +34,7 @@ export type YearRow = {
   foodDeficit: number
   revolt: number
   buildingLevels: number
+  forum: number
   score: number
 }
 export type Press = { year: number; era: number; years: number; reason: string }
@@ -84,6 +85,7 @@ function sample(sim: Sim, actions: number): YearRow {
     foodDeficit: s.foodDeficit ? 1 : 0,
     revolt: report?.stops.some(x => x.kind === 'revolt') ? 1 : 0,
     buildingLevels: s.buildings.reduce((n, b) => n + b.level, 0),
+    forum: forumLevel(s),
     score: facts.score,
   }
 }

@@ -68,7 +68,7 @@ const fail = (error: ArmyError): { ok: false; error: ArmyError } => ({ ok: false
 
 export const armyRules = {
   /** Tamaño máximo: base + por nivel del general (ejércitos en soldados, flotas en naves). */
-  maxSize: { army: { base: 400, perLevel: 120 }, fleet: { base: 12, perLevel: 3 } },
+  maxSize: { army: { base: 400, perLevel: 120 }, fleet: { base: 24, perLevel: 4 } },
   startMorale: 60, targetMorale: 70, noGeneralTarget: 60,
   drift: { up: 4, down: 3 },
   unpaidLoss: 25, fatigueAfter: 2, fatigueLoss: 1, oversizeLoss: 5,
@@ -164,6 +164,24 @@ export const legacyTroops = (warriors: number, cavalry: number, garrison: number
   clean({ curiaWarrior: Math.max(0, Math.floor(warriors + garrison)), celeres: Math.max(0, Math.floor(cavalry)) })
 export const initArmy = (warriors: number = rules.initialArmy.warriors, cavalry: number = rules.initialArmy.cavalry, garrison = 0): ArmyState =>
   ({ ...emptyArmy(), garrison: legacyTroops(warriors, cavalry, garrison) })
+
+/** Destacamento de como mucho `cap` soldados, con la misma mezcla de unidades que `pool`. */
+export function detachment(pool: Units, cap: number): Units {
+  const total = countUnits(pool)
+  if (total <= cap) return clean(pool)
+  const out: Units = {}
+  let left = Math.max(0, Math.floor(cap))
+  for (const [id, n] of Object.entries(pool).sort((a, b) => b[1] - a[1])) {
+    const take = Math.min(n, left, Math.max(1, Math.floor(n * cap / total)))
+    if (take > 0) { out[id] = take; left -= take }
+  }
+  for (const [id, n] of Object.entries(pool)) {
+    if (left <= 0) break
+    const extra = Math.min(left, n - (out[id] ?? 0))
+    if (extra > 0) { out[id] = (out[id] ?? 0) + extra; left -= extra }
+  }
+  return clean(out)
+}
 
 // ---------- Reclutar, licenciar y reentrenar ----------
 export function recruit(slice: ArmyState, unit: string, count: number, caps: Caps, stock: Partial<Stock>, mods: Mods = {}): Result<{ slice: ArmyState; cost: Partial<Stock> }> {
@@ -463,4 +481,13 @@ export function validateArmy(value: unknown): value is ArmyState {
     !value.equipment.every(id => typeof id === 'string' && isEquipment(id)))) return false
   const ids = [...value.armies, ...value.fleets].map(f => (f as Force).id)
   return new Set(ids).size === ids.length
+}
+
+// ---------- Transporte por mar ----------
+/** Soldados que puede llevar una flota. */
+export const fleetCarries = (fleet: Force) => Object.entries(fleet.units).reduce((sum, [id, n]) => sum + (units[id]?.carries ?? 0) * n, 0)
+/** Ejércitos que esa flota puede embarcar: están en su mismo puerto y caben en sus bodegas. */
+export const embarkable = (slice: ArmyState, fleet: Force) => {
+  const room = fleetCarries(fleet)
+  return slice.armies.filter(a => a.location === fleet.location && countUnits(a.units) > 0 && countUnits(a.units) <= room)
 }

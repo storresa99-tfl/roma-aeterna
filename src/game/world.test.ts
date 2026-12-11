@@ -131,8 +131,10 @@ describe('mundo e IA', () => {
     expect(spawn.spawned[0]).toMatchObject({ faction: 'sabines', at: 'sabina', target: 'roma' })
     expect(spawn.chronicle[0].text).toMatch(/Sabinos/)
     expect(arrive.arrived[0].at).toBe('roma')
-    expect(fall.lost).toEqual(['roma'])
-    expect(a.w.regions.roma.owner).toBe('sabines')
+    // Antes del 600 a. C. la primera caída de Roma es un saqueo que sobrevive (red de seguridad; ver ending.ts).
+    expect(fall.lost).toEqual([])
+    expect(a.w.sacked).toBe(-751)
+    expect(a.w.regions.roma.owner).toBe('rome')
     expect(validateWorld(a.w)).toEqual([])
   })
 
@@ -375,8 +377,8 @@ describe('final y puntuación', () => {
   const end = (over: Partial<EndFacts> = {}): EndFacts => ({ year: 100, held: ['roma', 'latium'], people: 4000, happinessAvg: 65, culture: 12, glory: 300, faith: 50, senate: 50, flags: [], score: 2000, ...over })
 
   it('puntúa territorio, población, cultura, gloria, felicidad y objetivos', () => {
-    expect(eraScore(stats())).toEqual({ territory: 60, population: 100, culture: 40, glory: 100, happiness: 120, objectives: 150, total: 570 })
-    expect(totalScore([stats(), stats({ era: 1, regions: 10 })]).total).toBe(570 + 570 + 60)
+    expect(eraScore(stats())).toEqual({ territory: 100, population: 250, culture: 40, glory: 7, happiness: 120, objectives: 150, total: 667 })
+    expect(totalScore([stats(), stats({ era: 1, regions: 10 })]).total).toBe(667 + 667 + 100)
     expect(eraScore(stats({ regions: 8 })).total).toBeGreaterThan(eraScore(stats()).total)
   })
 
@@ -396,7 +398,7 @@ describe('final y puntuación', () => {
   })
 
   it('escribe el epílogo con los hechos de la partida', () => {
-    const win = epilogue(end({ year: 476, held: ['roma', 'latium', 'sicilia', 'britannia'], flags: ['empire-holds', 'razed'], score: 6000, happinessAvg: 85 }))
+    const win = epilogue(end({ year: 476, held: ['roma', 'latium', 'sicilia', 'britannia'], flags: ['empire-holds', 'razed'], score: 4000, happinessAvg: 85 }))
     expect(win.state).toBe('victory')
     expect(win.paragraphs.join(' ')).toMatch(/4 de septiembre de este año se depone a Rómulo Augústulo/)
     expect(win.paragraphs.join(' ')).toMatch(/4 regiones.*Britania/)

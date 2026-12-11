@@ -29,7 +29,7 @@ type BuildingData = {
 /** Niveles que cuentan para los efectos por nivel (más allá solo suben los desbloqueos). */
 export const effectCap = 10
 export const buildings: Record<BuildingKind, BuildingData> = {
-  forum: { cost: { wood: 48, stone: 34, coins: 40 }, copies: [1, 0], size: 2, maintenance: 4, storage: { wood: 135, stone: 135, iron: 90, coins: 2100 }, group: 'basic', era: 0 },
+  forum: { cost: { wood: 48, stone: 34, coins: 40 }, copies: [1, 0], size: 2, maintenance: 4, storage: { wood: 135, stone: 135, iron: 90, coins: 400 }, group: 'basic', era: 0 },
   house: { cost: { wood: 27, stone: 9, coins: 10 }, copies: [3, 2], size: 1, maintenance: 1, housing: 180, group: 'civic', era: 0 },
   farm: { cost: { wood: 24, stone: 8, coins: 12 }, copies: [1, 3], size: 1, maintenance: 2, output: { resource: 'wheat', amount: 235, workers: 100 }, group: 'economy', era: 0 },
   sawmill: { cost: { wood: 26, stone: 12, coins: 14 }, copies: [1, 4], size: 1, maintenance: 2, output: { resource: 'wood', amount: 32, workers: 55 }, group: 'economy', era: 0 },

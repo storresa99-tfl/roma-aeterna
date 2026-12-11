@@ -199,10 +199,13 @@ export function planAttacks(sim: Sim, policy: Policy) {
   for (const target of sim.targets()) {
     if (done >= policy.attacksPerTurn) break
     if (target.request.naval || distance('roma', target.id) === Infinity || tried.has(target.id)) continue
+    if (!sim.hasBorder(target.request)) continue
     // Solo los vecinos accesibles a las dos fuerzas más débiles: el jugador mira los más baratos del mapa.
     tried.add(target.id)
     if (tried.size > 4) break
-    const log = sim.fight(target.request, policy.attackRatio)
+    const plan = sim.prepare(target.request)
+    if (!('request' in plan)) { if (plan.marching) done++; continue }
+    const log = sim.fight(plan.request, policy.attackRatio)
     if (log) done++
     if (sim.soldiers() === 0) break
   }
@@ -217,6 +220,7 @@ export function playTurn(sim: Sim, policy: Policy) {
     if (sim.soldiers() > 0) sim.defend(army, policy.defendRatio)
   }
   planTax(sim, policy)
+  sim.enableAutoSell()
   planWorks(sim, policy)
   sim.research(policy.research)
   planRecruit(sim, policy)

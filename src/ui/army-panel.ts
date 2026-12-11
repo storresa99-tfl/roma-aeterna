@@ -13,6 +13,8 @@ import {
   recruit, retrain, selectionCost, splitForce, trainingSchedule, trainingTime, trainingSite, unitLock, upkeep, type ArmyState, type Caps, type Force, type Generals, type Orders, type Units,
 } from '../game/army'
 import { rules } from '../data/rules'
+import { heroById } from '../data/heroes'
+import { generalMod } from '../game/combat'
 import { btn, num, stockString } from './format'
 import { painted, unitArt } from './art'
 
@@ -96,7 +98,7 @@ const unitStats = (u: UnitData) => `<span class="unit-stats">${stat(armyUi.attac
 
 const militaryBuildingText: Record<string, string> = {
   smithy: 'Herrería', port: 'Puerto',
-  barracks: 'Cuartel', stables: 'Cuadras', range: 'Campo de tiro', siegeWorkshop: 'Taller de asedio', shipyard: 'Astillero',
+  barracks: 'Cuartel', stables: 'Cuadras', range: 'Campo de tiro', siegeWorkshop: 'Taller de asedio', shipyard: 'Puerto',
 }
 function unitLockText(unit: UnitData, env: ArmyEnv) {
   switch (unitLock(unit, env.caps)) {
@@ -205,8 +207,9 @@ function forceCard(slice: ArmyState, f: Force, kind: 'army' | 'fleet', view: Arm
     <span class="force-title"><strong>${f.name}</strong><small>${armyUi.size} ${num(size)} / ${num(max)} · ${orderText[f.orders]}</small></span></button>`
   const body = open ? `<div class="force-body">
     ${moraleBar(f.morale)}
-    ${btn('Elegir destino de campaña', 'army-campaign', f.id, 'primary', 'map')}
-    <p>${armyUi.general}: <strong>${g ? (g.name ?? g.id) : f.general ?? armyUi.noGeneral}</strong> · ${armyUi.location}: ${regionName(f.location)}</p>
+    ${btn('Elegir destino de campaña', 'army-campaign', f.id, 'primary', 'pin')}
+    <p>${armyUi.general}: <strong>${g ? (g.name ?? g.id) : f.general ? heroById[f.general]?.name ?? f.general : armyUi.noGeneral}</strong> · ${armyUi.location}: ${regionName(f.location)}</p>
+    <p>${armyUi.power}: <strong>${num(Math.round(armyPower(f.units, env.mods) * generalMod({ units: f.units, morale: f.morale, general: g }, true)))}</strong> <small>${g ? `×${generalMod({ units: f.units, morale: f.morale, general: g }, true).toFixed(2).replace('.', ',')}` : armyUi.noGeneral}</small></p>
     <ul class="queue">${Object.entries(f.units).map(([id, n]) => `<li><span class="force-unit">${unitMark(id)} ${name(id)}${veteran(f.experience?.[id] ?? 0)}</span><span>${num(n)}</span></li>`).join('')}</ul>
     <h4>${armyUi.assign}</h4>
     <div class="button-row chips">${[btn(armyUi.none, 'army-general', `${f.id}:none`, `quiet ${f.general ? '' : 'on'}`),
@@ -224,7 +227,7 @@ const forcesTab = (slice: ArmyState, kind: 'army' | 'fleet', view: ArmyView, env
   const list = kind === 'army' ? slice.armies : slice.fleets
   return `<section><h3>${kind === 'army' ? armyUi.armies : armyUi.fleets}</h3>${list.length ? `<div class="unit-list">${list.map(f => forceCard(slice, f, kind, view, env)).join('')}</div>` :
     `<p class="empty">${kind === 'army' ? armyUi.noArmies : armyUi.noFleets}</p>
-    ${btn('Ir a la guarnición para formar una fuerza', 'army-tab', 'garrison', 'quiet', 'army')}
+    ${btn('Ir a la guarnición para formar una fuerza', 'army-tab', 'garrison', 'quiet', 'soldiers')}
     ${btn(armyUi.recruit, 'army-tab', 'recruit', 'quiet')}`}</section>`
 }
 

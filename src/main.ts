@@ -3,24 +3,28 @@ import './ui/audit.css'
 import './systems'
 import { eraIndex, pageById, pageForAction, pendingDecisions, type PageResult, type UiContext } from './systems/registry'
 import type { BuildingKind } from './data/buildings'
-import { resources, rules } from './data/rules'
+import { rules } from './data/rules'
 import { eraText, errors, resourceText, t } from './data/text'
 import { dispatch, GameError, startGame } from './game/city'
-import { decode, encode, Saves } from './game/save'
+import { decode, encodePretty, Saves } from './game/save'
 import type { Action, Plot, Slot, State, Stop } from './game/types'
-import { advanceYear, defaultFastReasons, eraOf, fastStop, morale } from './game/year'
+import { advanceYear, defaultFastReasons, eraOf, fastStop } from './game/year'
 import type { cityView } from './scene/city-view'
-import { btn, delta, num, percent } from './ui/format'
+import { btn, delta, num, yearSlug } from './ui/format'
 import { queueBar, queuesPanel } from './ui/queues'
 import { icon, type Icon } from './ui/icons'
 import { buildingPanel, catalog, journal, metric, overview, revolt, slotPanel, taxes } from './ui/panels'
 import { handbook, handbookSystems } from './data/text-audit'
 import { goalText } from './data/text-politics'
 import type { SenateState } from './game/senate'
-import { pendingCampaign, timedPolicyNews } from './systems/world'
+import { eventsOf, gameEnded, endFacts, pendingCampaign, timedPolicyNews } from './systems/world'
+import { atTheGates, gameOverDock, threatChipHtml } from './ui/ending-ui'
+import { endState } from './game/ending'
+import { endingUi } from './data/text-ending'
 import { newsList } from './ui/news'
 import { honoursHtml } from './ui/campaign-chip'
 import { floatHtml } from './ui/reports-float'
+import { calendarHtml, resourcesHtml } from './ui/header'
 import { syncReports } from './systems/reports'
 import { tipText, tutorialUi } from './data/text-tutorial'
 import { createTutorial } from './ui/tutorial'
@@ -41,8 +45,8 @@ const sections: Record<string, { label: string; icon: Icon; page?: string; note:
   trade: { label: 'Comercio', icon: 'trade', note: 'Mercados, rutas y mercancías.' },
   provinces: { label: 'Provincias', icon: 'provinces', note: 'Gobierna los territorios conquistados.' },
   heroes: { label: 'Héroes', icon: 'hero', note: 'Cónsules y generales legendarios.' },
-  howto: { label: tutorialUi.howto, icon: 'info', note: tutorialUi.howtoNote },
-  campaign: { label: 'Campaña', icon: 'laurel', note: 'Hitos por época y transiciones.' },
+  howto: { label: tutorialUi.howto, icon: 'help', note: tutorialUi.howtoNote },
+  campaign: { label: 'Campaña', icon: 'campaign', note: 'Hitos por época y transiciones.' },
   reports: { label: 'Informes', icon: 'scroll', note: 'Batallas, obras y noticias.' },
   journal: { label: t.journal, icon: 'journal', page: 'journal', note: '' },
   slots: { label: t.games, icon: 'save', page: 'slots', note: '' },
@@ -75,9 +79,9 @@ const app = document.querySelector<HTMLElement>('#app')!
 app.innerHTML = `<div class="game">
   <header class="masthead">
     <div class="brand"><span class="brand-mark">${icon('laurel')}</span><h1>${t.name}</h1></div>
-    <div class="calendar"></div>
-    <div class="resources"></div><div class="objective"></div><div class="honours"></div>
     <div class="tools">${btn(t.settings, 'settings', '', 'icon-button settings-button', 'settings')}</div>
+    <div class="calendar"></div><div class="honours"></div>
+    <div class="resources"></div><div class="objective"></div>
   </header>
   <div class="workspace">
     <section class="stage" aria-label="${t.ariaCity}">
@@ -112,6 +116,7 @@ let slot = saves.selected
 let state: State
 let sheet: { page: string; value: string } | undefined
 let advance: { count: number; stops: Stop[] } | undefined
+let newGameArmed = false
 let running = false
 let ready = false
 let cancelFast = false
@@ -134,6 +139,7 @@ game.dataset.theme = dark ? 'dark' : 'light'
 const tipStore = browserStore()
 const tipBox = get('.sheet-tip')
 let tipPage: string | undefined
+get('.toast').addEventListener('click', hideToast)
 const tutorial = createTutorial({ root: game, before: () => { if (dialog.open) close() } })
 
 /** Consejo de primera visita: se pinta arriba de la hoja la primera vez que se abre cada página registrada. */
@@ -169,6 +175,11 @@ async function loadScene() {
 }
 void loadScene()
 
+function hideToast() {
+  clearTimeout(toastTimer)
+  get('.toast').hidden = true
+  dialog.classList.remove('has-toast')
+}
 function toast(message: string, kind: 'info' | 'ok' | 'error' = 'info') {
   const box = get('.toast')
   const host = dialog.open ? dialog : game
@@ -180,8 +191,10 @@ function toast(message: string, kind: 'info' | 'ok' | 'error' = 'info') {
   box.classList.remove('in')
   void box.offsetWidth
   box.classList.add('in')
+  // Dentro de una hoja el aviso no tapa el final del texto: la hoja reserva su altura mientras dura (y un toque lo cierra).
+  dialog.classList.toggle('has-toast', host === dialog)
   clearTimeout(toastTimer)
-  toastTimer = setTimeout(() => { box.hidden = true }, 4300)
+  toastTimer = setTimeout(hideToast, kind === 'error' ? 6000 : 3600)
 }
 
 function updateNav() {
@@ -209,26 +222,24 @@ function render(paintSheet = true) {
   const mission = (state.systems.senate as SenateState | undefined)?.mission
   const quarry = state.buildings.find(b => b.kind === 'quarry')
   const forum = state.buildings.find(b => b.kind === 'forum')!
-  get('.objective').innerHTML = mission
-    ? btn(`<strong>Misión del Senado</strong><span>${goalText(mission.goal)} · hasta ${t.monthless(mission.deadline)}</span>`, 'senate', 'state', 'objective-chip', 'senate')
-    : !quarry ? btn('<strong>Primer objetivo</strong><span>Construye una cantera</span>', 'catalog', 'quarry', 'objective-chip', 'build')
+  // La misión del Senado se suma al objetivo principal; no lo sustituye.
+  const missionChip = mission
+    ? btn(`<strong>Misión del Senado</strong><span>${goalText(mission.goal)} · hasta ${t.monthless(mission.deadline)}</span>`, 'senate', 'state', 'objective-chip mission', 'senate')
+    : ''
+  get('.objective').innerHTML = (!quarry ? btn('<strong>Primer objetivo</strong><span>Construye una cantera</span>', 'catalog', 'quarry', 'objective-chip', 'quarry')
     : forum.level < 2 ? btn(`<strong>Próximo objetivo</strong><span>Mejora el Foro · ${num(state.people)} / ${num(rules.forumSecondLevelPopulation)} habitantes</span>`, 'building', String(forum.id), 'objective-chip', 'city')
-    : btn('<strong>Objetivo de Roma</strong><span>Prospera y llega al 476 d. C.</span>', 'howto', '', 'objective-chip', 'laurel')
+    : btn('<strong>Objetivo de Roma</strong><span>Prospera y llega al 476 d. C.</span>', 'howto', '', 'objective-chip', 'objective')) + missionChip
   const report = state.journal.at(-1)
-  get('.calendar').innerHTML = btn(`<strong>${t.monthless(state.year)}</strong><small>${eraText[eraOf(state.year)]}</small>`, 'metric', 'year', 'calendar-button', 'time')
-  get('.resources').innerHTML = resources.map(r => btn(
-    `<small class="sr">${resourceText[r]}</small><strong>${num(state.stock[r])}</strong><em class="${(report?.delta[r] ?? 0) < 0 ? 'negative' : 'positive'}">${report ? delta(report.delta[r]) : t.none}</em>`,
-    'metric', r, 'resource', r)).join('') + btn(
-      `<small class="sr">${t.happiness}</small><strong>${percent(morale(state).score)}</strong>`,
-      'metric', 'happiness', 'resource', 'happy')
+  get('.calendar').innerHTML = calendarHtml(state)
+  get('.resources').innerHTML = resourcesHtml(state, report?.delta)
   get('.honours').innerHTML = honoursHtml(state)
-  get('.floaters').innerHTML = floatHtml(state, !!uiView.chipOpen)
+  get('.floaters').innerHTML = floatHtml(state, !!uiView.chipOpen) + threatChipHtml(state)
   get('.inspector').innerHTML = overview(state)
   get('.queue-bar').innerHTML = queueBar(state)
-  const end = report?.year === rules.lastYear
-  get('.dock-turns').innerHTML = end ? `<div class="notice">${t.finished}</div>` : state.revolt ?
+  const over = gameEnded(state)
+  get('.dock-turns').innerHTML = over ? gameOverDock(endState(endFacts(state)) === 'defeat') : state.revolt ?
     btn(t.revolt, 'revolt', '', 'primary', 'alert') :
-    `${btn(`${t.fast}<small>${t.fastNote(state.fastLimit)}</small>`, 'fast', '', 'fast-turn', 'fast')}${btn(t.end, 'end', '', 'primary end-turn', 'flag')}`
+    `${btn(`${t.fast}<small>${t.fastNote(state.fastLimit)}</small>`, 'fast', '', 'fast-turn', 'fast')}${btn(t.end, 'end', '', 'primary end-turn', 'nextYear')}`
   for (const button of get('.dock-turns').querySelectorAll('button')) button.disabled = running
   scene?.update(state)
   if (paintSheet && sheet && dialog.open) renderSheet()
@@ -275,7 +286,7 @@ function renderSheet() {
     queues: ['Colas', () => queuesPanel(state)],
     catalog: [t.buildings, () => catalog(state, value)],
     howto: [tutorialUi.howto, () => `<section class="handbook">${handbookSystems.map(([glyph, title, detail]) => `<article class="card"><h3>${icon(glyph)}${title}</h3><p>${detail}</p></article>`).join('')}${handbook.map(([title, detail]) =>
-      `<article class="card"><h3>${title}</h3><p>${detail}</p></article>`).join('')}${btn('Repetir el tutorial guiado', 'replay-tutorial', '', 'quiet', 'info')}</section>`],
+      `<article class="card"><h3>${title}</h3><p>${detail}</p></article>`).join('')}${btn('Repetir el tutorial guiado', 'replay-tutorial', '', 'quiet', 'replay')}</section>`],
     building: [t.details, () => buildingPanel(state, Number(value), confirm)],
     taxes: [t.taxation, () => taxes(state)],
     journal: [t.journal, () => {
@@ -303,7 +314,7 @@ function renderSheet() {
   if (unmount) { unmount(); unmount = undefined }
   dialogBody.innerHTML = body()
   if (registered?.mount) unmount = registered.mount(dialogBody, state, value, ui(), applyPage)
-  if (page === 'export') dialogBody.querySelector('textarea')!.value = encode(slots.get(Number(value) as Slot)!)
+  if (page === 'export') dialogBody.querySelector('textarea')!.value = encodePretty(slots.get(Number(value) as Slot)!)
   sheetScroll.scrollTop = scroll
   get<HTMLButtonElement>('.close-button').disabled = !!playbackActive()
 }
@@ -346,11 +357,13 @@ function selectPlot(plot: Plot) {
   if (b) open('building', String(b.id))
 }
 
-async function turn(fast: boolean) {
+async function turn(fast: boolean, confirmed = false) {
   if (!ready || running) return
+  if (gameEnded(state)) { open('ending'); return }
   if (state.revolt) { open('revolt'); return }
   const unresolvedEvent = pendingDecisions(state).find(decision => decision.page === 'event' || decision.page === 'campaign-step')
   if (unresolvedEvent) { open(unresolvedEvent.page, unresolvedEvent.value); return }
+  if (!confirmed && atTheGates(state).length) { open('year-confirm', fast ? 'fast' : 'end'); return }
   advance = undefined
   close()
   running = true
@@ -371,6 +384,7 @@ async function turn(fast: boolean) {
       }
       await pending
       if (!fast) break
+      if (gameEnded(state)) { advance = { count, stops: [{ kind: 'end' }] }; break }
       const report = state.journal.at(-1)!
       const decisions = pendingDecisions(state).filter(d => d.page !== 'heroes')
       const stops = fastStop(report, count, state.fastLimit, { reasons: defaultFastReasons, before: previous, after: state })
@@ -386,7 +400,8 @@ async function turn(fast: boolean) {
     render()
   }
   // Novedades del año: la hoja de avisos sustituye al diario; las decisiones pendientes salen arriba (src/ui/news.ts).
-  if (count) { uiView.news = { stops: advance?.stops ?? [] }; open('news', String(count)) }
+  if (gameEnded(state) && !eventsOf(state).ended) open('ending')
+  else if (count) { uiView.news = { stops: advance?.stops ?? [] }; open('news', String(count)) }
   else if (state.revolt) open('revolt')
   else { const decision = pendingDecisions(state)[0]; if (decision) open(decision.page, decision.value ?? '') }
 }
@@ -405,7 +420,8 @@ function useSlot(target: Slot, next: State, saveNow: boolean) {
   scene?.center()
   if (saveNow) void save()
   render()
-  if (state.revolt) open('revolt')
+  if (gameEnded(state) && !eventsOf(state).ended) open('ending')
+  else if (state.revolt) open('revolt')
   else if (!saveNow && state.journal.length) open('resume')
   offerTutorial()
 }
@@ -453,7 +469,7 @@ app.addEventListener('click', async event => {
       const url = URL.createObjectURL(file)
       const download = document.createElement('a')
       download.href = url
-      download.download = `roma-aeterna-${state.year}.png`
+      download.download = `roma-aeterna-${yearSlug(state.year)}.png`
       download.click()
       setTimeout(() => URL.revokeObjectURL(url), 1000)
       break
@@ -464,6 +480,20 @@ app.addEventListener('click', async event => {
     case 'update-app': applyUpdate(); break
     case 'tip-dismiss': tipPage = undefined; paintTip(); break
     case 'end': void turn(false); break
+    case 'yearc-pass': void turn(value === 'fast', true); break
+    case 'alert-threat': open('threat', value); break
+    case 'alert-map': open('map'); break
+    case 'ending-load': open('slots'); break
+    case 'ending-view': open('ending'); break
+    case 'ending-chronicle': open('journal'); break
+    case 'ending-new': {
+      const free = rules.slots.find(s => !slots.has(s))
+      if (free !== undefined) { useSlot(free, startGame(seed()), true); break }
+      if (newGameArmed) { newGameArmed = false; useSlot(slot, startGame(seed()), true); break }
+      newGameArmed = true
+      toast(endingUi.freshArmed)
+      break
+    }
     case 'fast': void turn(true); break
     case 'work-cancel': apply({ kind: 'cancel-work', id: Number(value) }); break
     case 'work-reorder': {

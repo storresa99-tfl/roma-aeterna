@@ -82,3 +82,4 @@
 .trait.loyalty.t1, .trait.loyalty.t2 { --c: #b3392c; } .trait.loyalty.t3 { --c: #a8741a; } .trait.loyalty.t4, .trait.loyalty.t5 { --c: #2f8f4e; }
 .trait.temper.t1, .trait.temper.t2 { --c: #2f6fb5; } .trait.temper.t3 { --c: #6a7480; } .trait.temper.t4, .trait.temper.t5 { --c: #c0392b; }
 [data-theme="dark"] .trait { background: color-mix(in srgb, var(--c) 18%, #252120); }
+.objective-chip.mission { margin-top: .25rem; }

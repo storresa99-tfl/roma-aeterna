@@ -15,6 +15,8 @@ export type TacticReq = {
   cavalryRatio?: number
   /** Solo contra ciudades amuralladas. */
   walls?: boolean
+  /** Exige tener caballería propia. */
+  ownCavalry?: boolean
 }
 export type TacticData = {
   id: TacticId
@@ -34,7 +36,7 @@ export type TacticData = {
 export const tactics: Record<TacticId, TacticData> = {
   testudo: { id: 'testudo', naval: false, base: true, good: ['charge'], bad: ['ambush'], req: {} },
   triplexAcies: { id: 'triplexAcies', naval: false, base: true, good: ['ambush'], bad: ['phalanx'], req: {} },
-  cavalryFlank: { id: 'cavalryFlank', naval: false, base: true, good: ['phalanx'], bad: ['charge'], req: {} },
+  cavalryFlank: { id: 'cavalryFlank', naval: false, base: true, good: ['phalanx'], bad: ['charge'], req: { ownCavalry: true } },
   feignedRetreat: { id: 'feignedRetreat', naval: false, base: false, good: ['charge'], bad: ['ambush'], risk: { chance: 0.2, mult: 0.8 }, req: { any: ['tactics.feignedRetreat', 'talent.feignedRetreat'] } },
   starvationSiege: { id: 'starvationSiege', naval: false, base: false, good: [], bad: [], siege: true, req: { any: ['siege.circumvallation', 'talent.starvationSiege'], walls: true, era: 1 } },
   nightAssault: { id: 'nightAssault', naval: false, base: false, good: [], bad: [], bonus: 1.2, risk: { chance: 0.3, mult: 0.7 }, req: { any: ['tactics.nightAssault', 'talent.nightAssault'] } },
@@ -80,6 +82,8 @@ export const combat = {
   /** Asedio por hambre: bajas propias y cociente mínimo para que funcione. */
   starvation: { own: [0.01, 0.03], minRatio: 0.5, yearsPerWall: 3 },
   loot: { coins: 0.25, wheat: 0.12, iron: 0.06 },
+  /** Flota que defiende una costa: fracción de la fuerza terrestre de la región, con suelo y techo (una flota no es un ejército). */
+  navalEnemy: { share: 0.12, min: 60, max: 900 },
 } as const
 export type OutcomeId = typeof combat.bands[number]['id']
 
@@ -113,7 +117,7 @@ export type TacticContext = {
   walls: number
   naval: boolean
 }
-export type TacticLock = 'unlock' | 'era' | 'cavalry' | 'walls' | 'forces'
+export type TacticLock = 'unlock' | 'era' | 'cavalry' | 'walls' | 'forces' | 'noCavalry'
 export type TacticAvailability = { id: TacticId; ok: boolean; lock?: TacticLock }
 /** Ids de tecnología y talento que otros sistemas deben conocer. */
 export const requiredIds = [...new Set(Object.values(tactics).flatMap(t => t.req.any ?? []))].sort()
@@ -126,7 +130,8 @@ export function availableTactics(ctx: TacticContext, cavalryOf: (units: Record<s
         : r.era !== undefined && ctx.era < r.era ? 'era'
           : r.walls && ctx.walls <= 0 ? 'walls'
             : r.cavalryRatio !== undefined && cavalryOf(ctx.playerUnits) < Math.max(1, ctx.enemyCavalry) * r.cavalryRatio ? 'cavalry'
-              : undefined
+                : r.ownCavalry && cavalryOf(ctx.playerUnits) <= 0 ? 'noCavalry'
+                  : undefined
     return { id, ok: !lock, lock }
   })
 }

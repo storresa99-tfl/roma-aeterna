@@ -30,7 +30,7 @@
 
 .research-list, .research-queue { display: grid; gap: .6rem; margin: 0; padding: 0; list-style: none; }
 .research-card { display: grid; gap: .45rem; }
-.research-card[data-state="locked"] { opacity: .78; }
+.research-card[data-state="locked"] { background: var(--subtle); border-style: dashed; }
 .research-card[data-state="done"] { border-color: var(--benefit); }
 .research-card p { margin: 0; }
 .research-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: .6rem; }

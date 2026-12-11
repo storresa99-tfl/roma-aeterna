@@ -4,10 +4,10 @@ import { slotNumber } from '../data/layout'
 import { resources, rules, taxBands, type Resource } from '../data/rules'
 import { buildingText, districtText, eraText, errors, resourceText, t, taxText } from '../data/text'
 import { gateText, groupText, unlockText } from '../data/text-buildings'
-import { copyLimit, cost, duration, forumLevel, gate, nextSlot, negotiationCost, requirements, salvage, workError, activeWorkCount, workEta, builderCount, buildingMaintenance } from '../game/city'
+import { copyLimit, cost, duration, forumLevel, gate, nextSlot, negotiationCost, requirements, salvage, workError, activeWorkCount, workEta, builderCount, buildingMaintenance, storageBonus } from '../game/city'
 import type { Slot, State, Stop, YearReport } from '../game/types'
 import { emptyArmy, upkeep as armyUpkeep, type ArmyState } from '../game/army'
-import { economy, eraOf, happinessFactor, populationForecast } from '../game/year'
+import { economy, eraOf, happinessFactor, populationForecast, soldierUpkeep } from '../game/year'
 import './windows.css'
 import './buildings.css'
 import { buildingArt } from './building-art'
@@ -21,12 +21,12 @@ export const buildingIcon: Record<BuildingKind, Icon> = {
   temple: 'temple', statue: 'statue', port: 'ship', baths: 'baths', aqueduct: 'aqueduct',
 }
 const w = {
-  gain: 'Ganancia', stateOk: 'Cubierto', locked: 'Bloqueado', copies: 'Copias', size: 'Tamaño', tabInfo: 'Ficha', tabManage: 'Gestión',
+  gain: 'Ganancia', stateOk: 'Cubierto', locked: 'Bloqueado', maxCopies: 'Máximo de copias', copies: 'Copias', size: 'Tamaño', tabInfo: 'Ficha', tabManage: 'Gestión',
   toLevel: (n: number) => `${t.upgrade} a nivel ${n}`, free: 'Constructor libre', needForum: 'Foro',
   noUpgrade: 'Este edificio ha alcanzado el nivel máximo.', have: 'Tienes', short: 'Falta',
 } as const
 const up = {
-  buildings: 'Mantenimiento de edificios', militia: 'Milicia de Roma', army: 'Ejército y tropas nuevas', total: 'Mantenimiento total',
+  buildings: 'Mantenimiento de edificios', admin: 'Administración y gastos del Estado', militia: 'Milicia de Roma', army: 'Ejército y tropas nuevas', total: 'Mantenimiento total',
   people: 'Trigo de la población', troops: 'Trigo de las tropas',
   coinsNote: (perSoldier: number) => `Cada edificio cuesta denarios todos los años según su nivel, y cada soldado ${num(perSoldier)} denarios más algo de trigo. Se descuenta solo al resolver el año.`,
   wheatNote: 'La población y los soldados comen trigo todos los años. Si falta, hay hambruna y baja la felicidad.',
@@ -38,11 +38,12 @@ function upkeepSplit(state: State, e: ReturnType<typeof economy>) {
   const units = armyUpkeep(armySlice, e.mods)
   const buildingsCoins = Math.round(state.buildings.reduce((n, b) => n + buildings[b.kind].maintenance * b.level, 0) * k)
   const militia = state.warriors + state.cavalry + state.garrison
-  const militiaCoins = Math.min(Math.max(0, e.upkeep - buildingsCoins), Math.round(militia * rules.upkeepPerSoldier * k))
-  const crewCoins = Math.max(0, e.upkeep - buildingsCoins - militiaCoins)
+  const adminCoins = Math.min(Math.max(0, e.upkeep - buildingsCoins), Math.round(e.administration * k))
+  const militiaCoins = Math.min(Math.max(0, e.upkeep - buildingsCoins - adminCoins), Math.round(militia * soldierUpkeep(state.year) * k))
+  const crewCoins = Math.max(0, e.upkeep - buildingsCoins - adminCoins - militiaCoins)
   const peopleGrain = Math.min(e.grain, Math.ceil(state.people * rules.grainPerPerson))
   return {
-    units, buildingsCoins, militiaCoins, armyCoins: crewCoins + units.coins, coins: e.upkeep + units.coins,
+    units, buildingsCoins, adminCoins, militiaCoins, armyCoins: crewCoins + units.coins, coins: e.upkeep + units.coins,
     peopleGrain, troopGrain: e.grain - peopleGrain + units.wheat,
   }
 }
@@ -58,6 +59,14 @@ const chips = (cost: Partial<Record<Resource, number>>, stock?: Record<Resource,
 const timeChip = (years: number) => `<span class="chip time"><span class="chip-icon">${icon('time')}</span><b>${t.turns(years)}</b></span>`
 const stat = (ic: Icon, label: string, value: string | number) =>
   `<div class="stat-cell"><span class="stat-icon">${icon(ic)}</span><small>${label}</small><b>${typeof value === 'number' ? num(value) : value}</b></div>`
+
+export type CatalogState = 'ready' | 'poor' | 'locked' | 'maxed'
+const catalogRank: Record<CatalogState, number> = { ready: 0, poor: 1, maxed: 2, locked: 3 }
+/** Orden del catálogo: primero lo que se puede construir ya, luego lo que solo falta juntar, después el máximo de copias y al final lo bloqueado. */
+export function sortCatalog<T extends { kind: string; state: CatalogState }>(items: readonly T[], focus = ''): T[] {
+  return items.map((item, index) => ({ item, index })).sort((a, b) =>
+    Number(b.item.kind === focus) - Number(a.item.kind === focus) || catalogRank[a.item.state] - catalogRank[b.item.state] || a.index - b.index).map(x => x.item)
+}
 
 export function catalog(state: State, focus = '') {
   const forum = state.buildings.find(b => b.kind === 'forum')!
@@ -79,22 +88,24 @@ export function catalog(state: State, focus = '') {
       : error === 'forum' && !g.forum.met ? gateText.forum(g.forum.need)
       : error ? errors[error] : ''
     const poor = error === 'resources' || error === 'builders'
-    const state_ = why ? (poor ? 'poor' : 'locked') : 'ready'
-    return `<article class="catalog-item card ${state_}" data-kind="${kind}">
+    // Cuatro estados distintos: construible · falta algo que se puede juntar · bloqueado (época, requisito, barrio) · máximo de copias.
+    const state_: CatalogState = !why ? 'ready' : poor ? 'poor' : error === 'copies' ? 'maxed' : 'locked'
+    const html = `<article class="catalog-item card ${state_}" data-kind="${kind}" data-state="${state_}">
       <div class="thumb">${buildingArt(kind, 1, buildingText[kind][0])}<span class="thumb-name">${buildingText[kind][0]}</span>
-        ${state_ === 'locked' ? `<span class="lock-badge">${icon('close')}${w.locked}</span>` : ''}</div>
+        ${state_ === 'locked' ? `<span class="lock-badge">${icon('lock')}${w.locked}</span>` : state_ === 'maxed' ? `<span class="lock-badge maxed-badge">${icon('check')}${w.maxCopies}</span>` : ''}</div>
       <div class="item-body"><p class="item-text">${buildingText[kind][1]}</p>
         <p class="item-unlocks"><strong>${gateText.unlocks}:</strong> ${unlockText[kind]}</p>
         ${chips(cost(kind, 1, state), state.stock)}
-        <div class="item-meta"><span>${icon('build')}${used}/${copyLimit(state, kind)}</span><span>${icon('map')}${data.size}×${data.size}</span>${timeChip(duration(kind, 1)).replace('chip time', 'meta-time')}</div>
+        <div class="item-meta"><span>${icon('build')}${used}/${copyLimit(state, kind)}</span><span>${icon('footprint')}${data.size}×${data.size}</span>${timeChip(duration(kind, 1)).replace('chip time', 'meta-time')}</div>
         ${why ? `<p class="blocked">${why}</p>${error === 'copies' ? btn('Consultar el Foro', 'building', String(forum.id), 'quiet') : ''}` : `<button data-action="build" data-value="${kind}" class="quiet place-button primary">${icon('build')}<span>${t.build}</span></button>`}
       </div></article>`
+    return { html, kind, state: state_ }
   }
   const list = (Object.entries(buildings) as [BuildingKind, typeof buildings[BuildingKind]][]).filter(([id]) => id !== 'forum')
   return `${forumHint}${buildingGroups.map(group => {
-    const rows = list.filter(([, data]) => data.group === group).sort(([a], [b]) => Number(b === focus) - Number(a === focus))
+    const rows = sortCatalog(list.filter(([, data]) => data.group === group).map(([id, data]) => item(id, data)), focus)
     return `<section class="catalog-group" data-group="${group}"><header class="catalog-group-head"><h3>${groupText[group][0]}</h3><p>${groupText[group][1]}</p></header>
-      <div class="catalog">${rows.map(([id, data]) => item(id, data)).join('')}</div></section>`
+      <div class="catalog">${rows.map(r => r.html).join('')}</div></section>`
   }).join('')}`
 }
 
@@ -110,18 +121,18 @@ export function buildingPanel(state: State, id: number, confirm: boolean) {
   const name = buildingText[b.kind][0]
   const outIcon: Icon = info.output ? info.output.resource : info.housing ? 'people' : info.defense ? 'wall' : info.storage ? (b.kind === 'forum' ? 'coins' : 'wheat') : 'build'
   const caps = info.storage ? Object.fromEntries(Object.entries(info.storage).map(([k, v]) =>
-    [k, (v ?? 0) * (b.kind === 'forum' ? Math.round(rules.costGrowth ** Math.max(0, b.level - 1)) : b.level)])) : undefined
+    [k, storageBonus(b.kind, v ?? 0, b.level)])) : undefined
   const effectOnly = !info.output && !info.housing && !info.defense && !info.storage
   const mainLabel = effectOnly ? 'Efecto' : info.output ? t.production : info.housing ? t.housing : info.defense ? t.defense : t.caps
   const mainValue = effectOnly ? `${Math.min(b.level, effectCap)}/${effectCap}` : info.output ? `${num(info.output.amount * b.level * e.cover * e.mood.productivity)}`
-    : info.housing ? num(info.housing * b.level) : info.defense ? num(info.defense * b.level) : b.kind === 'forum' ? `×${num(b.level)}` : num((info.storage?.wheat ?? 0) * b.level)
+    : info.housing ? num(info.housing * b.level) : info.defense ? num(info.defense * b.level) : b.kind === 'forum' ? `×${num(Math.round(rules.costGrowth ** (b.level - 1) * 10) / 10)}` : num((info.storage?.wheat ?? 0) * b.level)
   const gain = info.output ? `${num(info.output.amount * b.level)} → ${num(info.output.amount * next)} ${resourceText[info.output.resource]}`
     : info.housing ? `${num(info.housing * b.level)} → ${num(info.housing * next)} ${t.population.toLowerCase()}`
     : info.defense ? `${num(info.defense * b.level)} → ${num(info.defense * next)}`
     : info.storage ? resources.flatMap(r => {
       const current = caps?.[r] ?? 0
       const amount = info.storage?.[r] ?? 0
-      const improved = amount * (b.kind === 'forum' ? Math.round(rules.costGrowth ** (next - 1)) : next)
+      const improved = storageBonus(b.kind, amount, next)
       return amount ? [`${resourceText[r]} ${num(current)} → ${num(improved)}`] : []
     }).join(' · ') : ''
   const nextCost = cost(b.kind, next, state)
@@ -129,19 +140,19 @@ export function buildingPanel(state: State, id: number, confirm: boolean) {
     ...(req ? [row('people', t.population, `${mark(state.people >= req.people)} ${num(state.people)} / ${num(req.people)}`),
       ...req.buildings.map(r => row(buildingIcon[r.kind], buildingText[r.kind][0], `${mark(r.met)} ${t.level} ${r.level}`))]
       : b.kind !== 'forum' ? [row('city', buildingText.forum[0], `${mark(forumLevel(state) >= next)} ${t.level} ${next}`)] : []),
-    row('build', t.builders, `${mark(activeWorkCount(state) < builderCount(state))} ${Math.max(0, builderCount(state) - activeWorkCount(state))} / ${builderCount(state)}`),
+    row('builders', t.builders, `${mark(activeWorkCount(state) < builderCount(state))} ${Math.max(0, builderCount(state) - activeWorkCount(state))} / ${builderCount(state)}`),
   ]
   const upgrade = work ? `<div class="notice work-notice">${icon('build')}<div><strong>${work.waiting ? 'En espera' : t.pending} · ${t.level} ${work.target}</strong>
       <span>${icon('time')} ${t.turns(workEta(state, work))}</span></div></div>`
     : next > rules.buildingLevelLimit ? `<p class="notice">${w.noUpgrade}</p>` : `<section class="upgrade-card">
-      <h4 class="card-title"><span>${icon('arrow')}</span>${w.toLevel(next)}</h4>
+      <h4 class="card-title"><span>${icon('upgrade')}</span>${w.toLevel(next)}</h4>
       ${gain ? `<div class="gain">${icon(outIcon)}<span>${gain}</span></div>` : ''}
       <div class="sub">${t.cost}</div>${chips(nextCost, state.stock)}
       <div class="sub">${t.duration}</div><div class="chips">${timeChip(duration(b.kind, next))}</div>
       <div class="sub">${t.requirements}</div><dl class="rows">${reqRows.join('')}</dl>
-      ${problem ? `<p class="blocked why">${icon('close')}${errors[problem]}</p>` : ''}
+      ${problem ? `<p class="blocked why">${icon('alert')}${errors[problem]}</p>` : ''}
       ${problem ? `<button type="button" class="cta primary" disabled>${icon('build')}<span>${t.upgrade} · ${t.level} ${next}</span></button>`
-        : btn(`${t.upgrade} · ${t.level} ${next}`, 'upgrade', String(id), 'primary cta', 'build')}
+        : btn(`${t.upgrade} · ${t.level} ${next}`, 'upgrade', String(id), 'primary cta', 'upgrade')}
     </section>`
   const tab = (n: string) => `tb${id}-${n}`
   return `<div class="window building-window">
@@ -150,14 +161,14 @@ export function buildingPanel(state: State, id: number, confirm: boolean) {
       <div class="plaque"><span class="kicker">${districtText[b.district]} · ${b.kind === 'wall' ? t.wallRing : `${t.plot} ${slotNumber(b.kind, b)}`}</span><h3>${name}</h3></div></header>
     <p class="flavor">${buildingText[b.kind][1]}</p>
     <div class="stat-strip">
-      ${stat('build', t.level, b.level ? b.level : t.pending)}
+      ${stat('tier', t.level, b.level ? b.level : t.pending)}
       ${stat(outIcon, mainLabel, mainValue)}
       ${stat('people', info.output ? t.required : t.population, info.output ? info.output.workers * b.level : info.housing ? info.housing * b.level : '—')}
-      ${stat('coins', t.maintenance, num(buildingMaintenance(b.kind, b.level)))}
+      ${stat('coins', t.maintenance, buildingMaintenance(b.kind, b.level))}
     </div>
     <div class="tabs">
       <input type="radio" class="tab-r" name="${tab('g')}" id="${tab('up')}" checked><input type="radio" class="tab-r" name="${tab('g')}" id="${tab('info')}"><input type="radio" class="tab-r" name="${tab('g')}" id="${tab('man')}">
-      <div class="tab-bar" role="tablist"><label for="${tab('up')}" class="l-up">${icon('arrow')}${t.upgrade}</label><label for="${tab('info')}" class="l-info">${icon('journal')}${w.tabInfo}</label><label for="${tab('man')}" class="l-man">${icon('settings')}${w.tabManage}</label></div>
+      <div class="tab-bar" role="tablist"><label for="${tab('up')}" class="l-up">${icon('upgrade')}${t.upgrade}</label><label for="${tab('info')}" class="l-info">${icon('info')}${w.tabInfo}</label><label for="${tab('man')}" class="l-man">${icon('settings')}${w.tabManage}</label></div>
       <div class="tab-pane p-up">${upgrade}</div>
       <div class="tab-pane p-info"><p class="item-unlocks">${unlockText[b.kind]}</p><dl class="rows">
         ${info.output ? row(info.output.resource, t.production, `${num(info.output.amount * b.level * e.cover * e.mood.productivity)} ${resourceText[info.output.resource]}`) : ''}
@@ -247,12 +258,12 @@ export function metric(state: State, id: string) {
     line(t.basicProduction, e.base[r]), line(t.productivity, `×${num(e.mood.productivity)}`),
     line(t.coverage, percent(e.cover * 100)), line(t.effective, e.gross[r]),
     r === 'wheat' ? line(up.people, delta(-split.peopleGrain)) + line(up.troops, delta(-split.troopGrain)) + line(t.grainUse, delta(-(e.grain + split.units.wheat))) : '',
-    r === 'coins' ? line(t.taxPreview, e.netTaxes) + line(up.buildings, delta(-split.buildingsCoins)) + line(up.militia, delta(-split.militiaCoins))
+    r === 'coins' ? line(t.taxPreview, e.netTaxes) + line(up.buildings, delta(-split.buildingsCoins)) + line(up.admin, delta(-split.adminCoins)) + line(up.militia, delta(-split.militiaCoins))
       + line(up.army, delta(-split.armyCoins)) + line(up.total, delta(-split.coins)) : '',
     line(t.forecast, delta(Math.max(0, Math.min(e.caps[r], state.stock[r] + forecastNet)) - state.stock[r])),
     last?.wasted[r] ? line(t.spoil, last.wasted[r]) : '',
     last?.unmet[r] ? line(t.shortage, last.unmet[r]) : '',
-  ]) + (r === 'coins' ? `<p class="notice">${up.coinsNote(rules.upkeepPerSoldier)}</p>` : r === 'wheat' ? `<p class="notice">${up.wheatNote}</p>` : '')
+  ]) + (r === 'coins' ? `<p class="notice">${up.coinsNote(soldierUpkeep(state.year))}</p>` : r === 'wheat' ? `<p class="notice">${up.wheatNote}</p>` : '')
 }
 
 function yearEntry(report: YearReport) {
@@ -294,9 +305,9 @@ export function slotPanel(states: Map<Slot, State>, selected: Slot) {
 export function revolt(state: State) {
   return `<p>${t.revoltDetail}</p>
     <div class="card revolt-choices">
-      ${btn(`${t.negotiate} · ${negotiationCost(state)} ${resourceText.coins}`, 'resolve', 'negotiate', 'primary')}
-      ${btn(`${t.repress} · ${rules.repressionLoss} ${t.warriors.toLowerCase()}`, 'resolve', 'repress', 'quiet')}
-      ${btn(`${t.concede} · ${rules.concessionCost} ${t.influence.toLowerCase()}`, 'resolve', 'concede', 'quiet')}
+      ${btn(`${t.negotiate} · ${num(negotiationCost(state))} ${resourceText.coins}`, 'resolve', 'negotiate', 'primary')}
+      ${btn(`${t.repress} · ${num(rules.repressionLoss)} ${t.warriors.toLowerCase()}`, 'resolve', 'repress', 'quiet')}
+      ${btn(`${t.concede} · ${num(rules.concessionCost)} ${t.influence.toLowerCase()}`, 'resolve', 'concede', 'quiet')}
       ${breakdown([line(resourceText.coins, state.stock.coins), line(t.warriors, state.warriors), line(t.influence, state.influence)])}
     </div>`
 }

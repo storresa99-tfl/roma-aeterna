@@ -295,7 +295,7 @@ describe('ejército, mantenimiento y reclutamiento', () => {
     expect(ids(caps)).toEqual(['curiaWarrior', 'celeres', 'slinger'])
     expect(ids({ era: 1, buildings: { barracks: 3, stables: 2, range: 2 }, techs: ['military.maniple'] })).toEqual(['manipularLegion', 'equites', 'velites', 'servianLevy'])
     expect(requiredIds.buildings).toEqual(['barracks', 'range', 'shipyard', 'siegeWorkshop', 'stables'])
-    expect(requiredIds.techs).toContain('naval.corvus')
+    expect(requiredIds.techs).toContain('naval.shipbuilding')
     expect(Object.values(units).filter(u => u.category === 'naval').map(u => u.id)).toEqual(['bireme', 'trireme', 'quinquereme', 'liburna'])
     expect(defaultUnit('infantry', 3)?.id).toBe('cohortLegionary')
     for (let era = 0; era <= 6; era++) for (const c of ['infantry', 'cavalry', 'ranged'] as const) expect(defaultUnit(c, era as 0)).toBeDefined()

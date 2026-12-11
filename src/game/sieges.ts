@@ -1,6 +1,6 @@
 import { applyLosses, armyPower, countUnits, orderForce, type ArmyState, type Force } from './army'
 import type { Chronicle, RegionId, YearContext } from './contracts'
-import { distance, type WorldState } from './world'
+import { campaignUnit, distance, worldRules, type WorldState } from './world'
 import { units } from '../data/units'
 import { regions } from '../data/regions'
 import { regionName } from '../data/text-world'
@@ -31,8 +31,22 @@ export function startSiege(current: SiegeState, army: ArmyState, world: WorldSta
   return { slice: { active: [...current.active, siege] }, army: order.slice, siege }
 }
 
+/** Forraje anual del cerco: aparte del mantenimiento normal, cada soldado consume trigo de los depósitos que lo abastecen. */
+export const siegeRules = {
+  forage: 0.5, forageBase: 15,
+  /** Víveres (%) que pierde la plaza al año, por método, con ritmo 1. */
+  drain: { blockade: 34, mine: 12 },
+  /** Brecha (%) que abre al año, por método, con ritmo 1 (más una parte por máquina). */
+  breach: { blockade: 5, mine: 26 },
+  pace: { min: 0.4, max: 2.5 },
+} as const
 export function siegeCost(force: Force, siege: Siege) {
-  return { wheat: 12 + Math.ceil(countUnits(force.units) * 0.2), wood: siege.method === 'mine' ? 8 + Math.ceil(engines(force) * 0.5) : 0 }
+  return { wheat: siegeRules.forageBase + Math.ceil(countUnits(force.units) * siegeRules.forage), wood: siege.method === 'mine' ? 8 + Math.ceil(engines(force) * 0.5) : 0 }
+}
+/** Ritmo del cerco: fuerza del sitiador frente a la de la plaza, las dos en puntos de campaña (la plaza ya con su muralla). */
+export function siegePace(power: number, regionStrength: number, target: RegionId, year: number) {
+  const rival = Math.max(1, regionStrength * campaignUnit(year) * worldRules.terrain[regions[target].terrain])
+  return Math.min(siegeRules.pace.max, Math.max(siegeRules.pace.min, power / rival))
 }
 
 export function advanceSieges(ctx: YearContext, slice: SiegeState, army: ArmyState, world: WorldState) {
@@ -56,10 +70,9 @@ export function advanceSieges(ctx: YearContext, slice: SiegeState, army: ArmySta
     stock.wood -= cost.wood
     const support = engines(force)
     const power = armyPower(force.units, ctx.mods)
-    const rival = world.regions[siege.target].strength
-    const pace = Math.min(1.5, Math.max(0.65, power / Math.max(1, rival * 6)))
-    const supplies = Math.max(0, siege.supplies - Math.round((siege.method === 'blockade' ? 32 : 12) * pace))
-    const breach = Math.min(100, siege.breach + Math.round((siege.method === 'mine' ? 24 + Math.min(16, 2 * support) : 5) * pace))
+    const pace = siegePace(power, world.regions[siege.target].strength, siege.target, ctx.year)
+    const supplies = Math.max(0, siege.supplies - Math.round(siegeRules.drain[siege.method] * pace))
+    const breach = Math.min(100, siege.breach + Math.round((siegeRules.breach[siege.method] + (siege.method === 'mine' ? Math.min(16, 2 * support) : 0)) * pace))
     if (supplies > 0 && ctx.roll() < 0.22) {
       const losses = Object.fromEntries(Object.entries(force.units).map(([id, n]) => [id, Math.min(n, Math.ceil(n * 0.035))]))
       army = applyLosses(army, force.id, losses, -4)

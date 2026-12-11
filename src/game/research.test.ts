@@ -194,7 +194,8 @@ describe('efectos', () => {
     const unlocks = researchUnlocks(done(['collegeOfPontiffs', 2], ['serviusPhalanx', 1], ['manipularLegion', 1]))
     expect(unlocks.buildings).toEqual(['temple'])
     expect(unlocks.units).toEqual(['phalanx', 'hastatus', 'princeps', 'triarius'])
-    expect(unlocks.tactics).toEqual(['testudo'])
+    expect(unlocks.tactics).toEqual([]) // las tácticas base ya se tienen: la Academia no las anuncia
+    expect(researchUnlocks(done(['exploratores', 1])).tactics).toEqual(['nightAssault'])
   })
 })
 

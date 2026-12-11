@@ -52,10 +52,18 @@ export const subjectRules = {
   tributeLevels: [{ rate: 0.5, loyalty: 1 }, { rate: 1, loyalty: 0 }, { rate: 1.6, loyalty: -3 }],
   baseTribute: 40,
   loyalty: {
-    garrisonOk: 2, garrisonShort: 8, timeMax: 20, timePerYear: 0.05, governor: 3, corrupt: -2, local: 0.7, localMax: 3, overextended: -1.5,
+    garrisonOk: 2, garrisonShort: 8,
+    /** Hasta este cociente de guarnición no hay castigo; por debajo crece hasta `garrisonShort`. */
+    garrisonTolerance: 0.6,
+    /** Años de pacificación tras someter una plaza, y fracción del castigo por guarnición corta que se aplica durante ellos. */
+    pacifyYears: 8, pacifyFactor: 0.35, timeMax: 20, timePerYear: 0.05, governor: 3, corrupt: -2, local: 0.7, localMax: 3, overextended: -1.5,
     revoltBelow: 25, revoltBase: 0.08, revoltPerPoint: 0.012, revoltGarrisonFactor: 0.5,
   },
   corruption: 0.15,
+  /** Parte de los soldados de regiones vecinas y de la guarnición de Roma que cuenta como guarnición local. */
+  nearShare: 0.5, homeShare: 0.3,
+  /** La guarnición de Roma cubre como mucho esta fracción de lo que pide cada ciudad: el resto exige tropas allí. */
+  homeCap: 0.5,
   rebelTroops: 1.5, minRebelTroops: 20,
 } as const
 
@@ -106,6 +114,11 @@ const find = (slice: SubjectsState, region: RegionId) => slice.cities.find(c => 
 const patch = (slice: SubjectsState, region: RegionId, change: Partial<Subject>): SubjectsState =>
   ({ ...slice, cities: slice.cities.map(c => c.region === region ? { ...c, ...change } : c) })
 export const nextStatus = (status: SubjectStatus): SubjectStatus | undefined => statusOrder[statusOrder.indexOf(status) + 1]
+/** Soldados que pide una plaza de la fuerza dada (los mismos datos que usa `subjectFacts`). */
+export const requiredGarrison = (strength: number, status: SubjectStatus, romanization = 0, share = 0.06) =>
+  Math.max(5, Math.round(strength * share * rules.status[status].garrison * (1 - romanization / 250)))
+/** ¿Sigue la plaza en pacificación (castigo suave por guarnición corta)? */
+export const pacifying = (city: Pick<Subject, 'years'>) => city.years < rules.loyalty.pacifyYears
 export const garrisonRatio = (facts: SubjectsFacts, region: RegionId) => {
   const g = facts.garrisons[region]
   return g && g.required > 0 ? g.present / g.required : 1
@@ -189,7 +202,8 @@ export function loyaltyChange(city: Subject, facts: SubjectsFacts, overextended 
   const gov = city.governor ? facts.governors?.[city.governor] : undefined
   const parts = {
     status: rules.status[city.status].drift,
-    garrison: ratio >= 1 ? l.garrisonOk : -(1 - ratio) * l.garrisonShort,
+    garrison: ratio >= 1 ? l.garrisonOk : ratio >= l.garrisonTolerance ? 0
+      : -((l.garrisonTolerance - ratio) / l.garrisonTolerance) * l.garrisonShort * (pacifying(city) ? l.pacifyFactor : 1),
     time: Math.min(city.years, l.timeMax) * l.timePerYear,
     tribute: rules.tributeLevels[city.tribute].loyalty,
     governor: gov ? gov.skill * l.governor + (gov.corrupt ? l.corrupt : 0) : 0,
@@ -249,6 +263,11 @@ export function resolveSubjectsYear(ctx: YearContext, slice: SubjectsState, fact
     for (const [k, v] of Object.entries(region?.yield ?? {}) as [keyof Stock, number][])
       stock[k] = (stock[k] ?? 0) + Math.round(v * rules.status[city.status].passive)
     city.loyalty = clamp(city.loyalty + loyaltyChange(city, facts, overextended).total)
+    const short = garrisonRatio(facts, city.region)
+    if (short < rules.loyalty.garrisonTolerance && original.loyalty >= 45 && city.loyalty < 45) {
+      const g = facts.garrisons[city.region]
+      chronicle.push({ text: tt.garrisonShort(city.region, Math.max(1, (g?.required ?? 0) - (g?.present ?? 0))), tone: 'bad' })
+    }
     if (t.corrupt) chronicle.push({ text: tt.corrupt(city.region, t.corrupt), tone: 'bad' })
     if (city.upgrade) {
       const years = city.upgrade.years - 1

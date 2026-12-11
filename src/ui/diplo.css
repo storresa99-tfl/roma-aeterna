@@ -183,3 +183,8 @@
 .dip-history { padding: .5rem .75rem; }
 .dip-history summary { min-height: 44px; align-content: center; cursor: pointer; }
 .dip-history ol { margin: 0; padding-inline-start: 1.4rem; }
+
+/* Accion no disponible: el motivo se ve en la ficha (sin depender de `title`). */
+.diplo .tile.off { opacity: 1; background: var(--subtle); border-style: dashed; border-color: var(--line); }
+.diplo .tile.off .tl, .diplo .tile.off .di svg { opacity: .55; }
+.diplo .tile .why-off { display: block; font-size: .72rem; line-height: 1.2; font-weight: 600; color: var(--muted); padding: 0 .2rem; overflow-wrap: anywhere; }

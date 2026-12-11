@@ -28,7 +28,8 @@ export const heroUi = {
   needStatue: 'Necesitas una Estatua para reclutar.',
   recruit: 'Reclutar', revive: 'Resucitar', lack: (n: number) => `Te faltan ${n} de gloria.`, cost: (n: number) => `${n} de gloria`,
   service: 'A tu servicio', available: 'Esperan en Roma', fallen: 'Caídos', revivable: 'Pueden volver', empty: 'Nadie espera ahora. Llegarán nuevos personajes con las épocas.',
-  noService: 'Todavía no sirve ningún héroe. Recluta uno cuando tengas una Estatua.',
+  noService: 'Todavía no sirve ningún héroe. Recluta uno entre los que esperan en Roma.',
+  noServiceStatue: 'Todavía no sirve ningún héroe. Recluta uno cuando tengas una Estatua.',
   level: 'Nivel', xp: 'Experiencia', maxLevel: 'Nivel máximo',
   roles: { general: 'General', governor: 'Gobernador', magistrate: 'Magistrado', idle: 'Reserva' },
   roleHint: {

@@ -8,7 +8,8 @@ import {
 } from '../game/subjects'
 import type { Stock } from '../data/rules'
 import { loyaltyText, regionLabel, statusText, subjectErrors, tributeText, tt } from '../data/text-trade'
-import { breakdown, line, num, percent, res } from './format'
+import { conquestUi as cu } from '../data/text-conquest'
+import { breakdown, btn, line, num, percent, res } from './format'
 
 export type Hero = { id: string; name: string }
 export type SubjectsView = {
@@ -48,6 +49,10 @@ export function culturePanel(view: SubjectsView) {
     <p class="subjects-meta">${tt.cultureProgress}: ${num(Math.round(c.into))} / ${num(c.needed)}</p></section>`
 }
 
+/** Aviso de guarnición corta y atajos para dejar tropas (la acción la atiende la hoja `settle`). */
+const garrisonActions = (region: RegionId, missing: number) => `<div class="subject-garrison">
+  <p class="blocked">${cu.warnRegion(missing)}</p>
+  <div class="button-row">${btn(cu.leave(missing), 'garrison-leave', `${region}/${missing}`, 'quiet', 'shield')}${btn(cu.send(missing), 'garrison-send', `${region}/${missing}`, 'quiet', 'army')}${btn('Elegir…', 'settle-garrison', region, 'quiet', 'provinces')}</div></div>`
 function cityCard(view: SubjectsView, city: Subject) {
   const { facts, wallet } = view
   const g = facts.garrisons[city.region]
@@ -74,6 +79,7 @@ function cityCard(view: SubjectsView, city: Subject) {
       passive ? line(tt.passive, passive) : '',
       risk > 0 ? line(tt.revoltRisk, `<span class="loss">${percent(Math.round(risk * 100))}</span>`) : '',
     ])}
+    ${g && g.present < g.required ? garrisonActions(city.region, g.required - g.present) : ''}
     <details class="subject-why"><summary>${tt.loyalty}</summary>${breakdown((Object.entries(change.parts) as [keyof typeof loyaltyText, number][])
       .filter(([, v]) => v).map(([k, v]) => line(loyaltyText[k], `${v > 0 ? '+' : '−'}${num(Math.round(Math.abs(v) * 10) / 10)}`)))}</details>
     <div class="subject-tribute" role="group" aria-label="${tt.tribute}">${([0, 1, 2] as TributeLevel[]).map(level =>

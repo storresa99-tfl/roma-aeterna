@@ -5,7 +5,7 @@ import { startGame } from '../game/city'
 import { decode, encode } from '../game/save'
 import { advanceSieges, siegeOf, type SiegeState } from '../game/sieges'
 import { reportsOf } from './reports'
-import { pageForAction, withSlice, type UiContext } from './registry'
+import { pageById, pageForAction, withSlice, type UiContext } from './registry'
 import { campaignSieges } from './sieges'
 import { syncSubjects } from './trade'
 import { worldOf } from './world'
@@ -35,11 +35,15 @@ describe('asedios en campaña', () => {
     state = withSlice(withSlice(state, 'sieges', ripe), 'army', next.army)
     expect(click('siege-assault', 'latium', state)?.open?.page).toBe('battle')
     expect(ui.view.battleRequest).toMatchObject({ force: troops.id, walls: 1 })
-    const after = click('siege-surrender', 'latium', state)!.state!
+    const surrender = click('siege-surrender', 'latium', state)!
+    expect(surrender.open).toEqual({ page: 'settle', value: 'latium' }) // la rendición ofrece las mismas salidas que una victoria
+    expect(worldOf(surrender.state!).regions.latium.owner).not.toBe('rome')
+    expect(worldOf(surrender.state!).settling?.[0]).toMatchObject({ region: 'latium', via: 'siege' })
+    const after = pageById('settle')!.click!('settle-choose', 'latium/ally', surrender.state!, ui, {} as HTMLElement)!.state!
     expect(worldOf(after).regions.latium).toMatchObject({ owner: 'rome', status: 'ally' })
     expect(syncSubjects(after).cities.find(city => city.region === 'latium')?.status).toBe('ally')
     expect(campaignSieges(after).active).toEqual([])
     expect((after.systems.army as ArmyState).armies[0]).toMatchObject({ location: 'latium', orders: 'stay' })
-    expect(reportsOf(after).items.some(report => report.detail?.includes('aliada'))).toBe(true)
+    expect(reportsOf(after).items.some(report => report.detail?.includes('se rinde'))).toBe(true)
   })
 })

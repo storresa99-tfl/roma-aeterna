@@ -27,7 +27,7 @@ export function settingsPanel(view: SettingsView): string {
     <label class="control">${settingsText.fastLimit} <input type="number" inputmode="numeric" min="1" max="${view.fastMax}" value="${view.fastLimit}" data-change="limit"></label>
     <label class="control check-control">${settingsText.saver} <input type="checkbox" data-change="saver" ${view.saver ? 'checked' : ''}></label>
     <p class="settings-note">${settingsText.saverNote}</p>
-    ${view.photo ? btn('Modo foto', 'photo-mode', '', 'quiet', 'target') : ''}
+    ${view.photo ? btn('Modo foto', 'photo-mode', '', 'quiet', 'camera') : ''}
     <section class="settings-app" aria-label="${settingsText.app}">
       <h3>${icon('download')}${settingsText.app}</h3>
       <p class="settings-note">${installText[state]}</p>

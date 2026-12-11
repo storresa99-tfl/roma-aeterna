@@ -18,7 +18,10 @@ const stock = (value: unknown, signed = false) => object(value) &&
   resources.every(r => int(value[r], signed ? -Number.MAX_SAFE_INTEGER : 0))
 const buildingKind = (value: unknown) => typeof value === 'string' && Object.hasOwn(buildings, value)
 
-export const encode = (state: State) => JSON.stringify({ version, state }, null, 2)
+/** Guardado interno: JSON compacto (sin sangrías; en la época 6 pasa de 1,4 MB a menos de la mitad). */
+export const encode = (state: State) => JSON.stringify({ version, state })
+/** Exportación para el jugador: la misma partida, con sangrías para poder leerla. `decode` admite ambas. */
+export const encodePretty = (state: State) => JSON.stringify({ version, state }, null, 2)
 
 function report(value: unknown) {
   return object(value) && year(value.year) && stock(value.gross) && stock(value.delta, true) &&

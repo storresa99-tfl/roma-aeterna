@@ -6,7 +6,7 @@ import { campaignUi as ui } from '../data/text-campaign'
 import { openGoals } from '../game/campaign'
 import type { SenateState } from '../game/senate'
 import type { State } from '../game/types'
-import { bar, num } from './format'
+import { bar, compact, num } from './format'
 import { icon } from './icons'
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
@@ -15,7 +15,7 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 export const honoursHtml = (state: State) => ['glory', 'influence'].map(kind => {
   const value = kind === 'glory' ? state.glory : state.influence
   const label = kind === 'glory' ? ui.chips.glory : ui.chips.influence
-  return `<button type="button" class="honour-chip res-${kind}" data-action="honour-open" data-value="${kind}" aria-label="${label}: ${num(value)}" title="${label}">${icon(kind as 'glory')}<strong>${num(value)}</strong></button>`
+  return `<button type="button" class="honour-chip res-${kind}" data-action="honour-open" data-value="${kind}" aria-label="${label}: ${num(value)}" title="${label}: ${num(value)}">${icon(kind as 'glory')}<span><strong>${compact(value)}</strong><small>${label}</small></span></button>`
 }).join('')
 
 export type ChipItem = { title: string; hint?: string; ratio?: number; action: string; value: string; mission?: boolean }
@@ -34,6 +34,6 @@ export function goalChipHtml(state: State, open: boolean) {
   const list = items.map(i => `<li><button type="button" class="goal-chip-item${i.mission ? ' mission' : ''}" data-action="${i.action}" data-value="${i.value}">
     <b>${esc(i.title)}</b>${i.ratio !== undefined && i.ratio > 0 ? bar(i.ratio * 100, 'red') : ''}${i.hint ? `<small>${esc(i.hint)}</small>` : ''}</button></li>`).join('')
   return `<div class="goal-chip${open ? ' open' : ''}">
-    <button type="button" class="goal-chip-head" data-action="chip-toggle" aria-expanded="${open}" aria-label="${open ? ui.chipClose : ui.chipOpen}">${icon('flag')}<span>${ui.chipTitle} <b>${items.length}</b></span></button>
+    <button type="button" class="goal-chip-head" data-action="chip-toggle" aria-expanded="${open}" aria-label="${open ? ui.chipClose : ui.chipOpen}">${icon('objective')}<span>${ui.chipTitle} <b>${items.length}</b></span></button>
     <ul class="goal-chip-list">${list || `<li class="news-quiet">${ui.chipEmpty}</li>`}</ul></div>`
 }

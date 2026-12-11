@@ -99,7 +99,7 @@ export const outcomeText: Record<OutcomeId, [title: string, subtitle: string]> =
 export const orderText: Record<string, string> = { stay: 'En guarnición', march: 'En marcha', siege: 'En asedio', patrol: 'De patrulla' }
 export const lockText: Record<TacticLock, string> = {
   unlock: 'Requiere tecnología o talento', era: 'Aún no disponible en esta época', cavalry: 'Requiere superioridad de caballería',
-  walls: 'Solo contra ciudades amuralladas', forces: 'No hay fuerzas adecuadas',
+  walls: 'Solo contra ciudades amuralladas', forces: 'No hay fuerzas adecuadas', noCavalry: 'Necesitas caballería propia',
 }
 export const errorText: Record<string, string> = {
   unknown: 'Unidad desconocida', count: 'Cantidad no válida', building: 'Falta el edificio necesario', tech: 'Falta la tecnología necesaria',

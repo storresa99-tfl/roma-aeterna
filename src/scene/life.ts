@@ -39,6 +39,9 @@ function along(path: Path, s: number) {
   return out
 }
 
+/** Look of the birds: pale colour and a small scale range (wingspan 1.9 × scale ≈ 0.4–0.65 units). */
+export const birdLook = { color: 0xefe9dc, minScale: 0.2, spread: 0.14 }
+
 export function createLife(scene: T.Scene) {
   const group = new T.Group()
   scene.add(group)
@@ -47,13 +50,14 @@ export function createLife(scene: T.Scene) {
   const color = new T.Color()
   const birdTime = { value: 0 }
 
-  // Birds: two wing triangles that flap in the vertex shader, circling over the city and the hills.
+  // Birds: two wing triangles that flap in the vertex shader, circling over the city and the hills. Small and pale
+  // (wingspan ~0.4-0.65 units) so that from the top camera or in photo mode they read as distant specks, not as dark wedges.
   const wings = new T.BufferGeometry()
   wings.setAttribute('position', new T.Float32BufferAttribute([
     0, 0, 0.28, -0.95, 0, -0.05, 0, 0, -0.3,
     0, 0, 0.28, 0, 0, -0.3, 0.95, 0, -0.05,
   ], 3))
-  const birdMaterial = new T.MeshBasicMaterial({ color: 0x3b3329, side: T.DoubleSide })
+  const birdMaterial = new T.MeshBasicMaterial({ color: birdLook.color, side: T.DoubleSide })
   birdMaterial.onBeforeCompile = shader => {
     shader.uniforms.uBirdTime = birdTime
     shader.vertexShader = shader.vertexShader
@@ -65,7 +69,7 @@ export function createLife(scene: T.Scene) {
   const flocks = [{ x: -14, z: -4, r: 26 }, { x: -48, z: -14, r: 20 }, { x: 22, z: 16, r: 18 }]
   const birds = Array.from({ length: 15 }, (_, i) => ({
     flock: flocks[i % flocks.length], angle: random() * 6.28, speed: (0.12 + random() * 0.1) * (i % 2 ? 1 : -1), radius: 0.55 + random() * 0.5,
-    height: 15 + random() * 7, scale: 0.55 + random() * 0.4, wobble: random() * 6,
+    height: 15 + random() * 7, scale: birdLook.minScale + random() * birdLook.spread, wobble: random() * 6,
   }))
   const birdMesh = new T.InstancedMesh(wings, birdMaterial, birds.length)
   birdMesh.frustumCulled = false

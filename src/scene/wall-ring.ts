@@ -137,7 +137,7 @@ export function wallRing(state: State, era: EraId): WallRing | undefined {
   if (built) {
     const towers = palisade
       ? placeTowers(ring, tier === 0 ? 90 : tier === 1 ? 44 : 36, tier === 0 ? 1 : Infinity)
-      : placeTowers(ring, tier === 2 ? 24 : 30, 0)
+      : placeTowers(ring, era >= 6 ? 15 : era >= 5 ? 21 : tier === 2 ? 24 : 30, 0)
     for (const v of towers) {
       const a = ring.points[(v + n - 1) % n]
       const b = ring.points[(v + 1) % n]

@@ -71,7 +71,7 @@ export const buildingText = {
   stables: ['Cuadras', 'Caballos y jinetes para las alas de caballería y las patrullas rápidas.'],
   smithy: ['Herrería', 'Forja armas y armaduras: consume hierro y fortalece a todo el ejército.'],
   market: ['Mercado', 'Plaza de trueque y compraventa: sin él no hay comercio por tierra.'],
-  curia: ['Curia', 'Sede del Senado: sin ella no se puede gobernar con leyes, cargos ni facciones.'],
+  curia: ['Curia', 'Sede del Senado: da influencia cada año y encarga misiones; con ella se votan leyes. Los cargos y las facciones llegan con la República.'],
   academy: ['Academia', 'Escuela de sabios y escribas donde se investigan las artes de Roma.'],
   library: ['Biblioteca', 'Rollos y copistas: más cultura y una investigación más rápida.'],
   temple: ['Templo', 'Los dioses protegen la ciudad: aporta felicidad y cultura.'],

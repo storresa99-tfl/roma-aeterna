@@ -22,6 +22,22 @@ const phases = ['Maniobra', 'Choque', 'Persecución'] as const
 const navalPhases = ['Aproximación', 'Combate naval', 'Persecución'] as const
 export const roundNames = (naval: boolean) => naval ? navalPhases : phases
 export const roundOrderNames = (naval: boolean) => naval ? navalNames : landNames
+/** Una línea por orden: qué hace y a qué postura enemiga contrarresta. */
+const landHints: Record<RoundOrder, string> = {
+  hold: 'Aguanta el choque. Contrarresta la carga enemiga.',
+  charge: 'Golpe de frente y persecución. Flojo si el enemigo también carga; mal con lluvia, calor o viento.',
+  flank: 'Rodea al enemigo. Contrarresta la falange cerrada; mal con niebla, bosque o montaña.',
+  reserve: 'Tropas de refresco al choque. Contrarresta la emboscada.',
+  withdraw: 'Abandona el campo sin combatir: pierdes fuerza, no hay batalla.',
+}
+const navalHints: Record<RoundOrder, string> = {
+  hold: 'Mantiene la formación. Contrarresta una flota que acelera.',
+  charge: 'Embiste con los espolones. Flojo si el enemigo también acelera.',
+  flank: 'Gana el viento y rodea. Contrarresta una flota que mantiene la línea; mal con niebla.',
+  reserve: 'Lanza las pasarelas y aborda. Contrarresta a quien evita el centro.',
+  withdraw: 'Rompe el contacto sin combatir.',
+}
+export const roundOrderHints = (naval: boolean) => naval ? navalHints : landHints
 
 const counters: Record<Stance, RoundOrder> = { charge: 'hold', ambush: 'reserve', phalanx: 'flank' }
 const responses: Record<Stance, readonly Stance[]> = {
@@ -53,11 +69,12 @@ export function playRound(initial: Stance, at: number, order: RoundOrder, naval:
     ...(talent ? { talent: talent.id } : {}) }
 }
 
-export function roundModifiers(rounds: readonly Round[], naval: boolean) {
+/** `hasCavalry`: sin caballería propia, «Flanquear» lo hace la infantería (triple línea), no un flanqueo de jinetes. */
+export function roundModifiers(rounds: readonly Round[], naval: boolean, hasCavalry = true) {
   const middle = rounds[1]?.order
   const last = rounds[2]?.order
   const tactic: TacticId = naval ? middle === 'charge' ? 'ram' : middle === 'reserve' ? 'boarding' : 'maneuver'
-    : middle === 'hold' ? 'testudo' : middle === 'flank' ? 'cavalryFlank' : 'triplexAcies'
+    : middle === 'hold' ? 'testudo' : middle === 'flank' && hasCavalry ? 'cavalryFlank' : 'triplexAcies'
   const force = rounds.reduce((factor, round) => factor * round.value, 1)
   const ownLoss = rounds.reduce((factor, round) => factor * round.loss, 1)
   const enemyLoss = last === 'charge' ? 1.1 : last === 'hold' || last === 'reserve' ? 0.88 : 1

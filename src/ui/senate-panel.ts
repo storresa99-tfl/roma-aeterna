@@ -55,7 +55,9 @@ function succession_(s: SenateState, env: SenateEnv) {
 
 export function senatePanel(s: SenateState, env: SenateEnv): string {
   const income = senateRules.incomeByEra[env.era]
-  const bars = factionsOf(env.era).map(id => `<li><div class="row"><span>${uiText.faction[id]}</span><strong>${Math.round(s.sympathy[id] ?? 0)}</strong></div>${meter(s.sympathy[id] ?? 0, true, uiText.faction[id])}</li>`).join('')
+  const mood = (n: number) => n >= 40 ? T.mood.ally : n >= 15 ? T.mood.good : n > -15 ? T.mood.neutral : n > -40 ? T.mood.wary : T.mood.hostile
+  const bars = factionsOf(env.era).map(id => { const v = Math.round(s.sympathy[id] ?? 0)
+    return `<li><div class="row"><span>${uiText.faction[id]}</span><strong>${v > 0 ? '+' : ''}${v} · ${mood(v)}</strong></div>${meter(v, true, uiText.faction[id])}</li>` }).join('')
   const m = s.mission
   const def = m && missions.find(x => x.id === m.id)
   const mission = m && def ? `<article class="card mission"><h3>${goalText(m.goal)}</h3><p>${T.deadline(m.deadline)}</p>
@@ -68,11 +70,11 @@ export function senatePanel(s: SenateState, env: SenateEnv): string {
   const head = `<header class="panel-head"><h2>${T.title} · ${rulerTitles[env.era].title}</h2>
       <p>${T.influence}: <strong>${Math.floor(s.influence)}</strong> <small class="muted">${T.income(income)}</small></p></header>`
   const parts: Record<string, string> = {
-    state: `<section><h2>${T.factions}</h2><ul class="factions">${bars}</ul></section>
+    state: `${env.era === 0 ? `<p class="notice">${T.monarchy}</p>` : ''}<section><h2>${T.factions}</h2><p class="muted">${T.factionsHint}</p><ul class="factions">${bars}</ul></section>
     <section><h2>${T.mission}</h2>${mission}</section>`,
     laws: `<section><h2>${T.laws}</h2>${open.map(l => lawCard(s, l, env)).join('') || ''}
       ${done.length ? `<p class="muted">${T.enacted}: ${done.join(' · ')}</p>` : !open.length ? `<p class="notice">${env.era === 0
-        ? 'El Senado podrá debatir leyes en la República.' : 'No hay nuevas leyes disponibles en este año.'}</p>` : ''}</section>`,
+        ? T.noLawsYet : 'No hay nuevas leyes disponibles en este año.'}</p>` : ''}</section>`,
     rivals: `<section><h2>${T.rivals}</h2>${live || `<p class="muted">${T.noRivals}</p>`}</section>`,
     ruler: env.era >= succession.fromEra ? succession_(s, env) : '',
   }

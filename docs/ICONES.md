@@ -1,111 +1,142 @@
 # Inventari d’icones SVG
 
-El catàleg de línia està a `src/ui/icons.ts`. Té una quadrícula de 24 × 24, traç de 1,75 i extrems i unions arrodonits. La mida la fixen els tokens `--ic-*`. Una pintura donada d’alta al manifest té prioritat sobre l’SVG. «Ús compartit» indica que la mateixa figura representa un mateix concepte en més d’una vista. El test detecta geometries exactament idèntiques al catàleg i comprova les assignacions dels edificis i els informes.
+El catàleg de línia està a `src/ui/icons.ts`. Té una quadrícula de 24 × 24, traç de 1,75 i extrems i unions arrodonits; es dibuixa amb `currentColor`. La mida la fixen els tokens `--ic-*`. Una pintura donada d’alta al manifest té prioritat sobre l’SVG.
 
-| Id | On surt | Concepte | Duplicat exacte |
-| --- | --- | --- | --- |
-| `laurel` | main, research-panel, trade-panel, news, portraits | Llorer i cultura | Cap al registre |
-| `city` | panels | Fòrum de la ciutat | Cap al registre |
-| `house` | panels | Habitatge | Cap al registre |
-| `wall` | panels | Muralla | Cap al registre |
-| `market` | panels, trade-panel | Mercat | Cap al registre |
-| `temple` | panels | Temple | Cap al registre |
-| `pin` | Disponible al catàleg | Ubicació | Cap al registre |
-| `map` | main, panels, battle-panel | Mapa | Cap al registre |
-| `globe` | Disponible al catàleg | Món | Cap al registre |
-| `build` | main, queues, panels, trade-panel | Construcció | Cap al registre |
-| `army` | main, queues, battle-panel, army-panel, map-view, diplo-art | Exèrcit | Cap al registre |
-| `research` | main | Recerca | Cap al registre |
-| `senate` | main, campaign-chip, trade-panel, news | Senat | Cap al registre |
-| `diplomacy` | main, map-view, news | Diplomàcia | Cap al registre |
-| `trade` | main, trade-panel, map-view | Comerç | Cap al registre |
-| `provinces` | main | Províncies | Cap al registre |
-| `hero` | main, news | Heroi | Cap al registre |
-| `journal` | main, panels, news | Diari | Cap al registre |
-| `save` | main | Desar | Cap al registre |
-| `settings` | main, panels | Ajustos | Cap al registre |
-| `more` | map-view | Més opcions | Cap al registre |
-| `wheat` | trade-panel, news | Blat | Cap al registre |
-| `wood` | trade-panel | Fusta | Cap al registre |
-| `stone` | Disponible al catàleg | Pedra | Cap al registre |
-| `iron` | trade-panel | Ferro | Cap al registre |
-| `coins` | subjects-panel, trade-panel, diplomacy-panel, news, diplo-art | Denaris | Cap al registre |
-| `people` | news | Població | Cap al registre |
-| `happy` | battle-panel, trade-panel, map-view | Felicitat | Cap al registre |
-| `arrow` | panels, reports-panel, trade-panel | Avançar | Cap al registre |
-| `chevron` | reports-panel, diplomacy-panel, news | Obrir o avançar | Cap al registre |
-| `fast` | Disponible al catàleg | Avanç ràpid | Cap al registre |
-| `play` | Disponible al catàleg | Començar | Cap al registre |
-| `close` | research-panel, panels, trade-panel | Tancar | Cap al registre |
-| `check` | Disponible al catàleg | Confirmació | Cap al registre |
-| `plus` | Disponible al catàleg | Augmentar | Cap al registre |
-| `minus` | Disponible al catàleg | Reduir | Cap al registre |
-| `target` | map-view | Localitzar | Cap al registre |
-| `lock` | main, trade-panel | Bloqueig | Cap al registre |
-| `info` | main, map-view | Informació | Cap al registre |
-| `alert` | trade-panel, news, diplo-art | Avís | Cap al registre |
-| `time` | panels, battle-panel | Temps | Cap al registre |
-| `hourglass` | main | Espera | Cap al registre |
-| `star` | units | Distinció | Cap al registre |
-| `shield` | battle-panel, trade-panel, diplomacy-panel, map-view, diplo-art | Defensa | Cap al registre |
-| `sword` | battle-panel, army-panel, map-view, news, units | Espasa | Cap al registre |
-| `crown` | diplomacy-panel, diplo-art | Corona | Cap al registre |
-| `flag` | battle-panel, campaign-chip, map-view | Estandard | Cap al registre |
-| `anvil` | panels | Enclusa de la ferreria | Cap al registre |
-| `column` | Disponible al catàleg | Columna | Cap al registre |
-| `scroll` | main, reports-float, reports-panel, trade-panel, news | Pergamí | Cap al registre |
-| `bell` | Disponible al catàleg | Notificació | Cap al registre |
-| `download` | settings | Exportar | Cap al registre |
-| `upload` | Disponible al catàleg | Importar | Cap al registre |
-| `glory` | campaign-panel | Glòria | Cap al registre |
-| `influence` | Disponible al catàleg | Influència | Cap al registre |
-| `dagger` | diplomacy-panel, diplo-art | Traïció | Cap al registre |
-| `bond` | diplo-art | Lligam | Cap al registre |
-| `olive` | diplo-art | Pau | Cap al registre |
-| `flame` | diplomacy-panel, diplo-art | Temperament | Cap al registre |
-| `dove` | diplomacy-panel, diplo-art | Treva | Cap al registre |
-| `embassy` | diplomacy-panel, diplo-art, events | Ambaixada | Cap al registre |
-| `pact` | diplomacy-panel, diplo-art | Pacte | Cap al registre |
-| `hands` | diplomacy-panel, diplo-art | Aliança | Cap al registre |
-| `gift` | diplomacy-panel, diplo-art | Present | Cap al registre |
-| `ring` | diplomacy-panel, diplo-art | Matrimoni | Cap al registre |
-| `chain` | diplomacy-panel, diplo-art | Cadena | Cap al registre |
-| `eye` | diplomacy-panel, diplo-art | Vigilància | Cap al registre |
-| `back` | battle-panel, diplomacy-panel, diplo-art | Tornar | Cap al registre |
-| `drop` | diplo-art | Desplegar | Cap al registre |
-| `heart` | diplo-art | Petició d’ajuda | Cap al registre |
-| `unrest` | diplomacy-panel, map-view, diplo-art | Desordre | Cap al registre |
-| `farm` | panels | Granja | Cap al registre |
-| `sawmill` | panels | Serradora | Cap al registre |
-| `quarry` | panels | Pedrera | Cap al registre |
-| `granary` | panels | Graner | Cap al registre |
-| `barracks` | panels | Caserna | Cap al registre |
-| `horse` | panels | Quadres | Cap al registre |
-| `curia` | panels | Cúria | Cap al registre |
-| `academy` | panels | Acadèmia | Cap al registre |
-| `library` | panels | Biblioteca | Cap al registre |
-| `statue` | panels | Estàtua | Cap al registre |
-| `ship` | panels | Port i nau | Cap al registre |
-| `baths` | panels | Termes | Cap al registre |
-| `aqueduct` | panels, map-view | Aqüeducte | Cap al registre |
-| `eagle` | army-panel | Àguila legionària | Cap al registre |
-| `pilum` | battle-panel, army-panel, units | Javelina de l’exèrcit | Cap al registre |
-| `amphora` | Disponible al catàleg | Àmfora | Cap al registre |
-| `ram` | Disponible al catàleg | Ariet | Cap al registre |
-| `mail` | army-panel, portraits, units | mail | Cap al registre |
-| `lorica` | army-panel | lorica | Cap al registre |
-| `scutum` | army-panel, units | scutum | Cap al registre |
-| `training` | army-panel | training | Cap al registre |
-| `reportBattle` | reports-panel | Informe de batalla | Cap al registre |
-| `reportEconomy` | reports-panel | Informe comercial | Cap al registre |
-| `reportEvent` | reports-panel | Informe d’esdeveniment | Cap al registre |
-| `reportThreat` | Disponible al catàleg | Informe d’amenaça | Cap al registre |
-| `reportTreaty` | reports-panel | Informe diplomàtic | Cap al registre |
-| `reportBuild` | reports-panel | Informe d’obres | Cap al registre |
-| `reportCity` | reports-panel | Informe de ciutat | Cap al registre |
-| `reportArmy` | reports-panel | Informe de tropes | Cap al registre |
-| `reportResearch` | reports-panel | Informe de recerca | Cap al registre |
-| `reportCampaign` | reports-panel | Informe de campanya | Cap al registre |
+## Regla d’un concepte, una icona
+Cada concepte té una sola icona a tota la interfície, i una icona no serveix per a dos conceptes. Resolt l’11/12/2026 (qa/test-ui.md, punt 14):
+- **Bloquejat** = `lock` (cadenat); `close` només tanca. **Treure de la cua** = `trash`.
+- **Any següent** = `nextYear`; **objectius de l’any** = `objective`; **fites de campanya** = `milestone`; **Campanya** = `campaign`; `flag` només és la capa política del mapa.
+- **Construir** = `build`; **obrers** = `builders`; objectiu inicial = icona de l’edifici (`quarry`); **millorar** = `upgrade`; **nivell** = `tier`; **mida 1×1** = `footprint`.
+- **Exèrcit** = `army`; **soldats / guarnició** = `soldiers`; ordre **reserva** = `reserve`.
+- `laurel` només per a la marca i la victòria; **cultura** = `culture`; els luxes tenen un pictograma propi cadascun (`src/ui/trade-art.ts`).
+- **Mode foto** = `camera`; **localitzar exèrcit** = `target`; **repetir tutorial** = `replay`; **com es juga** = `help`; `info` és només informació.
+- **Recerca** = `research` (matràs); **diari** = `journal`; **biblioteca** = `library`; **capes** = `layers`; **llegenda** = `legend`; `more` = tres punts.
+- Els botons del mapa «Capes» i «Leyenda» porten text; els comptadors de cues porten text («Obras», «Leva»).
+
+El test (`src/ui/icons.test.ts`) falla si dos conceptes comparteixen SVG (també amb decimals o espais diferents), si un `icon('id')` del codi no existeix, si algun id no és aquí o si es torna a les assignacions anteriors.
+
+| Id | On surt | Concepte |
+| --- | --- | --- |
+| `laurel` | main, campaign, ornaments, portraits, ending-buttons, news | Marca del joc i victòria (final) |
+| `city` | map-sites, regions, contracts, news, sieges, main, army, reports, world, battle-art, map-view, panels, trade-panel | Fòrum / ciutat |
+| `house` | buildings, news, city-view, indicators, models, signals, policies, panels | Habitatge |
+| `wall` | buildings, campaign, politics, text-audit, city, city-view, civic, models, perimeter, signals, wall-ring, policies, army, sieges, map-view, page-audit, panels, reports-panel | Muralla |
+| `market` | buildings, techs, text-audit, text-tutorial, city-view, signals, policies, trade, panels, trade-panel | Mercat |
+| `temple` | buildings, techs, policies, panels | Temple |
+| `pin` | army-panel | Destí / ubicació |
+| `map` | news, main, army, attack-gate, sieges, world, battle-panel, map-view, panels | Mapa i terreny |
+| `globe` | Disponible al catàleg | Món |
+| `build` | events-night, events, politics, text-politics, text-tutorial, city, news, senate, types, main, harness, policies, reports, building-gate, panels | Construir (pestanya, obra en curs, botó «Construir») |
+| `army` | events-night, text-army, army, events, news, main, harness, reports, sieges, trade, world, army-panel, diplo-art, map-view, queues | Exèrcit (pestanya, capa militar) |
+| `research` | contracts, news, research, types, year, main, harness, reports, battle-panel, research-panel | Recerca (matràs) |
+| `senate` | events, heroes, news, senate, types, main, politics, campaign-chip, campaign-panel, trade-panel | Senat |
+| `diplomacy` | contracts, diplomacy, news, subjects, main, attack-gate, politics, reports, trade, world, map-view | Diplomàcia |
+| `trade` | events-night, techs, text-audit, news, main, policies, reports, trade, map-view, trade-panel | Comerç |
+| `provinces` | campaign, news, main, trade | Províncies |
+| `hero` | news, main, reports, campaign-panel | Heroi / general |
+| `journal` | news, main, ending-buttons, panels | Diari de l’any (còdex) |
+| `save` | main, ending-buttons | Desar |
+| `settings` | text-audit, text-tutorial, main, panels | Ajustos |
+| `more` | text-tutorial, main, news | Més (tres punts) |
+| `trash` | research-panel, trade-panel | Treure de la cua / esborrar |
+| `milestone` | campaign-panel | Fita (milliarium) de la campanya |
+| `objective` | text-tutorial, main, campaign-chip | Objectius de l’any (tauleta amb marques) |
+| `nextYear` | main | Any següent (calendari i fletxa) |
+| `campaign` | news, main, campaign, reports, campaign-panel | Campanya (vexillum) |
+| `builders` | goods, heroes-text, text-research, text-world, city, contracts, main, panels, queues, trade-panel | Obrers disponibles (casc d’obra) |
+| `soldiers` | army-panel, map-view, queues | Soldats / guarnició (legionari) |
+| `reserve` | events-night, battle-rounds, battle-panel | Ordre «Reserva» (escut de segona línia) |
+| `camera` | settings | Mode foto |
+| `replay` | main | Repetir (tutorial) |
+| `help` | main, diplomacy-panel | Com es juga / ajuda |
+| `layers` | map-view | Capes del mapa |
+| `legend` | events, map-view | Llegenda del mapa |
+| `footprint` | panels | Mida de la parcel·la (1×1) |
+| `tier` | panels | Nivell de l’edifici |
+| `upgrade` | city, types, main, harness, policies, panels | Millorar |
+| `culture` | events-night, contracts, ending, units, trade-panel | Cultura (lira) |
+| `weather` | events-night, battle-panel | Clima |
+| `wheat` | buildings, goods, regions, rules, combat, news, trade, year, page-audit, panels, trade-panel | Blat |
+| `wood` | buildings, goods, regions, rules, trade, page-audit, trade-panel | Fusta |
+| `stone` | buildings, goods, regions, rules, bridge, indicators, actors, civic, harbour, houses, military, parts, props, public, rampart, works, yard, monuments, page-audit | Pedra |
+| `iron` | goods, regions, rules, combat, trade, page-audit, trade-panel | Ferro |
+| `coins` | goods, regions, rules, combat, diplomacy, subjects, trade, year, world, diplo-art, diplomacy-panel, news, page-audit, panels, reports-panel, subjects-panel, trade-panel | Denaris |
+| `people` | army, ending, events, news, save, page-audit, panels | Població |
+| `happy` | news, main, battle-panel, map-view, panels, trade-panel | Felicitat |
+| `arrow` | map-view, reports-panel, trade-panel | Següent / flux |
+| `chevron` | diplomacy-panel, news, reports-panel | Obrir |
+| `fast` | main, campaign | Avanç ràpid |
+| `play` | Disponible al catàleg | Començar |
+| `close` | events-night, main, panels | Tancar (només X de tancar) |
+| `check` | main, campaign-panel, research-panel | Fet / confirmat |
+| `plus` | Disponible al catàleg | Augmentar |
+| `minus` | Disponible al catàleg | Reduir |
+| `target` | campaign, map-view | Localitzar el meu exèrcit |
+| `lock` | main, format, panels, research-panel, trade-panel | Bloquejat |
+| `info` | main, attack-gate, politics, registry, map-view, panels | Informació / fitxa |
+| `alert` | news, main, diplo-art, ending-ui, panels, senate-panel, trade-panel | Avís |
+| `time` | main, indicators, world, battle-panel, panels | Temps |
+| `hourglass` | text-audit, text-tutorial, news, main | Espera |
+| `star` | units, campaign-panel | Distinció |
+| `shield` | battle-panel, diplo-art, diplomacy-panel, map-view, trade-panel | Defensa |
+| `sword` | news, attack-gate, reports, sieges, army-panel, units, battle-panel, ending-ui, map-view | Espasa / atac |
+| `crown` | news, diplo-art, diplomacy-panel | Corona |
+| `flag` | text-audit, ending-ui, map-view | Capa política del mapa (territori) |
+| `anvil` | panels | Farga |
+| `column` | Disponible al catàleg | Columna |
+| `scroll` | news, main, campaign-panel, reports-float, reports-panel, trade-panel | Pergamí / informes |
+| `bell` | news | Notificació |
+| `download` | main, settings | Exportar |
+| `upload` | settings | Importar |
+| `glory` | heroes, ending, save, campaign, campaign-chip, campaign-panel, page-audit | Glòria |
+| `influence` | heroes-text, text-research, text-world, contracts, events, save, trade, campaign, campaign-chip, campaign-panel, page-audit, subjects-panel, trade-panel | Influència |
+| `dagger` | diplo-art, diplo-traits, diplomacy-panel | Traïció |
+| `bond` | diplo-art, diplo-traits | Lligam |
+| `olive` | diplo-art, diplo-traits, news | Pau / any tranquil |
+| `flame` | diplo-art, diplo-traits, diplomacy-panel | Foc / temperament |
+| `dove` | diplo-art, diplomacy-panel | Pau (coloma) |
+| `embassy` | events, text-audit, diplomacy, world, diplo-art, diplomacy-panel | Ambaixada |
+| `pact` | events, politics, diplomacy, sieges, diplo-art, diplomacy-panel, trade-panel | Tractat |
+| `hands` | diplo-art, diplomacy-panel | Aliança |
+| `gift` | diplo-art, diplomacy-panel | Regal / tribut pagat |
+| `ring` | diplo-art, diplomacy-panel | Matrimoni |
+| `chain` | diplo-art, diplomacy-panel | Annexió |
+| `eye` | diplo-art, diplomacy-panel, map-view | Espionatge |
+| `back` | sieges, battle-panel, diplo-art, diplomacy-panel, tutorial | Tornar |
+| `drop` | diplo-art | Desplegar |
+| `heart` | diplo-art | Ajuda |
+| `unrest` | diplo-art, diplomacy-panel, map-view | Revolta |
+| `farm` | buildings, politics, models, signals, policies, panels | Granja |
+| `sawmill` | buildings, models, signals, policies, panels | Serradora |
+| `quarry` | buildings, main, civic, models, signals, policies, panels | Pedrera |
+| `granary` | buildings, politics, news, year, models, signals, policies, panels | Graner |
+| `barracks` | buildings, politics, text-audit, text-tutorial, units, army, city-view, signals, policies, panels | Caserna |
+| `horse` | panels | Estables |
+| `curia` | buildings, politics, techs, policies, panels | Cúria |
+| `academy` | buildings, techs, text-audit, text-tutorial, armory, news, save, main, signals, policies, research, panels | Acadèmia |
+| `library` | buildings, politics, techs, policies, research, panels | Biblioteca (scrinium amb rotlles) |
+| `statue` | buildings, heroes, text-audit, text-tutorial, city, policies, politics, heroes-panel, panels | Estàtua |
+| `ship` | trade, panels, trade-panel | Port / vaixell |
+| `baths` | buildings, techs, policies, panels | Termes |
+| `aqueduct` | buildings, politics, techs, city, policies, map-view, panels | Aqüeducte |
+| `eagle` | events-night, army-panel, battle-panel, reports-panel | Àguila (general / triomf) |
+| `pilum` | armory, techs, army-panel, units, battle-panel | Pilum / flanqueig |
+| `amphora` | Disponible al catàleg | Àmfora |
+| `ram` | tactics, techs, units, battle-rounds, sieges | Ariet |
+| `mail` | army-panel, portraits, units | Correu |
+| `lorica` | army-panel | Lorica |
+| `scutum` | army-panel, units | Scutum |
+| `training` | army-panel, battle-panel | Instrucció |
+| `reportBattle` | text-audit, text-tutorial, reports, reports-panel | Informe de batalla (escut i espasa) |
+| `reportEconomy` | trade, reports-panel | Informe d’economia |
+| `reportEvent` | reports-panel | Informe d’esdeveniment |
+| `reportThreat` | sieges | Informe d’amenaça |
+| `reportTreaty` | reports-panel | Informe de tractat |
+| `reportBuild` | reports-panel | Informe d’obres |
+| `reportCity` | reports-panel | Informe de ciutat |
+| `reportArmy` | reports-panel | Informe d’exèrcit |
+| `reportResearch` | reports-panel | Informe de recerca |
+| `reportCampaign` | reports-panel | Informe de campanya |
 
 ## SVG fora del catàleg de línia
 
@@ -119,7 +150,7 @@ El catàleg de línia està a `src/ui/icons.ts`. Té una quadrícula de 24 × 24
 | `building-art.ts` i `art/events.ts` | Escenes d’edificis, d’èpoques i d’esdeveniments. | Els dibuixos són art de respatller, amb una escala i una retícula pròpies. |
 | `art/portraits.ts`, `art/ornaments.ts` i `art/eras.ts` | Retrats, motius, escenes i bàners. | Motllures de la mateixa família gràfica emprades en més d’una escena. |
 
-També queden varietats molt semblants visualment dins del catàleg, com els diversos documents, banderes i escuts. La comprovació automatitzada compara geometries exactes i l’existència dels identificadors. La distinció perceptiva a 16 px i la substitució dels glifs duplicats entre famílies queden pendents.
+També queden varietats molt semblants visualment dins del catàleg (documents `report*`). Les col·lisions de concepte de la revisió del 11/12/2026 estan resoltes: vegeu «Regla d’un concepte, una icona». La distinció perceptiva a 16 px es comprova amb la fulla de contactes (`scripts/icon-sheet.mjs`).
 
 ## Unitats i tàctiques
 

@@ -31,13 +31,14 @@ export const researchText = {
   queued: 'En cola', queueFull: 'Cola llena', noTechs: 'No hay tecnologías en esta rama.',
   slots: (n: number) => n === 1 ? '1 investigación a la vez' : `${n} investigaciones a la vez`,
   eraLocked: (era: string) => `Requiere la época: ${era}`,
+  dateLocked: (year: string) => `Aún no existe: hacia ${year}`,
   requires: (names: string) => `Requiere: ${names}`,
   maxed: 'Nivel máximo',
   finished: (name: string, level: number, levels: number) =>
     levels > 1 ? `La Academia completa «${name}» (nivel ${level} de ${levels}).` : `La Academia completa «${name}».`,
   errors: {
     unknown: 'Tecnología desconocida.', maxed: 'Ya está en el nivel máximo.', queued: 'Ya está en la cola.',
-    full: 'La cola de investigación está llena.', era: 'Todavía no ha llegado su época.',
+    full: 'La cola de investigación está llena.', era: 'Todavía no ha llegado su época.', date: 'Todavía no es el momento histórico.',
     requires: 'Faltan tecnologías previas.',
   },
 } as const

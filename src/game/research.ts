@@ -1,6 +1,6 @@
 import { eras } from '../data/rules'
 import { researchText, techText } from '../data/text-research'
-import { researchRules, techIds, techs, type TechData, type TechId, type Unlocks } from '../data/techs'
+import { researchRules, techFromYear, techIds, techs, type TechData, type TechId, type Unlocks } from '../data/techs'
 import { sumMods, type Era, type Mods, type YearContext, type YearOutcome } from './contracts'
 
 /** `done`: nivel alcanzado por tecnología. `queue`: ids en orden. `progress`: puntos acumulados en el nivel en curso. */
@@ -11,6 +11,7 @@ export type TechStatus =
   | { ok: true }
   | { ok: false; reason: 'maxed' }
   | { ok: false; reason: 'era'; era: Era }
+  | { ok: false; reason: 'date'; from: number }
   | { ok: false; reason: 'requires'; missing: string[] }
 
 export class ResearchError extends Error {
@@ -36,29 +37,31 @@ export const researchPoints = ({ academy, library, bonus = 0 }: ResearchInputs, 
 /** Coste del nivel indicado de una tecnología. */
 export const techCost = (id: string, lvl: number = 1) => Math.round(byId[id].cost * researchRules.levelGrowth ** (lvl - 1))
 
-export function techStatus(slice: ResearchState, id: string, era: Era, yearsAhead = Infinity): TechStatus {
+/** `year` (opcional): con él, tampoco se puede investigar lo que históricamente aún no existe (techFrom). */
+export function techStatus(slice: ResearchState, id: string, era: Era, yearsAhead = Infinity, year?: number): TechStatus {
   const tech = byId[id]
   if (level(slice, id) >= tech.levels) return { ok: false, reason: 'maxed' }
   if (tech.era > era + (yearsAhead <= researchRules.aheadYears ? 1 : 0)) return { ok: false, reason: 'era', era: tech.era }
+  if (year !== undefined && year < techFromYear(id as TechId)) return { ok: false, reason: 'date', from: techFromYear(id as TechId) }
   const missing = tech.requires.filter(r => level(slice, r) < 1)
   return missing.length ? { ok: false, reason: 'requires', missing } : { ok: true }
 }
 
 /** Tecnologías que se pueden investigar ahora mismo (época y requisitos cumplidos, sin estar ya en cola). */
-export const availableTechs = (slice: ResearchState, era: Era, yearsAhead = Infinity) =>
-  techIds.filter(id => !slice.queue.includes(id) && techStatus(slice, id, era, yearsAhead).ok).map(id => byId[id])
+export const availableTechs = (slice: ResearchState, era: Era, yearsAhead = Infinity, year?: number) =>
+  techIds.filter(id => !slice.queue.includes(id) && techStatus(slice, id, era, yearsAhead, year).ok).map(id => byId[id])
 
 /** Por qué no se puede poner en cola (o undefined si se puede). Un requisito ya en cola cuenta como futuro. */
-export function queueError(slice: ResearchState, id: string, era: Era, yearsAhead = Infinity): ResearchErrorCode | undefined {
+export function queueError(slice: ResearchState, id: string, era: Era, yearsAhead = Infinity, year?: number): ResearchErrorCode | undefined {
   if (!known(id)) return 'unknown'
   if (slice.queue.includes(id)) return 'queued'
-  const status = techStatus(slice, id, era, yearsAhead)
+  const status = techStatus(slice, id, era, yearsAhead, year)
   if (!status.ok && status.reason !== 'requires') return status.reason
   if (slice.queue.length >= researchRules.queueMax) return 'full'
   if (!status.ok && status.missing.some(r => !slice.queue.includes(r))) return 'requires'
 }
-export function queueTech(slice: ResearchState, id: string, era: Era, yearsAhead = Infinity): ResearchState {
-  const error = queueError(slice, id, era, yearsAhead)
+export function queueTech(slice: ResearchState, id: string, era: Era, yearsAhead = Infinity, year?: number): ResearchState {
+  const error = queueError(slice, id, era, yearsAhead, year)
   if (error) throw new ResearchError(error)
   return { ...slice, queue: [...slice.queue, id] }
 }

@@ -23,67 +23,67 @@ export type TutorialStep = {
 export const tutorialSteps: TutorialStep[] = [
   {
     id: 'welcome', title: '¡Ave, gobernante!',
-    text: 'Soy Rómulo. Vas a guiar a Roma desde su fundación, en el 753 a. C. Cada turno es un año: tú decides y el tiempo avanza.',
+    text: 'Soy Rómulo. Guiarás a Roma desde el 753 a. C. Cada turno es un año.',
   },
   {
     id: 'resources', target: ['.resources'], title: 'Tus recursos',
-    text: 'Trigo, madera, piedra, hierro y denarios, más la felicidad del pueblo. El número pequeño de debajo es lo que ganas o pierdes cada año.',
+    text: 'Trigo, madera, piedra, hierro y denarios, más la felicidad. Debajo, lo que ganas o pierdes al año.',
   },
   {
-    id: 'upkeep', target: ['.resource[data-value="coins"]', '.resource[data-value="wheat"]'], title: 'Producción y mantenimiento',
-    text: 'Cada edificio y cada soldado cuestan denarios y trigo todos los años. Toca un recurso para abrir su desglose: producción, mantenimiento y previsión del año.',
+    id: 'upkeep', target: ['.resource[data-value="coins"]', '.resource[data-value="wheat"]'], title: 'Mantenimiento',
+    text: 'Edificios y soldados cuestan denarios y trigo cada año. Toca un recurso para ver su desglose.',
   },
   {
     id: 'build', target: ['.dock-nav [data-action="catalog"]'], title: 'Construir',
-    text: 'Empieza con una cantera desde Construir. Toca un edificio en el paisaje o en Ciudad para abrir su ficha y mejorarlo. El Foro limita el nivel y las copias.',
+    text: 'Empieza con una cantera. También puedes tocar un edificio de la ciudad para mejorarlo.',
   },
   {
-    id: 'taxes', target: ['.dock-nav [data-action="overview"]', '.resource[data-value="happiness"]'], title: 'Impuestos y felicidad',
-    text: 'Abre Ciudad y toca Impuestos: cuanto más cobras, más recaudas, pero más se enfada la plebe. Una felicidad baja reduce la producción y puede provocar una revuelta.',
+    id: 'taxes', target: ['.resource[data-value="happiness"]'], title: 'Impuestos y felicidad',
+    text: 'Más impuestos dan más denarios, pero la plebe se enfada. Con poca felicidad hay revueltas. Se ajustan en Ciudad.',
   },
   {
     id: 'turns', target: ['.dock-turns'], title: 'Año siguiente o Avanzar',
-    text: '«Año siguiente» avanza un solo año. «Avanzar ▸▸» encadena varios y se detiene ante decisiones, peligros o al alcanzar el límite previsto. Tras cada año, el Diario te cuenta qué ha ocurrido.',
+    text: '«Año siguiente» avanza un año. «Avanzar» encadena varios y para ante decisiones o peligros.',
   },
   {
     id: 'war', target: ['.dock-nav [data-action="map"]', '.dock-nav [data-action="army"]'], title: 'Ejército y Mapa',
-    text: 'La milicia de Roma defiende la ciudad, y en Ejército puedes reclutar más tropas. En el Mapa eliges la región y el ejército que atacará. La conquista da botín, gloria y un nuevo territorio.',
+    text: 'En Ejército reclutas tropas. En Mapa eliges dónde atacar: la conquista da botín, gloria y territorio.',
   },
   {
     id: 'more', target: ['.dock-nav [data-action="more"]'], title: 'Más secciones', icon: 'more',
-    text: 'Consulta las reglas o repite este tutorial en Más → Cómo se juega. Construye los edificios para abrir sus secciones.',
+    text: 'Las reglas están en Más → Cómo se juega. Allí también: Diario, partidas y ajustes.',
   },
   {
-    id: 'unlock-learning', title: 'Investiga y legisla', icon: 'academy',
-    text: 'Construye la Academia para investigar. La Curia abre el Senado, donde votas leyes y aceptas misiones.',
+    id: 'unlock-learning', target: ['.dock-nav [data-action="more"]'], title: 'Investiga y legisla', icon: 'academy',
+    text: 'La Academia permite investigar. La Curia abre el Senado, con leyes y misiones. Los verás en Más.',
   },
   {
-    id: 'unlock-trade', title: 'Abre nuevas rutas', icon: 'market',
-    text: 'El Mercado permite comprar y vender. Construye un Puerto para abrir rutas marítimas y reclutar barcos.',
+    id: 'unlock-trade', target: ['.dock-nav [data-action="more"]'], title: 'Abre nuevas rutas', icon: 'market',
+    text: 'El Mercado abre el Comercio: compra, vende y crea rutas. El Puerto añade barcos. Búscalo en Más.',
   },
   {
-    id: 'unlock-heroes', title: 'Pon un general al mando', icon: 'statue',
-    text: 'La Estatua del héroe permite gastar Gloria en héroes. Asigna un general en Ejército para dirigir tus tropas.',
+    id: 'unlock-heroes', target: ['.dock-nav [data-action="army"]'], title: 'Pon un general al mando', icon: 'statue',
+    text: 'La Estatua permite gastar Gloria en héroes. Asigna un general desde Ejército.',
   },
   {
-    id: 'recruitment', title: 'Forma tus tropas', icon: 'barracks',
-    text: 'Recluta en el Cuartel y las Cuadras. La Herrería equipa a tus tropas y prepara máquinas de asedio.',
+    id: 'recruitment', target: ['.dock-nav [data-action="army"]'], title: 'Forma tus tropas', icon: 'barracks',
+    text: 'Recluta en Ejército: el Cuartel da infantería, las Cuadras caballería y la Herrería equipo.',
   },
   {
     id: 'queues', title: 'Consulta las colas', target: ['.queue-bar'], icon: 'hourglass',
-    text: 'Toca la barra sobre los turnos para ver plazos y costes. Reordena obras en espera o cancélalas para recuperar el 80 %.',
+    text: 'Con obras, tropas o estudios en marcha, verás sobre los turnos cuánto falta. Tócalo para reordenar o cancelar.',
   },
   {
     id: 'reports', title: 'Abre tus informes', target: ['.report-fab'], icon: 'reportBattle',
-    text: 'El botón flotante de Informes reúne combates, obras y comercio. Ábrelo para leer cada informe y volver a su sección.',
+    text: 'El botón de Informes reúne combates, obras y comercio. El número indica los que no has leído.',
   },
   {
     id: 'battery', title: 'Ahorra batería', target: ['.settings-button'], icon: 'settings',
-    text: 'Activa el modo de ahorro en Ajustes para reducir la resolución de la ciudad y limitar la animación.',
+    text: 'En Ajustes, el modo ahorro reduce la resolución y las animaciones.',
   },
   {
     id: 'objective', target: ['.objective'], title: 'Tu objetivo',
-    text: 'Mantén Roma con vida hasta el 476 d. C. y mejora tu puntuación con territorios, población, cultura, gloria y felicidad. Las épocas cambian con el calendario. La barra señala qué hacer ahora y cuándo vence cada misión.',
+    text: 'Mantén Roma hasta el 476 d. C. y suma puntos con territorios, población, cultura y gloria. Esta barra dice qué hacer ahora.',
   },
 ]
 

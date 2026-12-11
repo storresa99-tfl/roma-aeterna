@@ -1,4 +1,4 @@
-import { researchRules, branches, techIds, techs, type Branch, type TechData, type TechId } from '../data/techs'
+import { researchRules, branches, techFromYear, techIds, techs, techTeaserYears, type Branch, type TechData, type TechId } from '../data/techs'
 import { branchText, flatMods, modText, researchText, techText, unlockText } from '../data/text-research'
 import { laws } from '../data/laws'
 import { tacticText, unitText } from '../data/text-army'
@@ -10,6 +10,7 @@ import {
   activeTechs, queueError, queueTech, dequeueTech, researchPoints, researchSlots, techCost, techStatus, yearsToNextEra,
   type ResearchState,
 } from '../game/research'
+import { yearLabel } from '../data/text-politics'
 import { btn, delta, num } from './format'
 import { icon } from './icons'
 
@@ -39,7 +40,7 @@ const unitAliases: Record<string, string> = {
   hastatus: 'hastati', princeps: 'principes', triarius: 'triarii',
 }
 const extraBuildings: Record<string, string> = {
-  siegeWorkshop: 'Taller de asedio', shipyard: 'Astillero', praetorianCamp: 'Campamento pretoriano',
+  siegeWorkshop: 'Taller de asedio', shipyard: 'Puerto', praetorianCamp: 'Campamento pretoriano',
 }
 function unlockName(kind: keyof typeof unlockText, id: string, era: Era) {
   if (kind === 'units') {
@@ -65,8 +66,9 @@ const unlocks = (tech: TechData, era: Era) => Object.entries(tech.unlocks ?? {})
 }).join('')
 
 function lockReason(slice: ResearchState, tech: TechData, info: ResearchInfo) {
-  const status = techStatus(slice, tech.id, info.era, yearsToNextEra(info.year))
+  const status = techStatus(slice, tech.id, info.era, yearsToNextEra(info.year), info.year)
   if (status.ok || status.reason === 'maxed') return ''
+  if (status.reason === 'date') return researchText.dateLocked(yearLabel(status.from))
   return status.reason === 'era' ? researchText.eraLocked(eraText[status.era]) : researchText.requires(status.missing.map(name).join(', '))
 }
 
@@ -78,13 +80,13 @@ function card(slice: ResearchState, tech: TechData, info: ResearchInfo, points: 
   const progress = slice.progress[tech.id] ?? 0
   const queued = slice.queue.includes(tech.id)
   const reason = maxed ? '' : lockReason(slice, tech, info)
-  const error = maxed || reason ? undefined : queueError(slice, tech.id, info.era, yearsToNextEra(info.year))
+  const error = maxed || reason ? undefined : queueError(slice, tech.id, info.era, yearsToNextEra(info.year), info.year)
   const eta = points > 0 ? researchText.years(Math.ceil((cost - progress) / points)) : '—'
-  const action = maxed ? `<p class="research-state">${icon('laurel')} ${researchText.maxed}</p>`
-    : reason ? `<p class="blocked research-reason">${icon('close')} ${reason}</p>`
+  const action = maxed ? `<p class="research-state">${icon('check')} ${researchText.maxed}</p>`
+    : reason ? `<p class="blocked research-reason">${icon('lock')} ${reason}</p>`
     : queued ? `<p class="research-state">${researchText.queued}</p>`
     : error === 'full' ? `<button type="button" class="quiet" disabled>${researchText.queueFull}</button>`
-    : btn(researchText.research, 'research-queue', tech.id, 'primary', 'journal')
+    : btn(researchText.research, 'research-queue', tech.id, 'primary', 'research')
   return `<article class="card research-card" data-state="${maxed ? 'done' : reason ? 'locked' : queued ? 'queued' : 'open'}">
     <div class="research-card-head"><h3>${techText[tech.id as TechId][0]}</h3>
       <span class="research-level" aria-label="${researchText.level}">${have} / ${tech.levels}</span></div>
@@ -107,14 +109,15 @@ function queueList(slice: ResearchState, slots: number, points: number) {
     return `<li class="research-queued" data-active="${on}"><div><strong>${name(id)}${techs[id as TechId].levels > 1 ? ` · ${researchText.level} ${lvl}` : ''}</strong>
       <small>${on ? researchText.active : researchText.waiting}${on && points > 0 ? ` · ${researchText.years(Math.ceil((cost - progress) / (points / active.length)))}` : ''}</small>
       <progress value="${progress}" max="${cost}"></progress></div>
-      ${btn(researchText.remove, 'research-dequeue', id, 'quiet', 'close')}</li>`
+      ${btn(researchText.remove, 'research-dequeue', id, 'quiet', 'trash')}</li>`
   }).join('')}</ol>`
 }
 
 export function researchPanel(slice: ResearchState, info: ResearchInfo) {
   const points = researchPoints(info, info.mods)
   const slots = researchSlots(info.library)
-  const list = techIds.map(id => techs[id]).filter(t => t.branch === info.branch)
+  // Lo que aún no existe históricamente (a más de `techTeaserYears` años) ni se enseña.
+  const list = techIds.map(id => techs[id]).filter(t => t.branch === info.branch && (slice.done[t.id] || slice.queue.includes(t.id) || techFromYear(t.id as TechId) - info.year <= techTeaserYears))
   return `<section class="research">
     <div class="panel-top"><span class="overline">${researchText.title}</span>
       <h2>${num(Math.round(points * 10) / 10)} <small>${researchText.points}</small></h2>
@@ -131,8 +134,8 @@ export function researchPanel(slice: ResearchState, info: ResearchInfo) {
  * (por ejemplo `research-branch`, que solo cambia la pestaña: la guarda quien pinta) o no es válida.
  */
 export function handleResearchAction(action: string, value: string, slice: ResearchState, info: ResearchInfo): ResearchState | undefined {
-  if (action === 'research-queue' && isTech(value) && !queueError(slice, value, info.era, yearsToNextEra(info.year))) {
-    return queueTech(slice, value, info.era, yearsToNextEra(info.year))
+  if (action === 'research-queue' && isTech(value) && !queueError(slice, value, info.era, yearsToNextEra(info.year), info.year)) {
+    return queueTech(slice, value, info.era, yearsToNextEra(info.year), info.year)
   }
   if (action === 'research-dequeue' && slice.queue.includes(value)) return dequeueTech(slice, value)
   return undefined

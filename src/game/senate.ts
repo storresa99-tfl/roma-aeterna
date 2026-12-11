@@ -17,6 +17,8 @@ export type Facts = {
   treaties: readonly { faction: FactionId; kind: 'peace' | 'alliance' }[]
   /** Reducción del riesgo de golpe (0–1), p. ej. de la habilidad «stability» de un héroe. */
   stability?: number
+  /** ¿Es realista encargar esta misión ahora (ejército, alcance, pactos)? Sin él, toda misión vale. */
+  canDo?: (goal: MissionGoal) => boolean
 }
 export type ActiveMission = { id: string; since: number; deadline: number; goal: MissionGoal }
 export type RivalState = { id: string; power: number; status: 'active' | 'allied' | 'away' | 'gone'; until?: number; lastAction: number }
@@ -297,13 +299,18 @@ function missionStep(s: SenateState, ctx: YearContext, f: Facts, chronicle: Chro
     influence = -def.penalty.influence
     chronicle.push({ text: tx.missionFailed(m.goal, def.penalty), tone: 'bad' })
     signals.push('senate')
+  } else if (m && ctx.year === m.deadline - 1) {
+    // Aviso un año antes del plazo: la misión sin cumplir cuesta influencia y simpatía.
+    const def = missions.find(x => x.id === m.id)!
+    chronicle.push({ text: tx.missionWarn(m.goal, def.penalty), tone: 'bad' })
+    signals.push('senate')
   } else if (!m && ctx.year >= s.nextMission) {
-    const pool = missions.filter(x => x.era === ctx.era && !goalDone(x.goal, f))
+    const pool = missions.filter(x => x.era === ctx.era && !goalDone(x.goal, f) && (f.canDo?.(x.goal) ?? true))
     const fresh = pool.filter(x => !s.done.includes(x.id) && !s.failed.includes(x.id))
     const def = pick(fresh.length ? fresh : pool, ctx.roll)
     if (def) {
       slice = { ...slice, mission: { id: def.id, since: ctx.year, deadline: ctx.year + def.years, goal: def.goal } }
-      chronicle.push({ text: tx.missionNew(def.goal, def.years), tone: 'neutral' })
+      chronicle.push({ text: tx.missionNew(def.goal, def.years, def.penalty), tone: 'neutral' })
       signals.push('senate')
     } else slice = { ...slice, nextMission: ctx.year + senateRules.missionEvery[1] }
   }

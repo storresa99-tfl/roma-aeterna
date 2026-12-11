@@ -45,7 +45,7 @@
   border: 2px solid var(--gold); background: var(--subtle); box-shadow: 0 2px 8px #3a24102e;
 }
 .tut-who { display: grid; line-height: 1.2; }
-.tut-who strong { font: 700 var(--fs-2)/1.2 var(--font-title); letter-spacing: .06em; color: var(--red); text-transform: uppercase; }
+.tut-who strong { font: 700 var(--fs-2)/1.2 var(--font-title); letter-spacing: .06em; color: var(--red-ink); text-transform: uppercase; }
 .tut-who small { color: var(--muted); }
 .tut-bubble h3 { margin: 0; font: 700 1.0625rem/1.25 var(--font-title); letter-spacing: .03em; color: var(--ink); }
 .tut-bubble p { margin: 0; font-size: var(--fs-2); line-height: 1.45; }
@@ -94,4 +94,4 @@
 }
 
 .tut-bubble h3:has(> svg), .handbook h3:has(> svg) { display: flex; align-items: center; gap: .45rem; }
-.tut-bubble h3 > svg, .handbook h3 > svg { width: var(--ic-md); height: var(--ic-md); flex: 0 0 var(--ic-md); color: var(--red); }
+.tut-bubble h3 > svg, .handbook h3 > svg { width: var(--ic-md); height: var(--ic-md); flex: 0 0 var(--ic-md); color: var(--red-ink); }

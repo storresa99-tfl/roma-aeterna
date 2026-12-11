@@ -87,7 +87,7 @@ export function newsPanel(state: State, view: NewsView) {
     ${view.stops.length ? `<ul class="events">${view.stops.map(s => `<li>${stopLabel(s)}</li>`).join('')}</ul>` : ''}</div>` : ''
   let body = ''
   if (!flat.length && !works.length) {
-    body = `<p class="news-calm">${icon('laurel')}<span>${multi ? 'Años tranquilos en Roma. Nada digno de mención.' : 'Un año tranquilo en Roma. Nada digno de mención.'}</span></p>`
+    body = `<p class="news-calm">${icon('olive')}<span>${multi ? 'Años tranquilos en Roma. Nada digno de mención.' : 'Un año tranquilo en Roma. Nada digno de mención.'}</span></p>`
   } else if (multi) {
     let quiet = 0
     for (const [y, entry] of entries.entries()) {

@@ -25,10 +25,10 @@ export type Good = {
   origins: readonly RegionId[]
 }
 export const goods: Record<MarketId, Good> = {
-  wheat: { kind: 'base', price: 4, elasticity: 0.0025, happiness: 0, culture: 0, origins: ['sicilia', 'africa', 'aegyptus'] },
-  wood: { kind: 'base', price: 6, elasticity: 0.0025, happiness: 0, culture: 0, origins: ['raetia', 'gallia', 'liguria'] },
-  stone: { kind: 'base', price: 8, elasticity: 0.003, happiness: 0, culture: 0, origins: ['latium', 'etruria'] },
-  iron: { kind: 'base', price: 14, elasticity: 0.004, happiness: 0, culture: 0, origins: ['etruria', 'pannonia', 'citerior'] },
+  wheat: { kind: 'base', price: 4, elasticity: 0.005, happiness: 0, culture: 0, origins: ['sicilia', 'africa', 'aegyptus'] },
+  wood: { kind: 'base', price: 6, elasticity: 0.0045, happiness: 0, culture: 0, origins: ['raetia', 'gallia', 'liguria'] },
+  stone: { kind: 'base', price: 8, elasticity: 0.0045, happiness: 0, culture: 0, origins: ['latium', 'etruria'] },
+  iron: { kind: 'base', price: 14, elasticity: 0.005, happiness: 0, culture: 0, origins: ['etruria', 'pannonia', 'citerior'] },
   wine: { kind: 'luxury', price: 22, elasticity: 0.012, happiness: 3, culture: 1, origins: ['campania', 'gallia', 'citerior'] },
   oil: { kind: 'luxury', price: 18, elasticity: 0.012, happiness: 2, culture: 1, origins: ['ulterior', 'africa'] },
   garum: { kind: 'luxury', price: 26, elasticity: 0.015, happiness: 1, culture: 1, origins: ['ulterior', 'lusitania'] },
@@ -41,7 +41,7 @@ export const goods: Record<MarketId, Good> = {
 
 /** Reglas del comercio. Épocas por índice 0–6 (la «época 4» del diseño es el índice 3). */
 export const tradeRules = {
-  reversion: 0.1, // §6.2: el precio vuelve un 10 % al año hacia el base
+  reversion: 0.08, // §6.2: el precio vuelve un 8 % al año hacia el base (antes 10 %: vender de golpe casi no se notaba)
   noise: 0.06, // fluctuación anual aleatoria (con roll() determinista)
   minPrice: 0.4, maxPrice: 3, // límites respecto al precio base
   spread: 0.2, spreadPerMarketLevel: 0.01, spreadPerTradeIncome: 0.5, minSpread: 0.05, // §6.2 diferencia compra/venta
@@ -58,7 +58,7 @@ export const tradeRules = {
   risk: { base: { land: 0.06, sea: 0.1 }, danger: 0.3, garrison: 0.0005, garrisonMax: 0.08, patrol: 0.01, patrolMax: 0.12,
     roads: 0.05, protectedFactor: 0.5, min: 0.02, max: 0.6, sunk: 0.2 },
   // Annona (§6.4)
-  annona: { minEra: 3, wheatPerPerson: 0.18, happiness: 12 },
+  annona: { minEra: 3, wheatPerPerson: 0.12, happiness: 12 },
   // Lujos: demanda por habitante y tope de felicidad
   luxury: { perPeople: 100, cap: 8 },
   // Collegia (§6.5)

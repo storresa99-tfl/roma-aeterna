@@ -21,6 +21,16 @@ export function forum(c: Ctx) {
     // From the late Republic a basilica flanks the temple, and from the Empire an arch and a honorific column stand in the square.
     if (grand) {
       basilica(c, -2.85, -0.4)
+      // Late Empire: a second, larger basilica closes the square on the other side and the forum fills with honorific columns
+      if (c.era >= 6) {
+        basilica(c, 5.55, -0.4, Math.PI, 1.18, true)
+        for (const [px, pz] of [[-1.5, 4.0], [1.7, 4.2], [4.3, 3.8]] as const) {
+          k.box(px, 0.1, pz, 0.34, 0.26, 0.34, p.marble, { mat: 'stone', ao: 0.1 })
+          k.cyl(px, 0.36, pz, 0.11, 1.25, p.marble, { sides: 6, taper: 0.9, mat: 'stone', ao: 0.12 })
+          P.statue(k, px, 1.6, pz, 0.5, p.gold, 0.3)
+        }
+      }
+      if (c.era >= 5) for (const sx of [-1, 1]) k.cyl(sx * 2.2, 0.1, 5.15, 0.12, 1.2, p.marble, { sides: 6, taper: 0.9, mat: 'stone', ao: 0.12 })
       if (c.era >= 4) {
         triumphalArch(c, -0.6, 4.55)
         k.box(3.1, 0.1, 3.9, 0.4, 0.3, 0.4, p.marble, { mat: 'stone', ao: 0.1 })
@@ -112,28 +122,29 @@ export function forum(c: Ctx) {
 }
 
 /** Basilica (era 3+): long hall with a raised nave, a lower aisle roof and an open arcade towards the square (+x). */
-function basilica(c: Ctx, x: number, z: number) {
+function basilica(c: Ctx, x: number, z: number, rot = 0, scale = 1, lite = false) {
   const { k, p, v } = c
   const wall = mix(p.walls[v], 1.02)
   const w = 1.7
   const d = 5.0
   const marble = c.era >= 4
-  k.at(x, 0, z, 0, () => {
+  k.at(x, 0, z, rot, () => {
     k.box(0, 0.1, 0, w + 0.3, 0.14, d + 0.3, p.stoneLight, { mat: 'stone', ao: 0.25 })
     // nave (taller) and a side aisle towards the square
     const top = shell(c, w * 0.75, d, 1.45, wall, { x: -0.18, y: 0.24, plinth: 0 })
     roofOn(c, -0.18, top, 0, w * 0.75, d, 0.55, 'tile', wall)
     k.box(0.52, 0.24, 0, 0.46, 0.8, d - 0.2, mix(wall, 0.95), { ao: 0.25 })
     k.wedge(0.5, 1.04, 0, d, 0.3, 0.7, p.tiles[v], { ry: -Math.PI / 2, ao: 0.1, jit: 0.08 })
+    // (the second, larger basilica of the Late Empire is drawn with plain pillars to keep the forum within its budget)
     for (let i = 0; i < 5; i++) {
       const zz = -d / 2 + 0.3 + i * (d - 0.6) / 4
-      if (marble) P.column(k, 0.86, 0.24, zz, 0.07, 0.9, p.marble, false)
-      else k.cyl(0.86, 0.24, zz, 0.06, 0.88, p.stoneLight, { sides: 5, mat: 'stone' })
+      if (marble && !lite) P.column(k, 0.86, 0.24, zz, 0.07, 0.9, p.marble, false)
+      else k.cyl(0.86, 0.24, zz, 0.06, 0.88, marble ? p.marble : p.stoneLight, { sides: 5, mat: 'stone' })
     }
     k.box(0.86, 1.12, 0, 0.22, 0.1, d - 0.1, p.stoneLight, { mat: 'stone', ao: 0.05 })
     for (let i = 0; i < 3; i++) k.box(-0.18, top - 0.55, -d / 2 + 0.9 + i * 1.6, 0.8, 0.28, 0.04, 0x2c2420, { ao: 0, ry: Math.PI / 2 })
     P.door(k, 0.35, 0.24, d / 2 - 0.02, 0, 0.5, 0.78, p.door, p.stoneLight)
-  })
+  }, scale)
 }
 
 /** Honorific arch standing in the square (era 4+). */

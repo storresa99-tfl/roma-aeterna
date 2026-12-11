@@ -9,6 +9,7 @@ import { btn, stockString } from '../ui/format'
 import { addReport } from './reports'
 import { applyBattle, registerPage, registerSystem, withSlice } from './registry'
 import { attackRequest, worldOf } from './world'
+import { openGate } from './attack-gate'
 
 const key = 'sieges'
 export const campaignSieges = (state: State): SiegeState => state.systems[key] as SiegeState ?? { active: [] }
@@ -79,7 +80,10 @@ registerPage({
     const world = worldOf(state)
     if (action === 'siege-open') return { open: sheet(target) }
     if (action === 'siege-start') {
-      if (!attackRequest(state, target)) return fail()
+      const siegeRequest = attackRequest(state, target)
+      if (!siegeRequest) return fail()
+      const gate = openGate(state, ui, target, siegeRequest.enemy.faction, { page: 'siege', value: target })
+      if (gate) return gate
       const start = startSiege(active, army, world, option, target)
       if (!start) return fail()
       const next = withSlice(withSlice(state, key, start.slice), 'army', start.army)
@@ -104,9 +108,10 @@ registerPage({
     }
     if (action === 'siege-surrender' && request) {
       if (!canAcceptSurrender(world, army, siege)) return fail()
+      // La rendición no decide sola el destino de la plaza: se ofrecen las mismas salidas que tras una victoria.
       const ended = applyBattle(state, { ...request, force: siege.force, result: 'victory', won: true, settlement: 'ally' })
       const next = withSlice(ended, 'army', relocateForce(localArmy(ended), siege.force, target))
-      return { state: report(next, target, 'La plaza abre sus puertas y entra como aliada de Roma.', 'good'), open: { page: 'map', value: target } }
+      return { state: report(next, target, 'La plaza se rinde. Decide su destino.', 'good'), open: { page: 'settle', value: target } }
     }
     return
   },

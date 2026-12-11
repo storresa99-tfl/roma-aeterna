@@ -1,0 +1,65 @@
+// Textos en castellano de la conquista: salidas tras vencer, guarnición y marcha hacia la frontera. Solo texto.
+import type { SettlementChoice } from '../game/settlement'
+import { regionName } from './text-world'
+
+export const settlementText: Record<SettlementChoice, { title: string; icon: string; effect: string }> = {
+  province: { title: 'Provincia', icon: 'provinces', effect: 'Tributo y pasivos completos. Entra con lealtad 55; exige guarnición.' },
+  client: { title: 'Reino cliente', icon: 'crown', effect: 'No la ocupas. Paga una indemnización y su potencia no te ataca en 20 años.' },
+  ally: { title: 'Aliado', icon: 'hands', effect: 'Se queda con Roma como socii: poco tributo, mucha lealtad (70), aporta reclutas.' },
+  sack: { title: 'Saquear', icon: 'coins', effect: 'Botín extra de denarios, trigo y hierro. Pasa a provincia, pero resentida (lealtad 30). Senado −2.' },
+  raze: { title: 'Arrasar', icon: 'flame', effect: 'Botín menor; la plaza queda arrasada y libre (fuerza −85 %). Senado −5, mala fama.' },
+  free: { title: 'Declarar libre', icon: 'dove', effect: 'La dejas libre y debilitada. Prestigio: gloria +3, Senado +4.' },
+  hostages: { title: 'Tomar rehenes', icon: 'chain', effect: 'No la ocupas. Su potencia no te ataca en 12 años. Senado +3.' },
+}
+export const conquestUi = {
+  settleTitle: (region: string) => `¿Qué haces con ${region}?`,
+  settleLead: 'Has vencido. Elige el destino de la plaza; después, su guarnición.',
+  settleSiege: 'La plaza se rinde. Elige su destino.',
+  cost: 'Coste',
+  free: 'Sin coste',
+  need: (n: number) => `necesita ${n} soldados de guarnición`,
+  gain: 'Obtienes',
+  done: {
+    province: (r: string) => `${r} pasa a ser provincia de Roma.`,
+    client: (r: string) => `${r} queda como reino cliente: paga indemnización y no te atacará en años.`,
+    ally: (r: string) => `${r} entra como aliada de Roma.`,
+    sack: (r: string) => `Tus tropas saquean ${r}, que pasa a ser una provincia resentida.`,
+    raze: (r: string) => `${r} es arrasada y queda libre.`,
+    free: (r: string) => `${r} es declarada libre. Roma gana prestigio.`,
+    hostages: (r: string) => `${r} entrega rehenes: su potencia respetará la paz.`,
+  } satisfies Record<SettlementChoice, (r: string) => string>,
+  auto: (r: string) => `Sin decisión, ${r} pasa a ser provincia.`,
+  garrisonTitle: 'Guarnición',
+  garrisonStatus: (present: number, required: number) => `${present} de ${required} soldados`,
+  garrisonShort: (region: string, missing: number) => `${region} necesita ${missing} soldados más de guarnición o se rebelará.`,
+  garrisonOk: 'Guarnición suficiente.',
+  leave: (n: number) => `Dejar ${n} aquí`,
+  send: (n: number) => `Enviar ${n} desde Roma`,
+  keepGoing: 'Seguir',
+  openProvinces: 'Ver provincias',
+  err: {
+    noForce: 'No hay un ejército en esta región del que separar tropas.',
+    tooFew: 'El ejército de aquí es demasiado pequeño para dejar tantos.',
+    noHome: 'La guarnición de Roma no tiene tantos soldados.',
+    noRoute: 'No hay camino seguro hasta esa región.',
+    notYours: 'Esa región no es tuya.',
+    gone: 'Ya no hay nada que decidir.',
+  },
+  leftMsg: (n: number, region: string) => `${n} soldados quedan de guarnición en ${region}.`,
+  sentMsg: (n: number, region: string, years: number) => `${n} soldados salen de Roma hacia ${region} (${years} ${years === 1 ? 'año' : 'años'}).`,
+  march: {
+    here: 'En la frontera: puedes atacar.',
+    tooFar: (region: string) => `${region} no es vecina de este ejército.`,
+    noBorder: (region: string) => `No tienes ninguna plaza fronteriza con ${region}: conquista primero las regiones vecinas.`,
+    go: (region: string, years: number) => `Marchar a ${region} · ${years} ${years === 1 ? 'año' : 'años'}`,
+    rush: (years: number) => `Marcha forzada · ${years} ${years === 1 ? 'año' : 'años'} (bajas y moral)`,
+    detach: (n: number, cap: number) => `Destacamento de la guarnición · ${n} efectivos (máx. ${cap})`,
+    detachMarch: (n: number, region: string, years: number) => `Destacamento de ${n} a ${region} · ${years} ${years === 1 ? 'año' : 'años'}`,
+    unsupplied: 'Sin línea de suministros: perderá un 7 % de tropas al año.',
+    busy: 'Este ejército está en marcha.',
+    sent: (name: string, region: string, years: number) => `${name} marcha hacia ${region} (${years} ${years === 1 ? 'año' : 'años'}).`,
+    lead: (region: string) => `Para atacar ${region}, el ejército debe estar en una región vecina. Tardas en llegar y el botín llega con él.`,
+  },
+  warnRegion: (n: number) => `Guarnición corta: faltan ${n} soldados.`,
+}
+export const settleRegionName = regionName

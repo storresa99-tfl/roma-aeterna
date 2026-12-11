@@ -9,10 +9,11 @@ export const mapUi = {
   },
   act: {
     pickDest: 'Elegir destino', cancel: 'Cancelar', troops: 'Ejército', threat: 'Ver amenaza', attackHere: 'Atacar',
-    send: (name: string) => `Enviar ${name}`, attackWith: (name: string) => `Atacar con ${name}`, sendHere: (name: string) => `Llevar ${name} aquí`,
+    attackWith: (name: string) => `Atacar con ${name}`, sendHere: (name: string) => `Mover ${name} aquí`,
     moving: (name: string) => `Elige el destino de ${name}`, movingHint: 'Toca una región del mapa.',
     stacked: (n: number) => `${n} fuerzas aquí`, closeUnit: 'Cerrar',
   },
+  region: { status: 'Estado', defence: 'Defensa', soldiers: 'soldados' },
   err: {
     noForce: 'Esa fuerza ya no existe.', noRoute: 'No hay camino hasta allí.', unsafe: 'El camino cruza territorio que no es tuyo.',
     notCoast: 'Una flota solo puede fondear en una región con costa.', same: 'Ya está allí.', noArmy: 'No hay ejércitos disponibles.',

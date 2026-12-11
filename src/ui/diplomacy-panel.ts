@@ -112,9 +112,11 @@ function tile(s: DiplomacyState, f: FactionId, a: DipAction, env: DipEnv, cond: 
   const p = Math.round(100 * chanceFor(s, f, a, env.world, cond, env.year))
   const sure = a === 'embassy' || a === 'annex'
   const command = a === 'embassy' ? 'diplo-embassy-ask' : isNegotiable(a) ? 'diplo-negotiate' : 'diplo-act'
-  const meta = [cost ? `<span class="m cost">${dIcon('coins')}${cost}</span>` : '', sure ? '' : `<span class="m chance">${p < 15 ? T.unlikely : T.chance(p)}</span>`].join('')
-  return `<button type="button" class="tile ${sure ? '' : `chance-${chanceClass(p)}`} a-${a}" data-action="${command}" data-value="${f}/${a}${cond !== 'none' ? `/${cond}` : ''}"${why ? ` disabled title="${why}"` : ''}>
-    ${dIcon(actionIcon[a], 'big')}<span class="tl">${label ?? uiText.dipAction[a]}</span><span class="tm">${meta}</span></button>`
+  // Accion no disponible: se explica el motivo en pantalla (el movil no tiene `title`) y no se muestra un % engañoso.
+  const meta = why ? '' : [cost ? `<span class="m cost">${dIcon('coins')}${cost}</span>` : '', sure ? '' : `<span class="m chance">${p < 15 ? T.unlikely : T.chance(p)}</span>`].join('')
+  const reason = why ? `<small class="why-off">${why}</small>` : ''
+  return `<button type="button" class="tile ${why ? 'off' : sure ? '' : `chance-${chanceClass(p)}`} a-${a}" data-action="${command}" data-value="${f}/${a}${cond !== 'none' ? `/${cond}` : ''}"${why ? ` disabled aria-disabled="true" title="${why}"` : ''}>
+    ${dIcon(actionIcon[a], 'big')}<span class="tl">${label ?? uiText.dipAction[a]}</span>${reason}<span class="tm">${meta}</span></button>`
 }
 
 function warBlock(s: DiplomacyState, f: FactionId, env: DipEnv) {
@@ -232,7 +234,7 @@ export function diplomacyPanel(s: DiplomacyState, env: DipEnv): string {
     ${env.fides ? `<p class="fides-text">${T.fidesText}</p>` : ''}`
   if (open) return `<div class="diplo">${head}<div class="stack">${btn(T.back, 'diplo-open', '', 'back-btn', { icon: 'back' })}</div>${sheet(s, open, env)}</div>`
   const rumors = factionIds.filter(f => s.warnings[f] !== undefined && s.relations[f]).map(f =>
-    alertCard('betrayal', 'dagger', f, T.rumor, T.rumorNote, btn(L.embassyCalm, 'diplo-act', `${f}/embassy`, 'big-primary', { icon: 'embassy', disabled: !!blocked(s, f, 'embassy', env), title: blocked(s, f, 'embassy', env) })
+    alertCard('betrayal', 'dagger', f, T.rumor, T.rumorNote, btn(L.embassyCalm, 'diplo-act', `${f}/embassy`, 'big-primary', { icon: 'embassy', disabled: !!blocked(s, f, 'embassy', env), title: blocked(s, f, 'embassy', env), sub: blocked(s, f, 'embassy', env) || undefined })
       + btn(T.more, 'diplo-open', f, 'big-quiet'))).join('')
   const offers = s.offers.map(o => alertCard('peace', 'dove', o.from, T.offer, T.offerText(dipText.actor[o.from], o.tribute, o.hostages),
     btn(T.accept, 'diplo-offer', `${o.id}/yes`, 'big-primary', { icon: 'dove' }) + btn(T.refuse, 'diplo-offer', `${o.id}/no`, 'big-quiet danger'))).join('')

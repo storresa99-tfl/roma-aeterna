@@ -198,9 +198,18 @@ function tallInsula(c: Ctx) {
   k.box(0, f1 + 0.07, d / 2 + 0.3, w - 0.3, 0.05, 0.5, p.plank, { ao: 0.2 })
   for (let i = 0; i < 7; i++) k.box(-1.0 + i * 0.33, f1 + 0.11, d / 2 + 0.52, 0.04, 0.26, 0.04, p.timber, { ao: 0 })
   for (const sx of [-1, 1]) for (let i = 0; i < 2; i++) P.window(k, sx * (w / 2 + 0.01), f1 + 0.4 + i * 0.86, -0.2 + i * 0.1, sx * Math.PI / 2, 0.3, 0.36, shutter)
-  roofOn(c, 0, t2, 0, w - 0.2, d - 0.2, 0.82, 'tile', wall)
-  P.chimney(k, -0.55, t2, -0.45, roofAt(w + 0.2, 0.82, -0.55) + 0.34, p.stone)
-  c.smoke = [-0.55, t2 + roofAt(w + 0.2, 0.82, -0.55) + 0.5, -0.45]
+  // Late Empire (era 6): the insula gains a third upper storey, so the blocks stand clearly taller than before
+  let t3 = t2
+  if (c.era >= 6) {
+    k.box(0, t2, 0, w - 0.12, 0.06, d - 0.12, p.timber, { ao: 0.1 })
+    t3 = shell(c, w - 0.4, d - 0.4, 0.74, mix(wall, 1.0), { y: t2 + 0.08, plinth: 0 })
+    for (const x of [-0.45, 0.45]) P.window(k, x, t2 + 0.38, (d - 0.4) / 2 - 0.09, 0, 0.3, 0.36, shutter)
+  }
+  const rw = c.era >= 6 ? w - 0.4 : w - 0.2
+  const rd = c.era >= 6 ? d - 0.4 : d - 0.2
+  roofOn(c, 0, t3, 0, rw, rd, 0.82, 'tile', wall)
+  P.chimney(k, -0.55, t3, -0.45, roofAt(w + 0.2, 0.82, -0.55) + 0.34, p.stone)
+  c.smoke = [-0.55, t3 + roofAt(w + 0.2, 0.82, -0.55) + 0.5, -0.45]
   P.laundry(k, 1.3, -0.6, 1.3, 0.8, f1 + 0.05, p.cloth)
   P.amphora(k, -1.35, 0, 1.3, 1.1)
   P.crate(k, 1.35, 0, 1.3, 1.1, p.plank, 0.3)

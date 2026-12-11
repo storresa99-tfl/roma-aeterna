@@ -6,6 +6,9 @@ import { eraText } from '../data/text'
 import { sortNews, yearNews } from './news'
 import type { Building, Signal, State, Stop, YearReport } from './types'
 import { globalMods, resolveSystems, systemSoldiers } from '../systems/registry'
+import { sellOverflow, type TradeState } from './trade'
+import type { Chronicle } from './contracts'
+import { baseGoods } from '../data/goods'
 
 export const eraOf = (year: number) => eras.findLastIndex(start => year >= start)
 const clampHappiness = (n: number) => Math.max(0, Math.min(100, n))
@@ -17,7 +20,8 @@ export function morale(state: State, people = state.people, deficit = state.food
   const crowd = people > 0 && people >= cap * rules.overcrowdingAt ? -rules.overcrowdingPenalty : 0
   const hunger = deficit ? -rules.faminePenalty : 0
   const tax = taxBands[state.tax].happiness
-  const extra = Math.round(globalMods(state).happiness ?? 0)
+  const unrest = Math.min(rules.sizeUnrest.max, Math.floor(people / rules.sizeUnrest.per))
+  const extra = Math.round(globalMods(state).happiness ?? 0) - unrest
   const base = rules.baseHappiness + crowd + hunger + extra
   const plebs = clampHappiness(base + tax + state.relief.value)
   const patricians = clampHappiness(base + tax * rules.patricianTaxSensitivity)
@@ -25,6 +29,8 @@ export function morale(state: State, people = state.people, deficit = state.food
   const productivity = productivityBands.find(b => score >= b.from)!.multiplier
   return { score, plebs, patricians, crowd, hunger, tax, extra, productivity }
 }
+/** Denarios anuales por soldado: sube con la época (equipo, sueldos, intendencia). */
+export const soldierUpkeep = (year: number) => rules.upkeepPerSoldier * (1 + rules.soldierUpkeepEra * eraOf(year))
 export function economy(state: State) {
   const mods = globalMods(state)
   const soldiers = state.warriors + state.cavalry + state.garrison + systemSoldiers(state)
@@ -33,7 +39,7 @@ export function economy(state: State) {
   const era = eraOf(state.year)
   const administration = Math.round(state.people * rules.administrationPerPerson * (1 + state.people / rules.administrationScale) *
     (rules.lateAdministration[era] ?? 1))
-  let upkeep = soldiers * rules.upkeepPerSoldier + administration
+  let upkeep = soldiers * soldierUpkeep(state.year) + administration
   const base = zeroStock()
   for (const b of state.buildings) {
     const data = buildings[b.kind]
@@ -51,7 +57,9 @@ export function economy(state: State) {
   const taxBase = rules.baseTaxPerPerson + (forumLevel(state) - 1) * rules.taxPerForumLevel
   const taxRate = taxBands[state.tax].rate
   const taxes = Math.round(state.people * taxBase * taxRate * Math.max(0, 1 + (mods.taxes ?? 0)))
-  const corruption = state.tax === taxBands.length - 1 ? Math.round(taxes * rules.corruption) : 0
+  // La corrupción crece con el tamaño de la ciudad (más funcionarios, más fugas) y se agrava con los impuestos al máximo.
+  const corruptionRate = (state.tax === taxBands.length - 1 ? rules.corruption : 0) + Math.min(rules.corruptionMax, state.people * rules.corruptionPerPerson)
+  const corruption = Math.round(taxes * corruptionRate)
   return { housing: housing(state), base, gross, grain, workers, soldiers, jobs, cover, mood, taxBase, taxRate,
     taxes, corruption, netTaxes: taxes - corruption, administration, upkeep: Math.round(upkeep * Math.max(0, 1 + (mods.upkeep ?? 0))), mods, caps: storageCaps(state) }
 }
@@ -60,7 +68,8 @@ function populationFor(state: State, report: ReturnType<typeof economy>, produce
   const available = state.stock.wheat + producedWheat
   const deficit = available < report.grain
   const factor = deficit ? (available - report.grain) / report.grain : producedWheat > report.grain ? 1 : 0
-  const raw = Math.round(state.people * rules.growth * (factor > 0 ? 1 + (report.mods.growth ?? 0) : 1) * factor * happinessFactor(report.mood.score))
+  const small = factor > 0 ? 1 + rules.earlyGrowthBoost * Math.max(0, 1 - state.people / rules.earlyGrowthUntil) : 1
+  const raw = Math.round(state.people * rules.growth * small * (factor > 0 ? 1 + (report.mods.growth ?? 0) : 1) * factor * happinessFactor(report.mood.score))
   const growth = raw > 0 ? Math.min(raw, Math.max(0, report.housing - state.people)) : raw
   return { deficit, factor, people: Math.max(0, state.people + growth) }
 }
@@ -108,16 +117,39 @@ export function advanceYear(previous: State, signals: readonly Signal[] = []): S
     populationAfter: population.people, happinessAfter: 0, taxes: report.netTaxes,
     upkeep: report.upkeep, grain: report.grain, unlocked: [], stops,
   }
+  // Venta automática (opción del Mercado): lo que no cabe en el almacén se vende en vez de perderse.
+  const market = state.buildings.reduce((n, b) => b.kind === 'market' ? Math.max(n, b.level) : n, 0)
+  const trade = state.systems.trade as (TradeState & Record<string, unknown>) | undefined
+  const chronicle: Chronicle[] = []
+  let sales = 0
+  const autoSold: Partial<Record<(typeof baseGoods)[number], number>> = {}
+  if (trade?.autoSell && market >= 1) {
+    const over: Partial<Record<(typeof baseGoods)[number], number>> = {}
+    for (const r of baseGoods) {
+      const surplus = state.stock[r] + report.gross[r] + (r === 'wheat' ? -report.grain : 0) - report.caps[r]
+      if (surplus >= 1) over[r] = surplus
+    }
+    const sale = sellOverflow(trade, over, report.mods, market)
+    if (sale.coins > 0) {
+      state.systems.trade = { ...trade, ...sale.slice }
+      sales = sale.coins
+      Object.assign(autoSold, sale.sold)
+      chronicle.push({ text: `Venta automática del excedente: +${sale.coins.toLocaleString('es-ES')} denarios.`, tone: 'good' })
+    }
+  }
   for (const r of resources) {
     const old = state.stock[r]
-    const balance = old + report.gross[r] + (r === 'coins' ? report.netTaxes - report.upkeep : r === 'wheat' ? -report.grain : 0)
+    const sold = r === 'coins' ? 0 : autoSold[r] ?? 0
+    const balance = old + report.gross[r] - sold + (r === 'coins' ? report.netTaxes - report.upkeep + sales : r === 'wheat' ? -report.grain : 0)
     const cap = report.caps[r]
     state.stock[r] = Math.max(0, Math.min(cap, balance))
     entry.delta[r] = state.stock[r] - old
     entry.wasted[r] = Math.max(0, balance - cap)
     entry.unmet[r] = Math.max(0, -balance)
     if (old > 0 && state.stock[r] === 0) stops.push({ kind: 'zero', resource: r })
-    if (old < cap && state.stock[r] === cap) stops.push({ kind: 'full', resource: r })
+    // Aviso de «almacén lleno» solo si se pierde algo apreciable y no se avisó en los últimos 4 años (antes salía todos los años).
+    const warned = previous.journal.slice(-4).some(e => e.stops.some(s => s.kind === 'full' && s.resource === r))
+    if (old < cap && state.stock[r] === cap && entry.wasted[r] >= Math.max(10, cap * 0.02) && !warned) stops.push({ kind: 'full', resource: r })
   }
   state.people = population.people
   state.foodDeficit = population.deficit
@@ -135,7 +167,7 @@ export function advanceYear(previous: State, signals: readonly Signal[] = []): S
   entry.population = state.people - previous.people
   entry.happinessAfter = morale(state).score
   entry.happiness = entry.happinessAfter - initialMood
-  if (systemsYear.chronicle.length) entry.chronicle = systemsYear.chronicle
+  if (systemsYear.chronicle.length || chronicle.length) entry.chronicle = [...chronicle, ...systemsYear.chronicle]
   for (const kind of new Set([...signals, ...systemsYear.signals])) stops.push({ kind })
   if (state.year === rules.lastYear) stops.push({ kind: 'end' })
   else {

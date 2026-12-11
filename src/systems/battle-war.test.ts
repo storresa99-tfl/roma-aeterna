@@ -69,7 +69,7 @@ describe('batalla: consejo de guerra', () => {
     const result = pageById('battle')!.render(out.state!, '', u)
     expect(result).toContain('war-hero-img')
     expect(result).toContain('war-stamp')
-    expect(result).toContain('pasa a ser provincia de Roma')
+    expect(result).toContain('ha sido vencida')
     expect(result).toContain('El general: Rómulo')
     expect([...result.matchAll(/data-action="([^"]+)"/g)].every(m => m[1].startsWith('battle-'))).toBe(true)
   })

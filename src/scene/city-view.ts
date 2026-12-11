@@ -537,12 +537,12 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
         sources.push({ x: world.x, y: world.y, z: world.z, kind: 'house' })
       }
       objects.add(holder)
-      if (b.kind === 'port' && b.level > 0) objects.add(ostiaQuay(slot.x, slot.z, top))
+      if (b.kind === 'port' && b.level > 0) objects.add(ostiaQuay(slot.x, slot.z, top, surface))
       // Painted yard under the building, a small terrace where the hill falls away, and a path to its door.
       const side = Math.floor(hash(slot.x, slot.z, 5) * 3)
       yardDecals[side].push({ x: slot.x, y: top + 0.05, z: slot.z, w: r * (2.7 + luck * 0.5), d: r * (2.5 + hash(slot.x, slot.z, 7) * 0.6), ry: hash(slot.x, slot.z, 9) * Math.PI })
       if (top - low > 0.16) terraces.push(terraceFor(slot.x, slot.z, r, top, low))
-      if (b.kind === 'forum') plazas.push({ x: slot.x + Math.sin(slot.rot) * 3.4, y: top + 0.055, z: slot.z + Math.cos(slot.rot) * 3.4, w: 15.5, d: 14, ry: slot.rot })
+      if (b.kind === 'forum') plazas.push({ x: slot.x + Math.sin(slot.rot) * 3.4, y: top + 0.055, z: slot.z + Math.cos(slot.rot) * 3.4, w: era >= 6 ? 19 : 15.5, d: era >= 6 ? 16.5 : 14, ry: slot.rot })
       if (b.kind !== 'wall') {
         const door: [number, number] = [slot.x + Math.sin(slot.rot) * r * 0.85, slot.z + Math.cos(slot.rot) * r * 0.85]
         const lane = nearestLanePoint(door[0], door[1], shownLanes)

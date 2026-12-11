@@ -25,6 +25,8 @@ export type UnitData = {
   upgradesTo?: string
   /** Quinquerreme con corvus: bonus al abordaje. */
   corvus?: boolean
+  /** Soldados que puede transportar por mar cada nave (solo flota). */
+  carries?: number
 }
 
 // id, categoría, época, ataque, defensa, vida, coste, mantenimiento [trigo, denarios], ocupa, edificio [id, nivel], tecnología, mejora
@@ -78,7 +80,7 @@ const rows: Row[] = [
   // Flota (§7.4): cada unidad es un barco; «workers» es la tripulación abstracta.
   ['bireme', 'naval', 2, 8, 6, 32, { wood: 40, iron: 5, coins: 54 }, [0.8, 0.45], 14, ['shipyard', 1]],
   ['trireme', 'naval', 2, 12, 8, 40, { wood: 60, iron: 8, coins: 80 }, [1, 0.6], 20, ['shipyard', 1], 'naval.shipbuilding', 'quinquereme'],
-  ['quinquereme', 'naval', 2, 20, 12, 70, { wood: 110, iron: 20, coins: 150 }, [1.6, 1], 30, ['shipyard', 2], 'naval.corvus'],
+  ['quinquereme', 'naval', 2, 20, 12, 70, { wood: 110, iron: 20, coins: 150 }, [1.6, 1], 30, ['shipyard', 2], 'naval.shipbuilding'],
   ['liburna', 'naval', 3, 16, 8, 45, { wood: 70, iron: 12, coins: 100 }, [1, 0.7], 18, ['shipyard', 3], 'naval.liburna'],
 ]
 
@@ -117,12 +119,14 @@ export const factionRoster: Partial<Record<FactionId, Roster>> = {
   sassanids: { cavalry: 'sassanidClibanarii', ranged: 'parthianArchers' },
 }
 
+/** Capacidad de transporte por nave: una flota con un ejército en el mismo puerto puede llevarlo a las islas y costas lejanas. */
+const shipCarries: Record<string, number> = { bireme: 30, trireme: 50, quinquereme: 80, liburna: 40 }
 export const units: Record<string, UnitData> = Object.fromEntries(rows.map(([id, category, era, attack, defense, hp, cost, [wheat, coins], workers, [b, level], tech, upgradesTo]) =>
   [id, { id, category, era, attack, defense, hp, cost, upkeep: { wheat, coins }, workers, building: { id: b, level }, tech, upgradesTo,
     morale: id === 'triarii' || id === 'praetorian' ? 78 : category === 'siege' ? 54 : 60,
     speed: category === 'cavalry' || category === 'naval' || id === 'horseArcher' ? 2 : 1,
     terrain: terrainBonus[id] ?? {}, ...(Object.hasOwn(opponents, id) ? { enemyOnly: true } : {}),
-    ...(id === 'quinquereme' ? { corvus: true } : {}) } satisfies UnitData]))
+    ...(id === 'quinquereme' ? { corvus: true } : {}), ...(shipCarries[id] ? { carries: shipCarries[id] } : {}) } satisfies UnitData]))
 export const unitIds = Object.keys(units)
 export const isUnit = (id: string) => Object.hasOwn(units, id)
 export const unitsOf = (category: UnitCategory) => Object.values(units).filter(u => u.category === category)

@@ -34,7 +34,7 @@ function goalRow(g: GoalView) {
   const pct = Math.round(g.ratio * 100)
   const progress = g.target > 1 ? `<small class="goal-count">${num(g.value)} / ${num(g.target)}</small>` : ''
   return `<li class="goal${done ? ' done' : g.ready ? ' ready' : ''}">
-    <span class="goal-mark" aria-hidden="true">${icon(done ? 'check' : 'flag')}</span>
+    <span class="goal-mark" aria-hidden="true">${icon(done ? 'check' : 'milestone')}</span>
     <span class="goal-body"><b>${esc(g.title)}</b><small>${esc(g.hint)}</small>
       ${done ? `<small class="goal-done">${ui.claimed} · ${t.monthless(g.claimed!)}</small>` : `<span class="goal-progress">${bar(pct, g.ready ? 'good' : '')}${progress}</span>`}
       ${rewardChips(g.def.reward)}</span></li>`
@@ -68,7 +68,7 @@ export function scorePanel(state: State, final: boolean) {
     <h4>${ui.byEra}</h4>
     <div class="score-table-wrap"><table class="score-table"><thead><tr><th>${ui.era}</th><th title="${wt.end.breakdown.territory}">Reg.</th><th>${ui.chips.glory}</th><th>${ui.goalsDone}</th><th>Pts.</th></tr></thead><tbody>${rows}</tbody></table></div>
     <dl class="breakdown">${parts}</dl>
-    <div class="map-actions">${final ? btn(ui.close, 'camp-score-close', '', 'primary') : btn(ui.open, 'camp-open', '', 'primary', 'laurel')}</div></article>`
+    <div class="map-actions">${final ? btn(ui.close, 'camp-score-close', '', 'primary') : btn(ui.open, 'camp-open', '', 'primary', 'campaign')}</div></article>`
 }
 
 export function campaignPanel(state: State, value: string, final = false) {
@@ -126,8 +126,8 @@ export function honourPanel(v: HonourView) {
   const spend = v.kind === 'glory' ? ho.glory.spend(v.heroCost) : ho.influence.spend(v.concession)
   const value = v.kind === 'glory' ? v.glory : v.influence
   const go = v.kind === 'glory'
-    ? `${btn(ho.openHeroes, 'honour-go', 'heroes', 'quiet', 'hero')}${btn(ho.openCampaign, 'honour-go', 'campaign', 'quiet', 'laurel')}`
-    : `${btn(ho.openSenate, 'honour-go', 'senate', 'quiet', 'senate')}${btn(ho.openCampaign, 'honour-go', 'campaign', 'quiet', 'laurel')}`
+    ? `${btn(ho.openHeroes, 'honour-go', 'heroes', 'quiet', 'hero')}${btn(ho.openCampaign, 'honour-go', 'campaign', 'quiet', 'campaign')}`
+    : `${btn(ho.openSenate, 'honour-go', 'senate', 'quiet', 'senate')}${btn(ho.openCampaign, 'honour-go', 'campaign', 'quiet', 'campaign')}`
   return `<section class="honour">
     <div class="tabs" role="tablist">${tab('glory', ho.glory.name)}${tab('influence', ho.influence.name)}</div>
     <div class="honour-now res-${v.kind}"><span class="honour-icon">${icon(v.kind)}</span><div><small>${ho.now} · ${v.year}</small><strong>${num(value)}</strong></div></div>

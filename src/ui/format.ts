@@ -1,11 +1,15 @@
 import { resources, type Resource, type Stock } from '../data/rules'
 import { buildingText, resourceText, stopText, t } from '../data/text'
 import type { Stop } from '../game/types'
+import { num } from '../data/numbers'
 import { icon, type Icon } from './icons'
 
-const formatter = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 2 })
-export const num = (n: number) => formatter.format(n)
-export const delta = (n: number) => (n > 0 ? '+' : n < 0 ? '−' : '') + num(Math.abs(n))
+/** Cifras: una sola fuente (src/data/numbers.ts). Los paneles importan de aquí. */
+export { num, numFixed, compact, compactDelta, yearSlug } from '../data/numbers'
+export const delta = (n: number) => {
+  const text = num(Math.abs(n))
+  return text === '0' ? '0' : (n > 0 ? '+' : '−') + text
+}
 export const percent = (n: number) => `${num(n)} %`
 export const btn = (label: string, command: string, value = '', css = '', symbol?: Icon) =>
   `<button type="button" class="${css}" data-action="${command}" data-value="${value}">${symbol ? icon(symbol) : ''}<span>${label}</span></button>`

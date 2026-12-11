@@ -1,16 +1,18 @@
 import { appianRoadBuilt } from '../data/map-sites'
 import { campaignSieges } from './sieges'
+import { autoSettle, garrisonOf } from './conquest'
 // Sistema «world»: mapa, potencias extranjeras (IA), esdeveniments y final de la partida.
 // Dos slices: `world` (dueños, ejércitos extranjeros) y `events` (decisiones, marcas, modificadores con duración).
 // Páginas: 'map' (mapa vivo), 'region' (ficha), 'threat' (defensa de una plaza), 'event' (tarjeta) y 'ending' (epílogo).
 import '../ui/map.css'
 import { eventById, type Effects } from '../data/events'
-import { factions, likelyStance } from '../data/factions'
-import { isRelevant, landLinks, regions, seaLinks } from '../data/regions'
+import { factions, isActive, likelyStance } from '../data/factions'
+import { enemyUnitsFor } from '../game/combat'
+import { isRelevant, landLinks, ownerAt, regions, seaLinks } from '../data/regions'
 import { resources, rules } from '../data/rules'
 import { resourceText, t } from '../data/text'
 import { eventText, modLine, regionName, wt, worldUi as ui_ } from '../data/text-world'
-import { allUnits, armyPower, legacyTroops, hasSupply, marchEta, marchPath, orderForce, validateArmy, type ArmyState, type Force } from '../game/army'
+import { allUnits, armyPower, countUnits, legacyTroops, hasSupply, marchEta, marchPath, orderForce, validateArmy, type ArmyState, type Force } from '../game/army'
 import { heroById } from '../data/heroes'
 import { mapUi } from '../data/text-map'
 import { forumLevel, hasBuilding, storageCaps } from '../game/city'
@@ -20,12 +22,13 @@ import { uiText as dipUi } from '../data/text-politics'
 import { romanizationOf, revolt as revoltRisk, type SubjectsState } from '../game/subjects'
 import { subjectFacts } from './trade'
 import type { TradeState } from '../game/trade'
-import { earlyDefeat, endRules, endState, epilogue, eraScore, rankIndex, type EndFacts, type EraStats } from '../game/ending'
+import { endButtons } from '../ui/ending-buttons'
+import { earlyDefeat, endRules, safetyNet, endState, epilogue, eraScore, rankIndex, type EndFacts, type EraStats } from '../game/ending'
 import { chronicleNews, type NewsItem } from '../game/news'
 import { chooseOption, describeEvent, initEvents, resolveEventsYear, type EventsState } from '../game/events'
 import type { State } from '../game/types'
 import {
-  applyWorldEffects, claimRegion, distance, heldRegions, initWorld, knownRegions, resolveBattle, resolveWorldYear, strengthEstimate, validateWorld,
+  applyWorldEffects, queueSettlement, distance, heldRegions, initWorld, knownRegions, resolveBattle, resolveWorldYear, strengthEstimate, validateWorld,
   worldRules, type ForeignArmy, type WorldFacts, type WorldState,
 } from '../game/world'
 import { eraBanner, eventArt, painted, resolveEventArt } from '../ui/art'
@@ -117,7 +120,7 @@ export function worldFacts(state: State, mods: Mods = {}): WorldFacts {
   // Aliados y clientes refuerzan las guarniciones (DIPLOMACIA.md §4).
   const support = dip ? supportBonus(dip) : 0
   if (support) for (const id of Object.keys(garrisons) as RegionId[]) garrisons[id] = garrisons[id]! * (1 + support)
-  return { armyPower: playerPower(state, mods), attitude, garrisons, fleets: slice?.fleets.map(f => f.location) }
+  return { armyPower: playerPower(state, mods), attitude, garrisons, fleets: slice?.fleets.map(f => f.location), scouting: mods.scouting }
 }
 
 // ── Efectos de esdeveniments sobre el estado completo ───────────────────────
@@ -161,6 +164,12 @@ export function applyEventEffects(state: State, fx: Effects, source?: string): S
   if (fx.spawn?.length || fx.conquer?.length || fx.release?.length || fx.dismiss?.length)
     next = withSlice(next, WORLD, applyWorldEffects(worldOf(next), fx, next.year))
   return next
+}
+
+/** Pérdidas del primer saqueo de Roma (red de seguridad de las primeras eras): población, tropas, grano y denarios. */
+export function sackLosses(state: State): State {
+  const lose = (n: number) => -Math.round(n * safetyNet.stock)
+  return applyEventEffects(state, { people: safetyNet.people, army: safetyNet.army, stock: { wheat: lose(state.stock.wheat), coins: lose(state.stock.coins) } }, 'Saqueo de Roma')
 }
 
 /** Añade líneas de crónica a la entrada más reciente del diario (para lo que ocurre entre turnos). */
@@ -208,32 +217,44 @@ registerSystem({
   validate: value => {
     try { return isObject(value) && Array.isArray(value.armies) && validateWorld(value as unknown as WorldState).length === 0 } catch { return false }
   },
-  year: (state, ctx) => {
+  year: (start, ctx) => {
+    // Lo que el jugador no ha decidido tras vencer pasa a provincia.
+    const auto = worldOf(start).settling?.length ? autoSettle(start) : { state: start, lines: [] }
+    const state = auto.state
     const out = resolveWorldYear(ctx, worldOf(state), worldFacts(state, ctx.mods))
     const scouted = [...visibility(state)]
-    return { state: withSlice(state, WORLD, { ...out.slice, scouted, campaignNews: [] }), chronicle: [...(worldOf(state).campaignNews ?? []), ...out.chronicle], signals: out.signals }
+    const after = withSlice(state, WORLD, { ...out.slice, scouted, campaignNews: [] })
+    return { state: out.slice.sacked !== undefined && worldOf(state).sacked === undefined ? sackLosses(after) : after, chronicle: [...(worldOf(state).campaignNews ?? []), ...auto.lines, ...out.chronicle], signals: out.signals }
   },
   pending: state => {
     const world = worldOf(state)
-    return world.armies
-      .filter(a => a.siege > 0 && a.target === a.at && world.regions[a.at].owner === 'rome')
-      .map(a => ({ page: 'threat', value: String(a.id), label: `${factions[a.faction].name} · ${regionName(a.at)}` }))
+    if (gameEnded(state)) return []
+    return [
+      ...(world.settling ?? []).map(item => ({ page: 'settle', value: item.region, label: regionName(item.region) })),
+      ...world.armies
+        .filter(a => a.siege > 0 && a.target === a.at && world.regions[a.at].owner === 'rome')
+        .map(a => ({ page: 'threat', value: String(a.id), label: `${factions[a.faction].name} · ${regionName(a.at)}` })),
+    ]
   },
   onBattle: (state, outcome) => {
     let world = worldOf(state)
     const lines: Chronicle[] = []
     const army = outcome.foreignArmy !== undefined ? world.armies.find(a => a.id === outcome.foreignArmy) : undefined
     if (outcome.kind === 'defend') {
-      if (outcome.foreignArmy !== undefined) world = resolveBattle(world, outcome.foreignArmy, outcome.won ? 'won' : 'lost')
+      if (outcome.foreignArmy !== undefined) world = resolveBattle(world, outcome.foreignArmy, outcome.won ? 'won' : 'lost', state.year)
+      const sacked = world.sacked !== undefined && worldOf(state).sacked === undefined
       if (army) lines.push(outcome.won
         ? { text: wt.ai.repelled(factions[army.faction].name, regionName(outcome.region)), tone: 'good' }
+        : sacked ? { text: wt.ai.sacked(factions[army.faction].name), tone: 'bad' }
         : { text: wt.ai.lost(factions[army.faction].name, regionName(outcome.region)), tone: 'bad' })
     } else if (outcome.won) {
       if (outcome.foreignArmy !== undefined) world = resolveBattle(world, outcome.foreignArmy, 'won')
-      world = claimRegion(world, outcome.region, outcome.settlement)
-      lines.push({ text: wt.ai.claimed(regionName(outcome.region)), tone: 'good' })
+      // La plaza no pasa a Roma hasta que el jugador elige su destino (página 'settle'); si no decide, será provincia.
+      world = queueSettlement(world, { region: outcome.region, year: state.year, via: outcome.settlement ? 'siege' : 'battle',
+        ...(typeof outcome.force === 'string' ? { force: outcome.force } : {}) })
     }
-    return withSlice(state, WORLD, { ...world, campaignNews: [...(world.campaignNews ?? []), ...lines] })
+    const next = withSlice(state, WORLD, { ...world, campaignNews: [...(world.campaignNews ?? []), ...lines] })
+    return world.sacked !== undefined && worldOf(state).sacked === undefined ? sackLosses(next) : next
   },
 })
 
@@ -266,14 +287,20 @@ registerSystem({
   pending: state => {
     const events = eventsOf(state)
     const out: { page: string; value?: string; label: string }[] = []
-    if (!events.ended && gameEnded(state)) out.push({ page: 'ending', label: wt.end.title })
-    for (const p of events.pending) out.push({ page: 'event', value: p.id, label: eventText[p.id]?.title ?? p.id })
+    const over = gameEnded(state)
+    if (!events.ended && over) out.push({ page: 'ending', label: wt.end.title })
+    if (!over) for (const p of events.pending) out.push({ page: 'event', value: p.id, label: eventText[p.id]?.title ?? p.id })
     return out
   },
 })
 
 // ── Batallas desde el mapa ──────────────────────────────────────────────────
-const scoutingError = (state: State) => clamp(worldRules.estimateError * (1 - clamp(globalMods(state).scouting ?? 0, 0, 0.8)), 0.05, 1)
+/** Pueblo al que corresponde una región «independiente» en esta fecha (por los periodos de dueño del mapa), si lo hay. */
+export const nominalFaction = (region: RegionId, year: number) => {
+  const owner = ownerAt(region, year)
+  return owner !== 'rome' && owner !== 'free' && isActive(owner, year) ? owner : undefined
+}
+export const scoutingError = (state: State) => clamp(worldRules.estimateError * (1 - clamp(globalMods(state).scouting ?? 0, 0, 0.8)), 0.05, 1)
 
 /** Petición de ataque a una región: la fuerza enemiga sale del mundo (región + ejércitos acampados allí). */
 export function attackRequest(state: State, region: RegionId): BattleRequest | undefined {
@@ -281,7 +308,7 @@ export function attackRequest(state: State, region: RegionId): BattleRequest | u
   const st = world.regions[region]
   if (!st || st.owner === 'rome' || !isRelevant(region, eraIndex(state.year))) return undefined
   const host = world.armies.find(a => a.at === region && a.target === null)
-  const owner = st.owner === 'free' ? undefined : st.owner
+  const owner = st.owner === 'free' ? nominalFaction(region, state.year) : st.owner
   const held = heldRegions(world)
   return {
     kind: 'attack', region,
@@ -479,6 +506,10 @@ registerPage({
   },
 })
 
+function garrisonRows(state: State, id: RegionId) {
+  const g = garrisonOf(state, id)
+  return `${g.required ? `<div class="map-row"><dt>Guarnición</dt><dd>${g.present} de ${g.required}</dd></div>` : ''}${g.missing > 0 ? `<p class="notice">Guarnición corta: faltan ${g.missing} soldados.</p>` : ''}`
+}
 const row = (label: string, value: string) => `<div class="map-row"><dt>${label}</dt><dd>${value}</dd></div>`
 registerPage({
   id: 'region',
@@ -489,8 +520,9 @@ registerPage({
     const st = worldOf(state).regions[id]
     const own = st.owner === 'rome'
     const [lo, hi] = strengthEstimate(campaignStrength(state, id), scoutingError(state))
-    const owner = st.owner === 'rome' ? wt.owner.rome : st.owner === 'free' ? wt.owner.free : factions[st.owner].name
-    const faction = st.owner === 'rome' || st.owner === 'free' ? undefined : factions[st.owner]
+    const nominal = st.owner === 'free' ? nominalFaction(id, state.year) : undefined
+    const owner = st.owner === 'rome' ? wt.owner.rome : st.owner === 'free' ? (nominal ? factions[nominal].name : wt.owner.free) : factions[st.owner].name
+    const faction = st.owner === 'rome' ? undefined : st.owner === 'free' ? (nominal ? factions[nominal] : undefined) : factions[st.owner]
     const passive = Object.entries(r.passive).map(([k, v]) => modLine(k as keyof typeof wt.mod, v!))
     return `<article class="map-detail"><p class="map-kicker">${wt.terrain[r.terrain]}</p><h3>${r.name}</h3>
       <dl class="map-rows">
@@ -502,8 +534,9 @@ registerPage({
         ${row(wt.map.resource, r.yield ? `${wt.resource[r.resource]} · ${r.yield} ${wt.map.perYear}` : '—')}
         ${row(wt.map.passive, passive.length ? passive.join(' · ') : wt.noPassive)}
       </dl>
+      ${own && id !== 'roma' ? garrisonRows(state, id) : ''}
       ${!own && r.terrain === 'city' ? '<p class="notice">Plaza amurallada. Puedes asaltarla, pero las máquinas de asedio mejoran tus opciones.</p>' : ''}
-      <div class="map-actions">${!own ? btn(wt.map.attack, 'map-campaign', id, 'primary') : ''}${btn(ui_.region.back, 'map-open', id, 'quiet')}</div></article>`
+      <div class="map-actions">${!own ? btn(wt.map.attack, 'map-campaign', id, 'primary') : ''}${own && id !== 'roma' ? btn('Guarnición', 'settle-garrison', id, 'quiet', 'shield') : ''}${btn(ui_.region.back, 'map-open', id, 'quiet')}</div></article>`
   },
 })
 
@@ -511,7 +544,7 @@ registerPage({
   id: 'threat',
   title: () => ui_.threat.title,
   prefixes: ['threat-'],
-  render: (state, value) => {
+  render: (state, value, ui) => {
     const world = worldOf(state)
     const army = world.armies.find(a => String(a.id) === value) ?? world.armies.find(a => a.siege > 0 && a.target === a.at)
     if (!army) return `<p>${ui_.badRequest}</p>`
@@ -519,7 +552,7 @@ registerPage({
     return `<article class="threat" data-army="${army.id}">
       <p class="event-kicker">${ui_.threat.kicker} · ${regionName(army.at)}</p>
       <h3>${factions[army.faction].name}</h3>
-      <p>${ui_.threat.text(army.name ?? factions[army.faction].name, regionName(army.at), lo, hi)}</p>
+      <p>${ui_.threat.text(army.name ?? factions[army.faction].name, regionName(army.at), lo, hi, countUnits(enemyUnitsFor(army.strength, army.faction, ui.era, false)))}</p>
       <p class="threat-note">${ui_.threat.auto}</p>
       <div class="map-actions">${btn(ui_.threat.defend, 'threat-defend', String(army.id), 'primary')}${btn(ui_.threat.ignore, 'threat-ignore', String(army.id), 'quiet')}</div>
     </article>`
@@ -602,7 +635,7 @@ registerPage({
       <p class="ending-rank"><strong>${ui_.ending.rank}:</strong> ${wt.end.ranks[rankIndex(e.score)]}</p>
       <dl class="map-rows">${rows}</dl>
       ${e.state === 'victory' ? `<p class="threat-note">${ui_.ending.noMore}</p>` : ''}
-      <div class="map-actions">${btn(ui_.ending.close, 'ending-close', '', 'primary')}</div>
+      <div class="map-actions">${endButtons(e.state === 'defeat')}${btn(ui_.ending.close, 'ending-close', '', 'quiet')}</div>
     </article>`
   },
   click: (action, _value, state) => {

@@ -8,7 +8,7 @@ import type { Action, State } from '../game/types'
 import { advanceYear, eraOf } from '../game/year'
 import { describeEvent, type EventView } from '../game/events'
 import { resolveBattle, type BattleResult } from '../game/combat'
-import { countUnits, armyPower, legacyTroops, allUnits, type ArmyState } from '../game/army'
+import { countUnits, armyPower, legacyTroops, allUnits, mergeForces, type ArmyState } from '../game/army'
 import { heldRegions, type WorldState, type ForeignArmy } from '../game/world'
 import type { RegionId } from '../game/contracts'
 import { attackRequest, campaignStrength, defendRequest, endFacts, eventsOf, worldOf } from '../systems/world'
@@ -17,6 +17,7 @@ import { isRelevant } from '../data/regions'
 import type { BattleFlow } from '../ui/battle-panel'
 import { queueTech, availableTechs, type ResearchState } from '../game/research'
 import { withSlice } from '../systems/registry'
+import { garrisonOf, landOptions, leaveGarrison, marchToBorder, sendGarrison } from '../systems/conquest'
 import type { Era } from '../game/contracts'
 
 export type BattleLog = {
@@ -97,6 +98,12 @@ export class Sim {
       if (error instanceof GameError) return false
       throw error
     }
+  }
+  /** Activa la «venta automática» del Mercado una vez construido (un solo toque del jugador). */
+  enableAutoSell() {
+    const slice = this.state.systems.trade as { autoSell?: boolean } | undefined
+    if (!slice || slice.autoSell || !this.state.buildings.some(b => b.kind === 'market' && b.level >= 1)) return
+    this.state = { ...this.state, systems: { ...this.state.systems, trade: { ...slice, autoSell: true } } }
   }
   setTax(index: number) {
     if (index === this.state.tax) return
@@ -218,10 +225,57 @@ export class Sim {
       outcome: result.outcome, ownLossPct: result.ownLossPct, tactic: best.tactic, won,
     }
     this.battles.push(log)
+    if (won && request.kind === 'attack') this.settle(request.region)
     if (won) this.counters.battlesWon++
     else this.counters.battlesLost++
     this.did()
     return log
+  }
+  /**
+   * Prepara el ataque como un jugador: ataca ya con quien está en la frontera; si no, manda a la frontera
+   * un ejército parado o un destacamento de la guarnición (y el ataque se hará cuando llegue).
+   */
+  hasBorder(request: BattleRequest) { return landOptions(this.state, request).hasBorder }
+  /** Junta los ejércitos de campaña parados en la misma región (el jugador no deja migajas por el mapa). */
+  consolidate() {
+    let slice = this.army
+    for (const a of [...slice.armies]) for (const b of [...slice.armies]) {
+      if (a.id === b.id || a.location !== b.location || a.orders !== 'stay' || b.orders !== 'stay') continue
+      if (a.name.startsWith('Guarnición de') || b.name.startsWith('Guarnición de')) continue
+      if (!slice.armies.some(f => f.id === a.id) || !slice.armies.some(f => f.id === b.id)) continue
+      const merged = mergeForces(slice, countUnits(a.units) >= countUnits(b.units) ? a.id : b.id, countUnits(a.units) >= countUnits(b.units) ? b.id : a.id)
+      if (merged.ok) slice = merged.slice
+    }
+    if (slice !== this.army) this.state = withSlice(this.state, 'army', slice)
+  }
+  prepare(request: BattleRequest): { request: BattleRequest } | { marching: boolean } {
+    this.consolidate()
+    const o = landOptions(this.state, request)
+    const field = o.forces.filter(f => !f.name.startsWith('Guarnición de'))
+    const here = field.filter(f => f.here).sort((a, b) => b.units - a.units)[0]
+    const home = o.garrison.here ? o.garrison.available : 0
+    if (here && here.units >= home && (here.units >= o.garrison.detach * 0.5 || !o.garrison.staging)) return { request: { ...request, force: here.id } }
+    if (home > 0) return { request }
+    const idle = field.filter(f => f.staging && !f.busy).sort((a, b) => b.units - a.units)[0]
+    const busy = field.some(f => f.busy)
+    const useIdle = idle && (idle.units >= o.garrison.detach * 0.5 || !o.garrison.staging)
+    if (useIdle || (!busy && o.garrison.staging && o.garrison.available > 0)) {
+      const sent = marchToBorder(this.state, useIdle ? idle.id : 'garrison', request.region, false)
+      if (!('error' in sent)) { this.state = sent.state; this.did(); return { marching: true } }
+    }
+    return { marching: false }
+  }
+  /** Tras vencer: elige la salida y deja la guarnición que pide la plaza (lo que haría un jugador prudente). */
+  settle(region: RegionId, choice = 'province') {
+    if (!this.world.settling?.some(s => s.region === region)) return
+    this.click('settle', 'settle-choose', `${region}/${choice}`)
+    if (this.world.regions[region].owner !== 'rome') return
+    const g = garrisonOf(this.state, region)
+    if (g.missing <= 0) return
+    const left = leaveGarrison(this.state, region, g.missing)
+    if (!('error' in left)) { this.state = left.state; return }
+    const sent = sendGarrison(this.state, region, g.missing)
+    if (!('error' in sent)) this.state = sent.state
   }
   defend(army: ForeignArmy, minRatio: number) {
     return this.fight(defendRequest(army), minRatio)

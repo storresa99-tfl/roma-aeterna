@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { areaDistance, districts, type District } from '../data/districts'
 import { lanes, walks } from '../data/lanes'
 import { perimeter, walled } from './perimeter'
-import { riverZ, waterLevel } from './river'
+import { harbourCove, riverZ, waterLevel } from './river'
 import { makeOutline, paint, smoothHull } from './models/materials'
 
 export { riverZ, waterLevel }
@@ -72,6 +72,9 @@ export function elevation(x: number, z: number) {
       y = y * (1 - slope) + target * slope
     }
   }
+  // Ostia: the cove at the end of the port pier is dug down to the water.
+  const cove = 1 - smooth(harbourCove.inner, harbourCove.outer, Math.hypot(x - harbourCove.x, z - harbourCove.z))
+  if (cove > 0 && y > harbourCove.floor) y = y * (1 - cove) + harbourCove.floor * cove
   return y
 }
 

@@ -32,6 +32,17 @@ export function reconcileGenerals(state: State): State {
   }
   // 2. Destino explícito del héroe.
   for (const r of generals()) if (r.assignment && ids.has(r.assignment) && !want.has(r.assignment)) want.set(r.assignment, r.id)
+  // 2b. Un héroe con el papel de general y sin destino toma el mando de la fuerza sin general (ejércitos primero, los mayores antes):
+  //     la pantalla del ejército y el consejo de guerra lo ven igual que la de Héroes.
+  const bySize = [...forces].sort((a, b) => Number(a.id.startsWith('f')) - Number(b.id.startsWith('f')) || Object.values(b.units).reduce((s, n) => s + n, 0) - Object.values(a.units).reduce((s, n) => s + n, 0))
+  for (const r of generals()) {
+    if (r.assignment && ids.has(r.assignment)) continue
+    if (r.assignment && /^[af]\d+$/.test(r.assignment)) continue // se devuelve a la reserva en el paso 3
+    const free = bySize.find(f => !want.has(f.id) && !f.general)
+    if (!free) break
+    want.set(free.id, r.id)
+    heroes = { ...heroes, recruited: heroes.recruited.map(x => x.id === r.id ? { ...x, assignment: free.id } : x) }
+  }
   // 3. Héroes con destino que ya no existe vuelven a la reserva.
   for (const r of generals()) if (r.assignment && /^[af]\d+$/.test(r.assignment) && !ids.has(r.assignment)) heroes = assign(heroes, r.id, 'idle').slice
   const patch = (f: Force): Force => {

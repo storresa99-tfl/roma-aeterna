@@ -74,7 +74,7 @@ const bySource: Record<string, { kind: NewsKind; icon: string; page?: string; go
   research: { kind: 'research', icon: 'research', page: 'academy' },
   trade: { kind: 'trade', icon: 'trade', page: 'trade' },
   subjects: { kind: 'province', icon: 'provinces', page: 'provinces' },
-  campaign: { kind: 'era', icon: 'laurel', page: 'campaign' },
+  campaign: { kind: 'era', icon: 'campaign', page: 'campaign' },
 }
 
 /** Convierte una línea de crónica en noticia según el sistema que la produjo. */

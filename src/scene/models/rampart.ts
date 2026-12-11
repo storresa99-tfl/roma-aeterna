@@ -17,6 +17,9 @@ const seeded = (seed: number) => () => {
   return seed / 0x100000000
 }
 const dark = 0x241e1a
+/** Late-empire curtain (Aurelian-style, brick-faced): taller from the crisis of the 3rd century, tallest in the Late Empire. */
+const aurelian = (era: EraId) => (era >= 6 ? 1.45 : era >= 5 ? 1.2 : 1)
+const facing = (c: Ctx) => (c.era >= 6 ? 0xb85a33 : c.era >= 5 ? 0xcf9467 : c.p.stone)
 
 function palisadeRun(c: Ctx) {
   const { k, p, tier } = c
@@ -37,11 +40,17 @@ function palisadeRun(c: Ctx) {
 
 function stoneRun(c: Ctx) {
   const { k, p, tier } = c
-  const h = 1.5 + tier * 0.35
-  k.box(0, -0.5, 0, pieceLength + 0.1, h + 0.5, 0.8, p.stone, { mat: 'stone', ao: 0.3, jit: 0.04 })
-  for (let i = 0; i < 4; i++) k.box(0, 0.1 + i * h / 4.5, 0.41, pieceLength, 0.025, 0.02, mix(p.stone, 0.8), { mat: 'stone', ao: 0 })
+  const h = (1.5 + tier * 0.35) * aurelian(c.era)
+  const body = facing(c)
+  k.box(0, -0.5, 0, pieceLength + 0.1, h + 0.5, 0.8, body, { mat: 'stone', ao: 0.3, jit: 0.04 })
+  for (let i = 0; i < 4; i++) k.box(0, 0.1 + i * h / 4.5, 0.41, pieceLength, 0.025, 0.02, mix(body, 0.8), { mat: 'stone', ao: 0 })
   k.box(0, h, 0, pieceLength + 0.05, 0.1, 0.92, p.stoneLight, { mat: 'stone', ao: 0.1 })
   for (let i = 0; i < 7; i++) k.box(-1.5 + i * 0.5, h + 0.1, 0.34, 0.3, 0.26, 0.2, p.stoneLight, { mat: 'stone', ao: 0.2 })
+  // Late Empire: a gallery of arched niches along the face and a pale string course (as in the Aurelian walls)
+  if (c.era >= 6) {
+    for (let i = 0; i < 5; i++) k.box(-1.48 + i * 0.74, h * 0.52, 0.41, 0.34, h * 0.3, 0.03, dark, { ao: 0 })
+    k.box(0, h * 0.4, 0.42, pieceLength, 0.06, 0.03, p.stoneLight, { mat: 'stone', ao: 0 })
+  }
 }
 
 function palisadeTower(c: Ctx) {
@@ -66,17 +75,19 @@ function palisadeTower(c: Ctx) {
 
 function stoneTower(c: Ctx) {
   const { k, p, v, tier } = c
-  const th = 2.3 + tier * 0.55
-  k.box(0, -0.5, 0, 2.1, th + 0.5, 2.1, mix(p.stone, 1.04), { mat: 'stone', ao: 0.3, jit: 0.03 })
+  const th = (2.3 + tier * 0.55) * aurelian(c.era)
+  const body = facing(c)
+  k.box(0, -0.5, 0, 2.1, th + 0.5, 2.1, mix(body, 1.04), { mat: 'stone', ao: 0.3, jit: 0.03 })
   for (const sx of [-1, 1]) k.box(sx * 1.06, -0.5, 0, 0.1, th + 0.2, 2.2, p.stoneLight, { mat: 'stone', ao: 0.2, jit: 0.02 })
   k.box(0, th * 0.62, 1.07, 0.14, 0.52, 0.03, dark, { ao: 0 })
+  if (c.era >= 5) for (const s of [-1, 1]) k.box(s * 0.5, th * 0.3, 1.07, 0.12, 0.4, 0.03, dark, { ao: 0 })
   k.box(0, th, 0, 2.35, 0.12, 2.35, p.stoneLight, { mat: 'stone', ao: 0.1 })
   for (let i = 0; i < 4; i++) for (const s of [-1, 1]) {
     const x = -0.85 + i * 0.57
     k.box(x, th + 0.12, s * 1.06, 0.34, 0.28, 0.2, p.stoneLight, { mat: 'stone', ao: 0.2 })
     k.box(s * 1.06, th + 0.12, x, 0.2, 0.28, 0.34, p.stoneLight, { mat: 'stone', ao: 0.2 })
   }
-  if (tier === 2) k.cone(0, th + 0.12, 0, 1.18, 1.05, p.tiles[v], { sides: 8, jit: 0.08 })
+  if (tier === 2 || c.era >= 6) k.cone(0, th + 0.12, 0, 1.18, 1.05, p.tiles[v], { sides: 8, jit: 0.08 })
   else P.banner(k, 0, th + 0.12, 0, 1.1, p.accent, p.gold)
 }
 
@@ -119,22 +130,23 @@ function palisadeGate(c: Ctx) {
 
 function stoneGate(c: Ctx) {
   const { k, p, tier } = c
-  const th = 2.3 + tier * 0.55
-  const h = 1.5 + tier * 0.35
+  const th = (2.3 + tier * 0.55) * aurelian(c.era)
+  const h = (1.5 + tier * 0.35) * aurelian(c.era)
+  const body = facing(c)
   // curtain on both sides, two towers and the lintel over the passage
   for (const s of [-1, 1]) {
-    k.box(s * 1.45, -0.5, 0, 1.4, h + 0.5, 0.8, p.stone, { mat: 'stone', ao: 0.3, jit: 0.04 })
+    k.box(s * 1.45, -0.5, 0, 1.4, h + 0.5, 0.8, body, { mat: 'stone', ao: 0.3, jit: 0.04 })
     k.box(s * 1.45, h, 0, 1.4, 0.1, 0.92, p.stoneLight, { mat: 'stone', ao: 0.1 })
-    k.box(s * 1.35, -0.5, 0.1, 1.6, th + 0.5, 1.5, mix(p.stone, 1.04), { mat: 'stone', ao: 0.3, jit: 0.03 })
+    k.box(s * 1.35, -0.5, 0.1, 1.6, th + 0.5, 1.5, mix(body, 1.04), { mat: 'stone', ao: 0.3, jit: 0.03 })
     k.box(s * 1.35, th, 0.1, 1.8, 0.12, 1.7, p.stoneLight, { mat: 'stone', ao: 0.1 })
     for (let i = 0; i < 3; i++) k.box(s * 1.35 - 0.6 + i * 0.6, th + 0.12, 0.88, 0.34, 0.28, 0.2, p.stoneLight, { mat: 'stone', ao: 0.2 })
     k.box(s * 1.35, th * 0.6, 0.86, 0.14, 0.5, 0.03, dark, { ao: 0 })
   }
-  k.box(0, 1.75, 0.05, 2.3, th - 1.75 + 0.12, 1.2, mix(p.stone, 0.98), { mat: 'stone', ao: 0.25 })
+  k.box(0, 1.75, 0.05, 2.3, th - 1.75 + 0.12, 1.2, mix(body, 0.98), { mat: 'stone', ao: 0.25 })
   k.box(0, 1.55, 0.58, 2.3, 0.18, 0.12, p.stoneLight, { mat: 'stone', ao: 0.1 })
   k.box(0, th + 0.12, 0.05, 2.3, 0.1, 1.3, p.stoneLight, { mat: 'stone', ao: 0.1 })
   P.banner(k, 0, 1.66, 0.62, 0.8, p.accent, p.gold)
-  if (tier === 2) for (const s of [-1, 1]) k.cone(s * 1.35, th + 0.12, 0.1, 0.8, 0.9, p.tiles[c.v], { sides: 8, jit: 0.08 })
+  if (tier === 2 || c.era >= 6) for (const s of [-1, 1]) k.cone(s * 1.35, th + 0.12, 0.1, 0.8, 0.9, p.tiles[c.v], { sides: 8, jit: 0.08 })
 }
 
 const cache = new Map<string, { group: T.Group; triangles: number }>()

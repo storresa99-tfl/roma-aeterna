@@ -3,7 +3,7 @@
 // El mundo (slice `world`) manda sobre QUIÉN posee una región; este sistema guarda el detalle de cada ciudad (lealtad, tributo, gobernador).
 import { marketIds, tradeRules, type MarketId } from '../data/goods'
 import { heroById } from '../data/heroes'
-import { isRelevant, ord, regions as regionData, strengthAt } from '../data/regions'
+import { isRelevant, landLinks, ord, regions as regionData, strengthAt } from '../data/regions'
 import { resources, type Stock } from '../data/rules'
 import { tt } from '../data/text-trade'
 import { isUnit } from '../data/units'
@@ -15,7 +15,7 @@ import { factionIds, regionIds, sumMods, type RegionId } from '../game/contracts
 import { isFrozen } from '../game/currency'
 import { assign as assignHero, type HeroesState } from '../game/heroes'
 import {
-  cultureLevel, initialSubjects, romanizationOf, resolveSubjectsYear, statusOrder, subjectMods, subjectRules, validateSubjects,
+  cultureLevel, initialSubjects, requiredGarrison, romanizationOf, resolveSubjectsYear, statusOrder, subjectMods, subjectRules, validateSubjects,
   type GovernorInfo, type Subject, type SubjectsFacts, type SubjectsState, type SubjectStatus,
 } from '../game/subjects'
 import { atWar, honorContract, type DiplomacyState } from '../game/diplomacy'
@@ -153,6 +153,7 @@ export function subjectFacts(state: State, slice: SubjectsSlice): SubjectsFacts 
   const facts: SubjectsFacts = {
     culture: slice.culture, regions: {}, garrisons: {}, governors: governorsOf(state), unrest: {}, integration: {}, citizenship: citizenship(state),
   }
+  const homePool = army ? Math.floor(countUnits(army.garrison) * subjectRules.homeShare) : 0
   for (const city of slice.cities) {
     const id = city.region
     const data = regionData[id]
@@ -165,10 +166,12 @@ export function subjectFacts(state: State, slice: SubjectsSlice): SubjectsFacts 
     const trade = tradeOf(state).routes.some(route => route.to === id)
     facts.integration![id] = (city.status === 'ally' ? 0.14 : city.status === 'municipium' ? 0.75 : 0.4) +
       (trade ? 0.16 : 0) + (city.governor ? 0.2 : 0) + (facts.citizenship ? 0.24 : 0) + (city.colonists ? 0.3 : 0)
-    const required = Math.max(5, Math.round(strength * garrisonShare * subjectRules.status[city.status].garrison * (1 - romanizationOf(city) / 250)))
-    const present = army
-      ? army.armies.filter(f => f.location === id).reduce((n, f) => n + countUnits(f.units), 0)
-      : required
+    const required = requiredGarrison(strength, city.status, romanizationOf(city), garrisonShare)
+    // Cuentan los soldados en la plaza, la mitad de los de regiones vecinas y una parte de la guarnición de Roma repartida entre las ciudades.
+    const near = army ? army.armies.filter(f => f.location !== id && landLinks[id].includes(f.location)).reduce((n, f) => n + countUnits(f.units), 0) : 0
+    const local = army ? army.armies.filter(f => f.location === id).reduce((n, f) => n + countUnits(f.units), 0) : required
+    const home = Math.min(homePool / Math.max(1, slice.cities.length), required * subjectRules.homeCap)
+    const present = army ? Math.floor(local + near * subjectRules.nearShare + home) : required
     facts.garrisons[id] = { required, present }
     const threat = world?.armies.some(a => a.at === id) ? 4 : world?.armies.some(a => a.target === id) ? 2 : 0
     if (threat) facts.unrest![id] = threat
@@ -189,7 +192,7 @@ export function syncSubjects(state: State, slice: SubjectsSlice = subjectsOf(sta
     if (have.has(id)) continue
     const status: SubjectStatus = (statusOrder as readonly string[]).includes(world.regions[id].status) ? world.regions[id].status as SubjectStatus : 'province'
     cities.push({
-      region: id, status, loyalty: status === 'ally' ? subjectRules.start.diplomacy : subjectRules.start.conquest,
+      region: id, status, loyalty: world.regions[id].loyalty ?? (status === 'ally' ? subjectRules.start.diplomacy : subjectRules.start.conquest),
       years: 0, tribute: 1, colonists: 0,
     })
   }
@@ -327,7 +330,7 @@ function tradeView(state: State, ui: UiContext): TradeView {
   return {
     fleets: availableEscorts(state).map(fleet => ({ id: fleet.id, name: fleet.name })),
     contractEsteem: !!contract && !!contractFaction(state, contract.to),
-    slice: tradeOf(state), stock: state.stock, influence: state.influence, era: eraIndex(state.year), year: state.year, people: state.people,
+    slice: tradeOf(state), stock: state.stock, influence: state.influence, caps: storageCaps(state), grain: economy(state).grain, era: eraIndex(state.year), year: state.year, people: state.people,
     taxes: economy(state).taxes, mods: globalMods(state), facts: tradeFacts(state), tab: mem.tab, lot: mem.lot, draft: mem.draft,
   }
 }

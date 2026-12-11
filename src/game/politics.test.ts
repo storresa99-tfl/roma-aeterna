@@ -694,7 +694,7 @@ describe('diplomacia: bloques, ofertas de paz e impagos', () => {
     expect(offer.hostages).toBe(true)
     expect(offer.tribute).toBeGreaterThan(0) // el poder se ha hundido (≥1,6×)
     expect(out.signals).toContain('choice')
-    expect(out.chronicle[0].text).toContain('pide la paz')
+    expect(out.chronicle[0].text).toMatch(/pid(e|en) la paz/)
     // no se repite mientras corre la espera
     expect(resolveDiplomacyYear(noMoney(constant(0.01), Y + 1), out.slice, { ourPower: 2000, power: { alamanni: 700 } }).slice.offers.length).toBe(1)
     const yes = answerOffer(out.slice, offer.id, true, { year: Y, era: E5 })
@@ -756,7 +756,7 @@ describe('diplomacia: bloques, ofertas de paz e impagos', () => {
     expect(out.slice.arrears).toHaveLength(1)
     expect(out.stock?.coins ?? 0).toBe(0) // este año no paga
     expect(out.signals).toContain('choice')
-    expect(out.chronicle.some(c => c.text.includes('no paga su tributo'))).toBe(true)
+    expect(out.chronicle.some(c => /no pag(a|an) su tributo/.test(c.text))).toBe(true)
     const id = out.slice.arrears[0].id
     // sin impago con tirada alta: cobra
     expect(resolveDiplomacyYear(noMoney(constant(0.99)), base0, w).stock?.coins).toBe(80)

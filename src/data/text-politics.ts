@@ -2,7 +2,9 @@
 // leyes, rivales y misiones viven junto a sus datos (data/heroes.ts, laws.ts, politics.ts).
 import type { FactionId, RegionId } from '../game/contracts'
 import type { HeroRole } from './heroes'
+import { agree as ag } from './agree'
 import type { MissionGoal, RivalAction, RivalResponse, SenateFactionId } from './politics'
+import { landLinks } from './regions'
 
 export const yearLabel = (y: number) => y < 0 ? `${-y} a. C.` : `${y} d. C.`
 
@@ -21,8 +23,15 @@ const buildingName: Record<string, string> = {
   barracks: 'el cuartel', stables: 'las cuadras', smithy: 'la herrería', port: 'el puerto',
   library: 'la biblioteca', curia: 'la curia',
 }
+/** Regiones a las que no se llega por tierra desde Roma: islas y costas lejanas (hace falta Puerto y flota). */
+const byLand = (() => {
+  const seen = new Set<string>(['roma'])
+  for (const id of seen) for (const next of landLinks[id as RegionId] ?? []) seen.add(next)
+  return seen
+})()
+export const overseas = (region: RegionId) => !byLand.has(region)
 export const goalText = (g: MissionGoal) =>
-  g.kind === 'conquer' ? `Conquista ${regionName[g.region]}`
+  g.kind === 'conquer' ? `Conquista ${regionName[g.region]}${overseas(g.region) ? ' · por mar: hace falta un Puerto y una flota' : ''}`
     : g.kind === 'build' ? `Mejora ${buildingName[g.building] ?? g.building} hasta el nivel ${g.level}`
       : g.kind === 'send' ? `Envía ${g.troops.toLocaleString('es-ES')} hombres a ${regionName[g.region]}`
         : g.treaty === 'peace' ? `Firma la paz con ${dipText.actor[g.faction]}` : `Pacta una alianza con ${dipText.actor[g.faction]}`
@@ -78,7 +87,8 @@ export const senateText = {
   designateHeir: 'Envejeces y no tienes heredero: conviene designar uno.',
   threat: (n: string, a: RivalAction) => `${n} ${uiText.threatText[a]}`,
   threatLanded: (n: string, a: RivalAction) => `${n}: ${uiText.threatEffect[a]}`,
-  missionNew: (g: MissionGoal, years: number) => `El Senado te encarga: ${goalText(g).toLowerCase()} en ${years} años.`,
+  missionNew: (g: MissionGoal, years: number, p?: { influence: number }) => `El Senado te encarga: ${goalText(g).toLowerCase()} en ${years} años.${p ? ` Si fallas: −${p.influence} de influencia.` : ''}`,
+  missionWarn: (g: MissionGoal, p: { influence: number }) => `Queda un año para la misión del Senado (${goalText(g).toLowerCase()}). Si fallas: −${p.influence} de influencia.`,
   missionDone: (g: MissionGoal, r: { influence: number; glory: number; coins: number }) =>
     `Misión cumplida (${goalText(g).toLowerCase()}): +${r.influence} de influencia, +${r.glory} de gloria y ${r.coins} denarios.`,
   missionFailed: (g: MissionGoal, p: { influence: number; sympathy: number }) =>
@@ -107,35 +117,35 @@ export const dipText = {
   noAnnex: 'Hace falta una lealtad de 90 o más.', noTreaty: 'Ese tratado ya no existe.',
   embassy: (n: string, g: number) => `Tu embajada es bien recibida por ${n}: estima +${g}.`,
   embassyCalm: (n: string, g: number) => `Tu embajada calma a ${n}: se enfrían los rumores (estima +${g}).`,
-  refused: (n: string, a: string) => `${n} rechaza tu propuesta (${uiText.dipAction[a] ?? a}).`,
-  signed: (n: string, k: string) => `${n} acepta: ${uiText.treaty[k] ?? k}.`,
+  refused: (n: string, a: string) => `${n} ${ag(n, 'rechaza', 'rechazan')} tu propuesta (${uiText.dipAction[a] ?? a}).`,
+  signed: (n: string, k: string) => `${n} ${ag(n, 'acepta', 'aceptan')}: ${uiText.treaty[k] ?? k}.`,
   peace: (n: string, c: string) => `Paz con ${n}${c === 'weTribute' ? ' pagándole tributo' : c === 'theyTribute' ? ', con tributo a tu favor' : c === 'hostages' ? ', con rehenes' : ''}.`,
-  tributeIn: (n: string, a: number) => `${n} acepta pagarte ${a} denarios al año.`,
+  tributeIn: (n: string, a: number) => `${n} ${ag(n, 'acepta', 'aceptan')} pagarte ${a} denarios al año.`,
   tributeOut: (n: string, a: number) => `Pagarás a ${n} ${a} denarios al año.`,
-  client: (n: string, a: number) => `${n} se somete como cliente: te paga ${a} denarios al año y te da tropas.`,
-  annexed: (n: string) => `${n} pasa a ser provincia romana.`,
+  client: (n: string, a: number) => `${n} ${ag(n, 'se somete', 'se someten')} como ${ag(n, 'cliente', 'clientes')}: ${ag(n, 'te paga', 'te pagan')} ${a} denarios al año y ${ag(n, 'te da', 'te dan')} tropas.`,
+  annexed: (n: string) => `${n} ${ag(n, 'pasa a ser provincia romana', 'pasan a ser provincia romana')}.`,
   war: (n: string, loss: number) => `Declaras la guerra a ${n}.${loss ? ` Rompes pactos: Fides −${loss}.` : ''}`,
   broke: (n: string, k: string, loss: number) => `Rompes ${uiText.treaty[k] ?? k} con ${n}: Fides −${loss}.`,
   brokeTribute: (n: string, loss: number) => `Dejas de pagar a ${n}: es la guerra. Fides −${loss}.`,
   released: (n: string, k: string) => `Se acaba ${uiText.treaty[k] ?? k} con ${n}.`,
   fidesLost: (n: string, loss: number) => `Atacas a ${n} rompiendo vuestros pactos: Fides −${loss}.`,
   fidesLevel: (l: string) => l === 'low' ? 'Tu Fides es baja: nadie se fía de la palabra de Roma.' : l === 'high' ? 'Tu Fides es alta: Roma cumple su palabra.' : 'Tu Fides vuelve a ser normal.',
-  temperShift: (n: string, d: number) => d > 0 ? `${n} sale envalentonado: más belicoso.` : `${n} sale escarmentado: menos belicoso.`,
+  temperShift: (n: string, d: number) => d > 0 ? `${n} ${ag(n, 'sale envalentonado: más belicoso', 'salen envalentonados: más belicosos')}.` : `${n} ${ag(n, 'sale escarmentado: menos belicoso', 'salen escarmentados: menos belicosos')}.`,
   leader: (n: string, key: string, d: number) => key === 'temper'
-    ? `${n} tiene un nuevo cabecilla: ${d > 0 ? 'más belicoso' : 'menos belicoso'}.` : `${n} tiene un nuevo cabecilla: ${d > 0 ? 'más leal' : 'menos fiable'}.`,
+    ? `${n} ${ag(n, 'tiene', 'tienen')} un nuevo cabecilla: ${d > 0 ? ag(n, 'más belicoso', 'más belicosos') : ag(n, 'menos belicoso', 'menos belicosos')}.` : `${n} ${ag(n, 'tiene', 'tienen')} un nuevo cabecilla: ${d > 0 ? ag(n, 'más leal', 'más leales') : ag(n, 'menos fiable', 'menos fiables')}.`,
   noDemand: 'Esa exigencia ya no existe.', noRequest: 'Esa petición ya no existe.',
   refusedWar: (n: string) => `Rechazas la exigencia de ${n} y su respuesta es la guerra.`,
   demandRefused: (n: string) => `Rechazas la exigencia de ${n}: su estima baja.`,
   expired: (n: string, k: string) => `Se acaba el acuerdo con ${n}: ${uiText.treaty[k] ?? k}.`,
   expiring: (n: string, k: string) => `El acuerdo con ${n} (${uiText.treaty[k] ?? k}) caduca en 1 año.`,
-  rumor: (n: string, other?: string) => other ? `Rumores: ${n} habla con ${other}.` : `Rumores: ${n} intriga contra Roma.`,
-  betrayal: (n: string) => `${n} traiciona el pacto y te declara la guerra.`,
-  aiWar: (n: string) => `${n} te declara la guerra.`,
-  demand: (n: string, a: number) => `${n} ve tu debilidad y exige ${a} denarios al año.`,
-  clientRevolt: (n: string) => `${n} se rebela contra Roma y deja de ser cliente.`,
+  rumor: (n: string, other?: string) => other ? `Rumores: ${n} ${ag(n, 'habla', 'hablan')} con ${other}.` : `Rumores: ${n} ${ag(n, 'intriga', 'intrigan')} contra Roma.`,
+  betrayal: (n: string) => `${n} ${ag(n, 'traiciona el pacto y te declara', 'traicionan el pacto y te declaran')} la guerra.`,
+  aiWar: (n: string) => `${n} ${ag(n, 'te declara', 'te declaran')} la guerra.`,
+  demand: (n: string, a: number) => `${n} ${ag(n, 've tu debilidad y exige', 'ven tu debilidad y exigen')} ${a} denarios al año.`,
+  clientRevolt: (n: string) => `${n} ${ag(n, 'se rebela contra Roma y deja de ser cliente', 'se rebelan contra Roma y dejan de ser clientes')}.`,
   clientWarn: (n: string, l: number) => `Lealtad de ${n}: ${l}. Puede rebelarse.`,
   clientAnnex: (n: string, l: number) => `Lealtad de ${n}: ${l}. Ya puedes anexionarlo.`,
-  helpAsk: (n: string, against?: string) => `${n} te pide ayuda${against ? ` contra ${against}` : ''}.`,
+  helpAsk: (n: string, against?: string) => `${n} ${ag(n, 'te pide', 'te piden')} ayuda${against ? ` contra ${against}` : ''}.`,
   helpYes: (n: string) => `Ayudas a ${n}: Fides +5 y su estima sube.`,
   helpNo: (n: string) => `Ignoras a ${n}: Fides −10.`,
   helpBreak: (n: string) => `Ignoras a ${n} y rompe la alianza. Fides −10.`,
@@ -143,20 +153,20 @@ export const dipText = {
   blocForm: (a: string, b: string) => `Nuevo bloque: ${a} y ${b} se unen.`,
   blocBreak: (a: string, b: string) => `Se rompe el bloque de ${a} y ${b}.`,
   rivalForm: (a: string, b: string) => `${a} y ${b} se declaran enemigos.`,
-  joinWar: (n: string, ally: string) => `${n} se une a la guerra de ${ally} contra Roma.`,
-  offer: (n: string, tribute: number, hostages: boolean) => `${n} pide la paz${tribute || hostages ? `: ofrece ${[tribute ? `${tribute} denarios al año` : '', hostages ? 'rehenes' : ''].filter(Boolean).join(' y ')}` : ''}.`,
-  offerYes: (n: string, tribute: number, hostages: boolean) => `Paz con ${n}${tribute ? `: te pagará ${tribute} denarios al año` : ''}${hostages ? `${tribute ? ' y' : ':'} entrega rehenes` : ''}.`,
+  joinWar: (n: string, ally: string) => `${n} ${ag(n, 'se une', 'se unen')} a la guerra de ${ally} contra Roma.`,
+  offer: (n: string, tribute: number, hostages: boolean) => `${n} ${ag(n, 'pide', 'piden')} la paz${tribute || hostages ? `: ${ag(n, 'ofrece', 'ofrecen')} ${[tribute ? `${tribute} denarios al año` : '', hostages ? 'rehenes' : ''].filter(Boolean).join(' y ')}` : ''}.`,
+  offerYes: (n: string, tribute: number, hostages: boolean) => `Paz con ${n}${tribute ? `: ${ag(n, 'te pagará', 'te pagarán')} ${tribute} denarios al año` : ''}${hostages ? `${tribute ? ' y' : ':'} ${ag(n, 'entrega', 'entregan')} rehenes` : ''}.`,
   offerNo: (n: string) => `Rechazas la paz de ${n}: la guerra sigue.`,
   offerExpired: (n: string) => `La oferta de paz de ${n} caduca sin respuesta.`,
   noOffer: 'Esa oferta ya no existe.', noArrear: 'Ese impago ya no existe.',
-  arrear: (n: string, a: number) => `${n} no paga su tributo (${a} denarios).`,
+  arrear: (n: string, a: number) => `${n} ${ag(n, 'no paga', 'no pagan')} su tributo (${a} denarios).`,
   arrearLapsed: (n: string) => `Dejas pasar el impago de ${n}.`,
-  arrearPaid: (n: string, a: number) => `${n} paga lo que debía: ${a} denarios.`,
-  arrearRefused: (n: string) => `${n} se niega a pagar y rompe el tributo: su estima baja.`,
+  arrearPaid: (n: string, a: number) => `${n} ${ag(n, 'paga', 'pagan')} lo que debía: ${a} denarios.`,
+  arrearRefused: (n: string) => `${n} ${ag(n, 'se niega a pagar y rompe', 'se niegan a pagar y rompen')} el tributo: su estima baja.`,
   arrearWar: (n: string) => `Declaras la guerra a ${n} por el tributo impagado.`,
   arrearForgiven: (n: string) => `Perdonas la deuda de ${n}: su estima sube.`,
   missed: (n: string, loss: number) => `No puedes pagar el tributo a ${n}: Fides −${loss}.`,
-  missedWar: (n: string, loss: number) => `Dejas de pagar a ${n} otra vez: rompe el trato y te declara la guerra. Fides −${loss}.`,
+  missedWar: (n: string, loss: number) => `Dejas de pagar a ${n} otra vez: ${ag(n, 'rompe el trato y te declara', 'rompen el trato y te declaran')} la guerra. Fides −${loss}.`,
 }
 
 export const uiText = {
@@ -217,6 +227,10 @@ export const uiText = {
     crisis: (n: number) => `En crisis ${n} ${n === 1 ? 'año' : 'años'}`, status: { early: 'Aún no', veto: 'Vetada', retry: 'Rechazada hace poco', needs: 'Falta otra ley' } as Record<string, string>,
     threat: 'Amenaza', power: 'Poder', away: 'Lejos de Roma', allied: 'Pactado', answerBy: (y: number) => `Responde antes del ${y < 0 ? `${-y} a. C.` : `${y} d. C.`}`,
     uncertain: 'Fecha aproximada', progress: 'Progreso', respond: 'Respuesta',
+    monarchy: 'Ahora, con el rey, la Curia te da influencia cada año, te encarga misiones y vota alguna ley, como la reforma del censo (hacia 578 a. C.). Los cargos y las facciones de la República llegan hacia 509 a. C., con la caída de Tarquinio.',
+    factionsHint: 'Simpatía hacia Roma, de −100 a +100. Con 0 es neutral. Pesa en las votaciones de leyes.',
+    noLawsYet: 'Todavía no hay leyes que votar. La reforma del censo se podrá proponer hacia 578 a. C.',
+    mood: { ally: 'Afín', good: 'Favorable', neutral: 'Neutral', wary: 'Recelosa', hostile: 'Hostil' },
     tabs: { state: 'Estado', laws: 'Leyes', rivals: 'Rivales', ruler: 'Gobierno' } as Record<string, string>,
   },
   diplo: {
@@ -239,12 +253,12 @@ export const uiText = {
       border: 'Tu ejército en su frontera', recent: 'Hechos recientes', fides: 'Fides de Roma', commonEnemy: 'Enemigo común',
     } as Record<string, string>,
     offers: 'Ofertas de paz', offer: 'Oferta de paz', offerText: (n: string, tribute: number, hostages: boolean) =>
-      `${n} pide la paz${tribute || hostages ? `: ofrece ${[tribute ? `${tribute} denarios al año` : '', hostages ? 'rehenes' : ''].filter(Boolean).join(' y ')}` : ''}.`,
-    arrears: 'Tributo impagado', arrearText: (n: string, a: number) => `${n} no ha pagado su tributo (${a} denarios).`,
+      `${n} ${ag(n, 'pide', 'piden')} la paz${tribute || hostages ? `: ${ag(n, 'ofrece', 'ofrecen')} ${[tribute ? `${tribute} denarios al año` : '', hostages ? 'rehenes' : ''].filter(Boolean).join(' y ')}` : ''}.`,
+    arrears: 'Tributo impagado', arrearText: (n: string, a: number) => `${n} ${ag(n, 'no ha pagado', 'no han pagado')} su tributo (${a} denarios).`,
     demandArrear: 'Reclamar', warArrear: 'Guerra', forgive: 'Perdonar',
     bloc: (names: string) => `Bloque: ${names}`, rivals: (names: string) => `Enemigo de ${names}`,
     blocHint: 'Los pueblos se alían entre sí: si uno entra en guerra con Roma, sus aliados pueden seguirlo.',
     breakTreaty: (k: string) => `Romper ${k}`, release: 'Liberar', annex: 'Anexionar', clientLoyalty: (n: number) => `Lealtad ${n}`,
-    helpText: (n: string, against?: string) => `${n} pide ayuda${against ? ` contra ${against}` : ''}.`, helpBtn: (n: number) => `Ayudar · ${n}`, ignoreBtn: 'Ignorar',
+    helpText: (n: string, against?: string) => `${n} ${ag(n, 'pide', 'piden')} ayuda${against ? ` contra ${against}` : ''}.`, helpBtn: (n: number) => `Ayudar · ${n}`, ignoreBtn: 'Ignorar',
   },
 }

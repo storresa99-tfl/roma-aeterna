@@ -21,7 +21,7 @@ export const unlockText: Record<BuildingKind, string> = {
   barracks: 'Abre el reclutamiento de infantería y arqueros; cada nivel añade unidades más avanzadas.',
   stables: 'Abre el reclutamiento de caballería; cada nivel añade jinetes más avanzados.',
   smithy: 'Abre el adiestramiento de máquinas de asedio y el reentrenamiento de tropas; sube el ataque y la defensa.',
-  curia: 'Abre el Senado: leyes, cargos y facciones; da influencia cada año.',
+  curia: 'Abre el Senado: influencia cada año, misiones y leyes. Cargos y facciones, con la República.',
   academy: 'Abre la Academia: investigaciones; cada nivel acelera la investigación.',
   library: 'Da cultura, acelera la investigación y, con nivel 10, una segunda investigación a la vez.',
   temple: 'Da felicidad y cultura al pueblo.',

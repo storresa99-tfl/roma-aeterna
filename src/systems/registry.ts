@@ -40,6 +40,8 @@ export type BattleRequest = {
   /** Ejército propio (id del sistema army). Sin él, defiende la guarnición. */
   force?: string | number
   naval?: boolean
+  /** Id del ejército que la flota lleva a bordo (transporte por mar): desembarca si se gana y se hunde con ella si se pierde. */
+  embark?: string
   walls?: number
   /** Id del ejército extranjero en el mapa, si lo hay. */
   foreignArmy?: number

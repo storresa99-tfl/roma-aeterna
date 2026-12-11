@@ -153,7 +153,7 @@ registerSystem({
   },
   pending: state => {
     const slice = campaignOf(state)
-    const out: { page: string; value?: string; label: string }[] = slice.pending.map(p => ({
+    const out: { page: string; value?: string; label: string }[] = (gameEnded(state) ? [] : slice.pending).map(p => ({
       page: 'campaign-step', value: `${p.chain}/${p.step}`, label: chainText[p.chain]?.steps[p.step]?.title ?? p.step,
     }))
     if (eventsOf(state).ended && gameEnded(state) && !slice.scoreSeen) out.push({ page: 'campaign', value: 'score', label: ui.scoreTitle })

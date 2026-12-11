@@ -9,6 +9,7 @@ import {
   type HeroesState, type HeroRecord, type HeroResult, type StatueGate,
 } from '../game/heroes'
 import { buildNotice } from './building-gate'
+import { icon, type Icon } from './icons'
 
 const T = uiText.heroes
 export type HeroEnv = {
@@ -61,13 +62,13 @@ function talentList(d: HeroDef, r: HeroRecord) {
 
 const branchTag = (d: HeroDef) => `${T.branch[d.branch]}${d.path ? ` · ${T.pathLabel[d.path]}` : ''}`
 const frame = (d: HeroDef, level?: number) => `<div class="hx-portrait hx-${d.branch}">${portrait(d)}${level ? `<span class="hx-lv" aria-label="${T.level} ${level}">${level}</span>` : ''}</div>`
-const roleIcon: Record<HeroRole, string> = { general: '⚔', governor: '⌂', magistrate: '⚖', idle: '☾' }
+const roleIcon: Record<HeroRole, Icon> = { general: 'eagle', governor: 'city', magistrate: 'scroll', idle: 'hourglass' }
 
 function card(d: HeroDef, r: HeroRecord, env: HeroEnv, active?: number) {
   const need = xpFor(r.level)
   const maxed = r.level >= heroRules.maxLevel
   const roles = (['general', 'governor', 'magistrate', 'idle'] as HeroRole[]).map(role =>
-    `<button type="button" class="hx-role${role === r.role ? ' on' : ''}" data-action="hero-role" data-value="${r.id}/${role}" aria-pressed="${role === r.role}"><i aria-hidden="true">${roleIcon[role]}</i><span>${heroUi.roles[role]}</span></button>`).join('')
+    `<button type="button" class="hx-role${role === r.role ? ' on' : ''}" data-action="hero-role" data-value="${r.id}/${role}" aria-pressed="${role === r.role}"><i aria-hidden="true">${icon(roleIcon[role])}</i><span>${heroUi.roles[role]}</span></button>`).join('')
   const list = r.role === 'general' ? env.targets?.general : r.role === 'governor' ? env.targets?.governor : undefined
   const dest = r.role === 'general' || r.role === 'governor'
     ? `<div class="hx-targets"><small>${heroUi.assignTo}</small>${list?.length
@@ -136,7 +137,7 @@ export function heroesPanel(s: HeroesState, env: HeroEnv): string {
   const fallen = s.dead.filter(x => !backIds.has(x.id))
   const fallenList = fallen.length ? `<ul class="fallen">${fallen.map(x => `<li>${heroById[x.id].name} · ${yearLabel(x.year)} · ${x.cause === 'battle' ? T.battle : T.age}</li>`).join('')}</ul>` : ''
   return `<div class="hx">${banner(s, env)}
-    ${section(T.service, served ? `<div class="hx-grid">${served}</div>` : `<p class="muted">${heroUi.noService}</p>`)}
+    ${section(T.service, served ? `<div class="hx-grid">${served}</div>` : `<p class="muted">${env.statue && env.statue.level < 1 ? heroUi.noServiceStatue : heroUi.noService}</p>`)}
     ${back.length ? section(heroUi.revivable, `<div class="hx-grid">${back.map(d => reviveCard(d.id, d.level, env, s)).join('')}</div>`) : ''}
     ${section(heroUi.available, avail ? `<div class="hx-grid">${avail}</div>` : `<p class="muted">${heroUi.empty}</p>`)}
     ${fallenList ? section(heroUi.fallen, fallenList) : ''}</div>`

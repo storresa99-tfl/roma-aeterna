@@ -7,9 +7,9 @@ import { epilogueText as et, wt } from '../data/text-world'
 
 export const endRules = {
   /** Puntos por cada unidad de cada concepto de una época. */
-  points: { territory: 12, population: 0.02, culture: 4, glory: 1, happiness: 2, objectives: 150 },
+  points: { territory: 20, population: 0.05, culture: 4, glory: 0.07, happiness: 2, objectives: 150 },
   /** Puntuación mínima de cada rango (misma longitud que `wt.end.ranks`). */
-  ranks: [0, 600, 1500, 3000, 5500, 9000, 14000],
+  ranks: [0, 500, 1200, 2200, 3500, 5000, 7000],
 } as const
 export type ScoreKey = keyof typeof endRules.points
 /** Estadísticas de una época al cerrarla (o al acabar la partida). */
@@ -58,8 +58,15 @@ export type EndFacts = {
   score: number
 }
 export type EndState = 'playing' | 'victory' | 'defeat'
-/** Derrota anticipada (rara): Roma ha caído y no queda ninguna región, o la población se ha extinguido. */
-export const earlyDefeat = (facts: Pick<EndFacts, 'held' | 'people'>) => facts.held.length === 0 || facts.people <= 0
+/**
+ * Red de seguridad de las primeras eras (decisión de diseño): antes de `untilYear` la primera caída de Roma no acaba la partida.
+ * La ciudad sobrevive saqueada, una sola vez, con grandes pérdidas (como con los galos, tradicionalmente en el 390 a. C.; [VALIDAR] año exacto).
+ */
+export const safetyNet = { untilYear: -600, people: -0.35, army: -0.5, stock: 0.5 } as const
+export const canSack = (year: number, alreadySacked: boolean) => year < safetyNet.untilYear && !alreadySacked
+/** Derrota: Roma ha caído (capital perdida), no queda ninguna región o la población se ha extinguido. */
+export const earlyDefeat = (facts: Pick<EndFacts, 'held' | 'people'>) =>
+  facts.held.length === 0 || !facts.held.includes('roma') || facts.people <= 0
 export const endState = (facts: EndFacts): EndState => (earlyDefeat(facts) ? 'defeat' : facts.year >= rules.lastYear ? 'victory' : 'playing')
 
 export type Epilogue = { state: Exclude<EndState, 'playing'>; title: string; paragraphs: string[]; rank: string; score: number }

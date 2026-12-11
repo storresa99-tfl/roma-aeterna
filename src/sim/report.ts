@@ -11,7 +11,7 @@ const fmt = (n: number, d = 0) => (Number.isFinite(n) ? n.toLocaleString('es-ES'
 export const columns = Object.keys({
   year: 0, era: 0, wheat: 0, wood: 0, stone: 0, iron: 0, coins: 0, wheatCap: 0, coinsCap: 0, people: 0, housing: 0, happiness: 0, tax: 0, soldiers: 0,
   ownPower: 0, hostilePower: 0, hostileCount: 0, weakestTarget: 0, medianTarget: 0, territories: 0, battlesWon: 0, battlesLost: 0, eventsResolved: 0,
-  actions: 0, idle: 0, wastedWheat: 0, wastedCoins: 0, grain: 0, taxes: 0, upkeep: 0, foodDeficit: 0, revolt: 0, buildingLevels: 0, score: 0,
+  actions: 0, idle: 0, wastedWheat: 0, wastedCoins: 0, grain: 0, taxes: 0, upkeep: 0, foodDeficit: 0, revolt: 0, buildingLevels: 0, forum: 0, score: 0,
 }) as (keyof YearRow)[]
 
 export const toCsv = (rows: YearRow[]) => [columns.join(','), ...rows.map(r => columns.map(c => r[c]).join(','))].join('\n') + '\n'

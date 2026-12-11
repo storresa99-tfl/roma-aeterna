@@ -43,11 +43,17 @@ describe('campaña desde el mapa', () => {
     expect(after.warriors).toBe(state.warriors)
     expect(army(after).armies[0].units.curiaWarrior).toBeLessThan(55)
     expect(army(after).armies[0].location).toBe('latium')
-    expect(worldOf(after).regions.latium.owner).toBe('rome')
-    expect(render(after, view, 'provinces')).toContain('Lacio')
-    expect(render(after, view, 'battle')).toContain('Lacio pasa a ser provincia')
-    expect(action(after, view, 'battle', 'battle-confirm')).toBeUndefined()
-    const saved = decode(encode(after))
+    expect(worldOf(after).regions.latium.owner).not.toBe('rome') // espera la decisión del jugador
+    expect(render(after, view, 'battle')).toContain('Lacio ha sido vencida')
+    expect(action(after, view, 'battle', 'battle-close')).toEqual({ open: { page: 'settle', value: 'latium' } })
+    expect(render(after, view, 'settle', 'latium')).toContain('necesita')
+    const chosen = action(after, view, 'settle', 'settle-choose', 'latium/province')!
+    expect(chosen.open).toEqual({ page: 'settle', value: 'latium' }) // paso de guarnición
+    const settled = chosen.state!
+    expect(worldOf(settled).regions.latium.owner).toBe('rome')
+    expect(render(settled, view, 'provinces')).toContain('Lacio')
+    expect(action(settled, view, 'battle', 'battle-confirm')).toBeUndefined()
+    const saved = decode(encode(settled))
     expect(attackRequest(saved, 'latium')).toBeUndefined()
     const next = advanceYear(saved)
     expect(next.journal.at(-1)?.news?.some(item => item.title.includes('Botín ingresado'))).toBe(true)

@@ -1,6 +1,7 @@
 // Tecnologías de la Academia (§13 del diseño). Todo el contenido de la investigación vive aquí:
 // los textos en castellano están en text-research.ts y la lógica en game/research.ts.
 import type { Era, Mods } from '../game/contracts'
+import { eras } from './rules'
 
 export const branches = ['military', 'economy', 'trade', 'engineering', 'civic', 'religion'] as const
 export type Branch = typeof branches[number]
@@ -42,12 +43,12 @@ const defs = {
   serviusPhalanx: tech('military', 0, 1, 3, [], { 'attack.infantry': 0.04, defense: 0.03 }, { units: ['phalanx'] }),
   celeres: tech('military', 0, 0.8, 2, [], { 'attack.cavalry': 0.05, scouting: 0.03 }),
   manipularLegion: tech('military', 1, 1.4, 3, ['serviusPhalanx'], { 'attack.infantry': 0.05, morale: 2 },
-    { units: ['hastatus', 'princeps', 'triarius'], tactics: ['testudo'] }),
+    { units: ['hastatus', 'princeps', 'triarius'] }),
   pilum: tech('military', 1, 1, 3, ['manipularLegion'], { 'attack.infantry': 0.04, 'attack.ranged': 0.02 }),
-  equites: tech('military', 1, 1, 3, ['celeres'], { 'attack.cavalry': 0.05 }, { units: ['eques'], tactics: ['cavalryFlank'] }),
+  equites: tech('military', 1, 1, 3, ['celeres'], { 'attack.cavalry': 0.05 }, { units: ['eques'] }),
   velites: tech('military', 1, 1, 2, [], { 'attack.ranged': 0.05 }, { units: ['velites'] }),
   ramMachines: tech('military', 1, 1, 2, ['serviusPhalanx'], { 'attack.siege': 0.06 }, { units: ['ram'] }),
-  gladiusHispaniensis: tech('military', 2, 1.2, 3, ['pilum'], { 'attack.infantry': 0.05, recruitCost: -0.02 }, { tactics: ['triplexAcies'] }),
+  gladiusHispaniensis: tech('military', 2, 1.2, 3, ['pilum'], { 'attack.infantry': 0.05, recruitCost: -0.02 }),
   exploratores: tech('military', 2, 1, 3, [], { scouting: 0.1 }, { tactics: ['nightAssault'] }),
   siegeEngines: tech('military', 2, 1.3, 3, ['ramMachines'], { 'attack.siege': 0.06 },
     { units: ['ballista', 'siegeTower'], tactics: ['starvationSiege'], buildings: ['siegeWorkshop'] }),
@@ -69,7 +70,7 @@ const defs = {
   cataphracts: tech('military', 6, 1.5, 3, ['mobileCavalry'], { 'attack.cavalry': 0.06 }, { units: ['cataphract', 'clibanarius'] }),
   foederati: tech('military', 6, 1.2, 2, ['auxiliaryArchers'], { diplomacy: 0.04, armySize: 0.04 }, { units: ['foederatus'] }),
   quinquereme: naval('military', 2, 1.3, 3, ['ports'], { 'attack.naval': 0.06 }, { units: ['trireme', 'quinquereme'], buildings: ['shipyard'] }),
-  corvus: naval('military', 2, 1, 2, ['quinquereme'], { 'attack.naval': 0.08 }, { tactics: ['boarding'] }),
+  corvus: naval('military', 2, 1, 2, ['quinquereme'], { 'attack.naval': 0.08 }),
   liburnians: naval('military', 3, 1.2, 3, ['quinquereme'], { 'attack.naval': 0.05, scouting: 0.02 }, { units: ['liburna'] }),
   classisMisenensis: naval('military', 4, 1.5, 3, ['liburnians'], { 'attack.naval': 0.05, defense: 0.02, tradeRisk: -0.05 }),
 
@@ -154,6 +155,42 @@ const defs = {
 } satisfies Record<string, Omit<TechData, 'id'>>
 
 export type TechId = keyof typeof defs
+
+/**
+ * Año histórico a partir del cual se puede investigar, cuando es posterior al inicio de su época (a. C. en negativo).
+ * Fechas de referencia de uso común; las marcadas [VALIDAR] son aproximadas o de tradición y no están contrastadas.
+ */
+export const techFrom: Partial<Record<TechId, number>> = {
+  serviusPhalanx: -578, servianCensus: -578, // reinado de Servio Tulio, según la tradición [VALIDAR]
+  twelveTables: -450, // Ley de las XII Tablas
+  plebTribunate: -494, // primera secesión de la plebe
+  liciniaSextiae: -367, // leyes Licinias-Sextias
+  stoneWall: -378, // muralla serviana en piedra [VALIDAR]
+  roads: -312, aqueducts: -312, // vía Apia y acueducto Apia
+  manipularLegion: -340, // reforma manipular atribuida al s. IV a. C. [VALIDAR]
+  silverDenarius: -211, // primer denario
+  gladiusHispaniensis: -218, // guerras púnicas [VALIDAR]
+  cursusHonorum: -180, // ley Villia annalis [VALIDAR]
+  romanConcrete: -200, // opus caementicium, s. II a. C. [VALIDAR]
+  libraries: -167, // biblioteca de Perseo traída a Roma
+  marianReforms: -107, cohorts: -107, // reformas de Mario
+  annona: -123, // ley frumentaria de Cayo Graco
+  italicCitizenship: -90, // guerra social y ley Julia
+  constitutioAntoniniana: 212, // edicto de Caracalla
+  aurelianWalls: 271, // muralla aureliana
+  mobileCavalry: 260, vexillations: 260, // ejército móvil de Galieno [VALIDAR]
+  aurelianReform: 274, solInvictus: 274, // reformas de Aureliano
+  imperialBureaucracy: 284, cataphracts: 284, limes: 284, fortifiedCities: 284,
+  tetrarchy: 293, comitatenses: 300, // [VALIDAR]
+  priceEdict: 301, solidus: 309,
+  christianity: 313, // edicto de Milán
+  councils: 325, // concilio de Nicea
+  foederati: 382, // tratado con los godos [VALIDAR]
+}
+/** Año a partir del cual puede investigarse la tecnología. */
+export const techFromYear = (id: TechId): number => techFrom[id] ?? eras[techs[id].era]
+/** Antelación (años) con la que una tecnología futura se deja ver, bloqueada, en la Academia. */
+export const techTeaserYears = 60
 export const techs = Object.fromEntries(
   Object.entries(defs).map(([id, data]) => [id, { id, ...data }]),
 ) as Record<TechId, TechData>
@@ -172,13 +209,15 @@ export const unlockIds = {
     'ala', 'vexillatio', 'mountedArcher', 'comitatensis', 'limitaneus', 'cataphract', 'clibanarius', 'foederatus',
     'trireme', 'quinquereme', 'liburna',
   ],
-  tactics: ['testudo', 'cavalryFlank', 'triplexAcies', 'nightAssault', 'starvationSiege', 'feignedRetreat', 'encirclement', 'boarding'],
+  tactics: ['nightAssault', 'starvationSiege', 'feignedRetreat', 'encirclement'],
   laws: [
     'twelveTables', 'lexHortensia', 'liciniaSextiae', 'lexAgraria', 'italicCitizenship', 'freeGrain',
     'antonineCitizenship', 'priceEdict', 'tetrarchy', 'edictOfMilan',
   ],
 } as const satisfies Record<keyof Unlocks, readonly string[]>
 
+/* Las tácticas base (testudo, triplex acies, flanqueo de caballería, abordaje, embestida, maniobra) están disponibles desde el principio:
+ * la Academia solo desbloquea las avanzadas, para no anunciar lo que ya se tiene. */
 /**
  * Ids que usa el sistema de ejército (units.ts / tactics.ts) y la tecnología de la Academia que los concede.
  * El ejército pregunta por «military.maniple»; la Academia lo da al completar «manipularLegion».

@@ -120,13 +120,19 @@ describe('sistema world + events', () => {
   it('ganar un ataque conquista la región; perder una defensa la entrega', () => {
     const state = startGame(1)
     const won = applyBattle(state, { kind: 'attack', region: 'latium', enemy: { strength: 20 }, result: 'victory', won: true })
-    expect(worldOf(won).regions.latium).toMatchObject({ owner: 'rome', status: 'province' })
+    // Vencer no basta: la plaza espera que el jugador elija su destino (y si no elige, pasa a provincia al acabar el año).
+    expect(worldOf(won).regions.latium.owner).not.toBe('rome')
+    expect(worldOf(won).settling).toEqual([{ region: 'latium', year: state.year, via: 'battle' }])
+    expect(pendingDecisions(won)).toContainEqual(expect.objectContaining({ page: 'settle', value: 'latium' }))
+    const settled = pageById('settle')!.click!('settle-choose', 'latium/province', won, ui(), {} as HTMLElement)!.state!
+    expect(worldOf(settled).regions.latium).toMatchObject({ owner: 'rome', status: 'province' })
+    expect(worldOf(settled).settling).toEqual([])
     const lost = applyBattle(state, { kind: 'attack', region: 'latium', enemy: { strength: 20 }, result: 'defeat', won: false })
     expect(worldOf(lost).regions.latium.owner).not.toBe('rome')
 
     // Un ejército extranjero ya delante de Roma: amenaza pendiente y defensa desde la página.
     const world = applyWorldEffects(worldOf(state), { spawn: [{ faction: 'gauls', strength: 900, at: 'roma', target: 'roma' }] }, state.year)
-    const siege = { ...state, systems: { ...state.systems, world } }
+    const siege = { ...state, year: -500, systems: { ...state.systems, world } }
     const army = world.armies[0]
     const threat = pendingDecisions(siege).find(p => p.page === 'threat')
     expect(threat).toMatchObject({ value: String(army.id) })

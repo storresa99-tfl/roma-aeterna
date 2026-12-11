@@ -1,7 +1,7 @@
 // Comercio (§6.2–6.5): mercado de oferta y demanda, rutas, portoria, lujos, annona y collegia.
 // Lógica pura. Los datos de regiones, guarniciones, flota y acuerdos entran como parámetros (TradeFacts).
 import {
-  collegia, goods, isLuxury, luxuryIds, marketIds, tradeRules, type CollegiumId, type MarketId,
+  baseGoods, collegia, goods, isLuxury, luxuryIds, marketIds, tradeRules, type BaseGood, type CollegiumId, type MarketId,
 } from '../data/goods'
 import { type Stock } from '../data/rules'
 import { tt, type TradeErrorCode } from '../data/text-trade'
@@ -38,6 +38,8 @@ export type TradeState = {
   nextRoute: number
   /** `revolt`: se retiró el reparto de gra y la plebe se alza en la próxima resolución. */
   annona: { active: boolean; years: number; pay: Pay; revolt: boolean }
+  /** Venta automática: lo que desborda el almacén al acabar el año se vende en el Mercado en vez de perderse. */
+  autoSell?: boolean
   collegia: CollegiumId[]
   currency: CurrencyState
 }
@@ -101,12 +103,19 @@ export function quote(slice: TradeState, id: MarketId, units: number, mods: Mods
   const room = k ? Math.max(0, Math.log(limit / price) / (units > 0 ? k : -k)) : Infinity
   const run = Math.min(q, room)
   const curve = k ? price * (units > 0 ? Math.expm1(k * run) : -Math.expm1(-k * run)) / k : price * run
-  const area = curve + (q - run) * limit
+  // Mercado saturado: al llegar al suelo de precio nadie compra más; las unidades que sobran al vender no pagan nada (antes se vendían al suelo
+  // y el trigo sobrante de cada año era una fuente infinita de denarios). Al comprar, el resto sí se paga al precio tope.
+  const area = curve + (units > 0 ? (q - run) * limit : 0)
   const coins = units > 0 ? Math.ceil(area * priceIndex(slice) * (1 + spread / 2)) : Math.floor(area * priceIndex(slice) * (1 - spread / 2))
   const next = clamp(price * Math.exp(k * units), base * rules.minPrice, base * rules.maxPrice)
   return { coins, average: q ? coins / q : unitPrice(slice, id), next, spread }
 }
 
+/** Unidades que el mercado de Roma aún absorbe antes de que el precio toque el suelo (Infinity con el edicto: precio congelado). */
+export function sellRoom(slice: TradeState, id: MarketId) {
+  const k = isFrozen(slice) ? 0 : goods[id].elasticity
+  return k ? Math.max(0, Math.floor(Math.log(slice.prices[id] / (goods[id].price * rules.minPrice)) / k)) : Infinity
+}
 /** Compra o vende en el mercado. Devuelve el nuevo estado y la variación de recursos (denarios y recurso base). */
 export function tradeGoods(slice: TradeState, id: MarketId, units: number, wallet: Wallet, mods: Mods = {}, marketLevel = 1) {
   if (!Number.isInteger(units) || units === 0) throw new TradeFault('amount')
@@ -130,6 +139,46 @@ export function tradeGoods(slice: TradeState, id: MarketId, units: number, walle
     slice: { ...slice, luxuries, prices: { ...slice.prices, [id]: q.next }, volume: { ...slice.volume, [id]: slice.volume[id] + units } },
     stock, coins: q.coins,
   }
+}
+/** Existencias que se conservan al «vender excedente»: trigo para dos años de consumo (mín. un cuarto del almacén) y el resto de recursos, el 40 % del almacén. */
+export function surplusKeep(id: BaseGood, cap: number, grain = 0) {
+  return Math.ceil(id === 'wheat' ? Math.max(grain * 2, cap * 0.25) : cap * 0.4)
+}
+/** Vende de golpe, bien a bien, lo que cada recurso base tiene por encima de `keep`. Devuelve el estado, la variación de recursos y los denarios. */
+export function sellSurplus(slice: TradeState, stock: Stock, keep: Record<BaseGood, number>, mods: Mods = {}, marketLevel = 1) {
+  if (marketLevel < 1) throw new TradeFault('noMarket')
+  let next = slice
+  const delta: Partial<Stock> = {}
+  let coins = 0
+  for (const id of baseGoods) {
+    const units = Math.min(Math.floor(stock[id] - keep[id]), sellRoom(next, id))
+    if (units < 1) continue
+    const sale = tradeGoods(next, id, -units, stock, mods, marketLevel)
+    next = sale.slice
+    delta[id] = -units
+    coins += sale.coins
+  }
+  if (!coins) throw new TradeFault('goods')
+  delta.coins = coins
+  return { slice: next, stock: delta, coins }
+}
+/** Venta del desbordamiento anual (opción «venta automática»): `over` = unidades que no caben en el almacén. */
+export function sellOverflow(slice: TradeState, over: Partial<Record<BaseGood, number>>, mods: Mods = {}, marketLevel = 1) {
+  let next = slice
+  let coins = 0
+  const sold: Partial<Record<BaseGood, number>> = {}
+  if (marketLevel < 1) return { slice, coins, sold }
+  for (const id of baseGoods) {
+    const units = Math.min(Math.floor(over[id] ?? 0), sellRoom(next, id))
+    if (units < 1) continue
+    try {
+      const sale = tradeGoods(next, id, -units, { wheat: units, wood: units, stone: units, iron: units, coins: 0 }, mods, marketLevel)
+      next = sale.slice
+      coins += sale.coins
+      sold[id] = units
+    } catch { /* sin comprador: el excedente se pierde como antes */ }
+  }
+  return { slice: next, coins, sold }
 }
 /** Dirección de la tendencia respecto al inicio del año: −1, 0, +1 (umbral 1 %). */
 export const trend = (slice: TradeState, id: MarketId) => {
@@ -480,5 +529,6 @@ export function validateTrade(slice: TradeState): string[] {
   }
   if (new Set(slice.collegia).size !== slice.collegia.length || slice.collegia.some(c => !(c in collegia))) bad.push('collegia')
   if (slice.annona.years < 0) bad.push('annona')
+  if (slice.autoSell !== undefined && typeof slice.autoSell !== 'boolean') bad.push('autoSell')
   return [...bad, ...validateCurrency(slice.currency).map(c => `currency.${c}`)]
 }

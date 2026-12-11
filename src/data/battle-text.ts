@@ -4,7 +4,7 @@ import type { Stance, Terrain } from '../game/contracts'
 export const warUi = {
   steps: ['Consejo', 'Táctica', 'Resultado'],
   council: 'Consejo de guerra · Informe de exploradores', yourArmy: 'Tu ejército', theirArmy: 'Enemigo', vs: 'frente a frente',
-  force: 'Fuerza', troops: 'efectivos', estimate: 'estimada',
+  force: 'Fuerza', troops: 'efectivos', estimate: 'estimada', foeForce: 'Fuerza enemiga estimada', generalLabel: 'Bono de general', noGeneralShort: 'sin general (−20 %)',
   verdict: ['Superioridad clara', 'Ligera ventaja', 'Combate igualado', 'En desventaja'] as const,
   verdictHint: [
     'Tus tropas superan con holgura al enemigo.', 'Tienes ventaja, pero la táctica decidirá las bajas.',

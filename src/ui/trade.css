@@ -225,3 +225,9 @@
 
 .rt-escorts summary { display: flex; align-items: center; min-height: 44px; cursor: pointer; }
 .rt-escorts .button-row { flex-wrap: wrap; }
+
+/* «Vender excedente» y venta automática */
+.tr-surplus { display: grid; gap: 8px; }
+.tr-surplus-row { display: grid; gap: 8px; }
+.tr-surplus-row button { width: 100%; min-height: 44px; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.tr-surplus-row button small { opacity: .85; }

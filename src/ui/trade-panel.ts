@@ -7,7 +7,7 @@ import type { Era, Mods, RegionId } from '../game/contracts'
 import { CurrencyFault, debase, isFrozen, priceIndex, proclaimEdict, quoteDebasement, revokeEdict } from '../game/currency'
 import {
   annonaCost, buyVehicle, capacityPool, contractOffer, createRoute, dissolveCollegium, foundCollegium, levelFor, quoteRoute, removeRoute,
-  setAnnona, spreadOf, tradeGoods, TradeFault, trend, unitPrice, usedCapacity, validateRoute, vehicleCost, vehicleUpkeep,
+  sellSurplus, setAnnona, spreadOf, surplusKeep, tradeGoods, TradeFault, trend, unitPrice, usedCapacity, validateRoute, vehicleCost, vehicleUpkeep,
   type Pay, type RouteInput, type RouteKind, type TradeFacts, type TradeState, type Vehicle,
 } from '../game/trade'
 import { delta, num, percent, stockString } from './format'
@@ -15,7 +15,7 @@ import { icon } from './icons'
 import './trade.css'
 import { annonaArt, glyph, goodPict, goodTint, marketBackdrop, routeMap, sparkline } from './trade-art'
 
-export type Lot = 1 | 10 | 50
+export type Lot = 1 | 10 | 50 | 200
 export type TradeTab = 'market' | 'routes' | 'policy'
 export type RouteDraft = { to?: RegionId; kind: RouteKind; export: MarketId; import: MarketId; capacity: number }
 export const initialDraft = (): RouteDraft => ({ kind: 'land', export: 'wheat', import: 'wine', capacity: 10 })
@@ -25,6 +25,9 @@ export type TradeView = {
   /** Existencias de la ciudad (recursos base y denarios). */
   stock: Stock
   influence: number
+  /** Tope de cada almacén y trigo que come la ciudad al año (para «vender excedente»). */
+  caps?: Stock
+  grain?: number
   era: Era
   year: number
   people: number
@@ -50,7 +53,7 @@ export type TradeResult = {
   error?: string
 }
 
-const lots: Lot[] = [1, 10, 50]
+const lots: Lot[] = [1, 10, 50, 200]
 const capacities = [5, 10, 15, 20, 30, 40, 60, 80]
 const goodName = (id: MarketId) => goodText[id][0]
 const have = (view: TradeView, id: MarketId) => isLuxury(id) ? view.slice.luxuries[id] : view.stock[id]
@@ -98,7 +101,7 @@ function marketCard(view: TradeView, id: MarketId) {
   const ratio = view.slice.prices[id] / goods[id].price
   const pct = Math.round((ratio - 1) * 100)
   const level = ratio > 1.01 ? 'rich' : ratio < 0.99 ? 'cheap' : 'even'
-  const lux = isLuxury(id) ? `<span class="mk-badges">${goods[id].happiness ? `<span class="mk-badge" title="${tt.happiness}">${icon('happy')}+${goods[id].happiness}</span>` : ''}${goods[id].culture ? `<span class="mk-badge" title="${tt.culture}">${icon('laurel')}+${goods[id].culture}</span>` : ''}</span>` : ''
+  const lux = isLuxury(id) ? `<span class="mk-badges">${goods[id].happiness ? `<span class="mk-badge" title="${tt.happiness}">${icon('happy')}+${goods[id].happiness}</span>` : ''}${goods[id].culture ? `<span class="mk-badge" title="${tt.culture}">${icon('culture')}+${goods[id].culture}</span>` : ''}</span>` : ''
   const price = Math.round(unitPrice(view.slice, id) * 100) / 100
   return `<article class="mk-card ${level}" style="--tint:${goodTint[id]}" data-good="${id}">
     <div class="mk-top">
@@ -114,9 +117,28 @@ function marketCard(view: TradeView, id: MarketId) {
       ${action('Comprar', 'trade-buy', `${id}/${lot}`, { css: 'mk-buy primary', disabled: buy === undefined, small: buy === undefined ? '' : `−${num(buy)}`, title: `Comprar ${lot} ${goodName(id)}` })}
     </div></article>`
 }
+/** Existencias que se conservan al vender el excedente (nada si la vista no trae los topes). */
+function surplusKeepOf(view: TradeView) {
+  return Object.fromEntries(baseGoods.map(id => [id, view.caps ? surplusKeep(id, view.caps[id], view.grain ?? 0) : Infinity])) as Record<typeof baseGoods[number], number>
+}
+function surplusCard(view: TradeView) {
+  if (!view.caps) return ''
+  let sale: number | undefined
+  try { sale = sellSurplus(view.slice, view.stock, surplusKeepOf(view), view.mods, view.facts.marketLevel).coins } catch { sale = undefined }
+  const keep = surplusKeepOf(view)
+  const hasSurplus = baseGoods.some(id => view.stock[id] - keep[id] >= 1)
+  const auto = !!view.slice.autoSell
+  return `<div class="card tr-surplus"><div class="tr-surplus-row">
+      ${action(`${icon('coins')} Vender excedente`, 'trade-surplus', '', { css: 'primary', disabled: sale === undefined, small: sale === undefined ? (hasSurplus ? 'Mercado saturado' : 'Nada que sobre') : `+${num(sale)}`,
+        title: 'Vende lo que sobra por encima de la reserva (trigo para dos años, 40 % del resto)' })}
+      <button type="button" class="${auto ? 'primary' : 'quiet'}" role="switch" aria-checked="${auto}" data-action="trade-autosell" data-value="${auto ? 'off' : 'on'}"
+        title="Al acabar el año, lo que no cabe en el almacén se vende en vez de perderse"><span>Venta automática</span><small>${auto ? 'Activada' : 'Desactivada'}</small></button>
+    </div><p class="tr-meta">Vender mucho de golpe hunde el precio; se recupera poco a poco.</p></div>`
+}
 export function marketPanel(view: TradeView) {
   const lot = view.lot ?? 10
   return `<section class="trade-market">
+    ${surplusCard(view)}
     <div class="trade-lots" role="group" aria-label="${tt.lot}"><span class="lots-label">${tt.lot}</span>${lots.map(l =>
       `<button type="button" class="${l === lot ? 'primary' : 'quiet'}" data-action="trade-lot" data-value="${l}" aria-pressed="${l === lot}">×${l}</button>`).join('')}</div>
     <h3 class="tr-group">${tt.basics}</h3><div class="mk-grid">${baseGoods.map(id => marketCard(view, id)).join('')}</div>
@@ -125,6 +147,22 @@ export function marketPanel(view: TradeView) {
 }
 
 // ── Rutas ──────────────────────────────────────────────────────────────────────
+/** Borrador inicial: el par exportar/importar más rentable hacia el primer destino (antes «trigo por vino» perdía denarios). */
+function defaultDraft(view: TradeView): RouteDraft {
+  const base = initialDraft()
+  const { to } = draftTarget(view, base)
+  if (!to) return base
+  const ids = [...baseGoods, ...luxuryIds] as MarketId[]
+  let best = base
+  let top = -Infinity
+  for (const out of ids) for (const into of ids) {
+    if (out === into) continue
+    const q = quoteRoute(view.slice, { to, kind: 'land', export: out, import: into, capacity: base.capacity }, view.facts, view.mods, have(view, out))
+    if (q.units > 0 && q.profit > top) { top = q.profit; best = { ...base, export: out, import: into } }
+  }
+  return best
+}
+const draftOf = (view: TradeView) => view.draft ?? defaultDraft(view)
 const routeQuote = (view: TradeView, route: RouteInput) => quoteRoute(view.slice, route, view.facts, view.mods, have(view, route.export))
 const tradeFlow = (route: RouteInput, q: ReturnType<typeof quoteRoute>) =>
   `<div class="rt-flow"><span class="rt-good">${goodPict(route.export)}<b>${num(q.units)}</b></span><span class="rt-arrow" aria-hidden="true">${icon('arrow')}</span><span class="rt-good">${goodPict(route.import)}<b>${num(q.importUnits)}</b></span></div>`
@@ -165,7 +203,7 @@ function routeCard(view: TradeView, id: number) {
       <strong class="rt-profit ${sign(q.profit)}" title="${tt.profit}">${q.profit > 0 ? '+' : ''}${money(q.profit)}<small>/año</small></strong></header>
     ${tradeFlow(route, q)}
     <footer>${riskChip(q)}<span class="tr-chip" title="${tt.customs}">${icon('scroll')}${percent(Math.round(q.customs * 100))}</span><span class="tr-chip" title="${tt.portoria}">${icon('coins')}+${num(q.portoria)}</span>
-      ${action(icon('close'), 'trade-route-remove', String(id), { css: 'quiet danger rt-remove', title: tt.remove })}</footer>
+      ${action(icon('trash'), 'trade-route-remove', String(id), { css: 'quiet danger rt-remove', title: tt.remove })}</footer>
     ${route.kind === 'sea' ? escortOptions(view, id, route.escort) : ''}
     ${q.units < 1 ? `<p class="blocked">${tt.idle}</p>` : ''}</article>`
 }
@@ -182,7 +220,7 @@ const goodPicker = (field: 'export' | 'import', value: MarketId) =>
   `<div class="gp" role="radiogroup" aria-label="${field === 'export' ? tt.exportLabel : tt.importLabel}">${([...baseGoods, ...luxuryIds] as MarketId[]).map(id =>
     `<button type="button" role="radio" aria-checked="${id === value}" class="gp-item ${id === value ? 'on' : ''}" style="--tint:${goodTint[id]}" data-action="trade-draft" data-value="${field}:${id}" title="${goodName(id)}" aria-label="${goodName(id)}">${goodPict(id)}</button>`).join('')}</div>`
 function routeForm(view: TradeView) {
-  const d = view.draft ?? initialDraft()
+  const d = draftOf(view)
   const { destinations, to } = draftTarget(view, d)
   const input: RouteInput | undefined = to ? { to, kind: d.kind, export: d.export, import: d.import, capacity: d.capacity } : undefined
   const error = input ? validateRoute(view.slice, input, view.facts, view.mods) : 'unreachable'
@@ -218,7 +256,7 @@ function vehicleCard(view: TradeView, kind: RouteKind) {
 }
 export function routesPanel(view: TradeView) {
   const s = view.slice
-  const d = view.draft ?? initialDraft()
+  const d = draftOf(view)
   const { destinations, to } = draftTarget(view, d)
   const quotes = s.routes.map(r => ({ r, q: routeQuote(view, r) }))
   const total = quotes.reduce((n, x) => n + x.q.profit, 0)
@@ -236,7 +274,7 @@ export function routesPanel(view: TradeView) {
 }
 
 // ── Política: annona, collegia, moneda ─────────────────────────────────────────
-const collegiumIcon: Record<string, string> = { merchants: icon('coins'), builders: icon('build'), shipowners: glyph('sea'), smiths: icon('iron'), bakers: icon('wheat') }
+const collegiumIcon: Record<string, string> = { merchants: icon('coins'), builders: icon('builders'), shipowners: glyph('sea'), smiths: icon('iron'), bakers: icon('wheat') }
 function annonaCard(view: TradeView) {
   const a = view.slice.annona
   const cost = annonaCost(view.slice, view.people)
@@ -255,7 +293,7 @@ function collegiaCard(view: TradeView) {
     const ready = view.era >= data.minEra && view.stock.coins >= data.cost.coins && view.influence >= data.cost.influence
     return `<div class="col-card ${owned ? 'owned' : ''}"><span class="col-seal">${collegiumIcon[id]}</span><div><h4>${collegiumText[id][0].replace('Collegium de ', '')}</h4><p class="tr-meta">${collegiumText[id][1]}</p></div>
       ${owned ? action(tt.dissolve, 'trade-dissolve', id, { css: 'quiet danger' })
-        : action(tt.found, 'trade-found', id, { disabled: !ready, small: `${icon('coins')}${num(data.cost.coins)} ${icon('laurel')}${data.cost.influence}` })}</div>`
+        : action(tt.found, 'trade-found', id, { disabled: !ready, small: `${icon('coins')}${num(data.cost.coins)} ${icon('influence')}${data.cost.influence}` })}</div>`
   }).join('')}</div></article>`
 }
 function currencyCard(view: TradeView) {
@@ -306,8 +344,13 @@ export function handleTradeAction(view: TradeView, command: string, value = ''):
       case 'trade-lot': return { ...same, lot: Number(value) as Lot }
       case 'trade-draft': {
         const [field, ...rest] = value.split(':')
-        return { ...same, draft: applyDraft(view.draft ?? initialDraft(), field, rest.join(':')) }
+        return { ...same, draft: applyDraft(draftOf(view), field, rest.join(':')) }
       }
+      case 'trade-surplus': {
+        const r = sellSurplus(view.slice, view.stock, surplusKeepOf(view), view.mods, view.facts.marketLevel)
+        return { slice: r.slice, stock: r.stock }
+      }
+      case 'trade-autosell': return { slice: { ...view.slice, autoSell: value === 'on' } }
       case 'trade-buy': case 'trade-sell': {
         const [id, units] = value.split('/')
         const n = (command === 'trade-buy' ? 1 : -1) * Number(units)
@@ -319,7 +362,7 @@ export function handleTradeAction(view: TradeView, command: string, value = ''):
         return { slice: r.slice, stock: r.stock }
       }
       case 'trade-route-create': {
-        const d = view.draft ?? initialDraft()
+        const d = draftOf(view)
         const { to } = draftTarget(view, d)
         if (!to) throw new TradeFault('unreachable')
         return { slice: createRoute(view.slice, { to, kind: d.kind, export: d.export, import: d.import, capacity: d.capacity }, view.facts, view.mods) }

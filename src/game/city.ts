@@ -103,12 +103,16 @@ export function fits(state: State, kind: BuildingKind, plot: Plot, ignore?: numb
 export function nextSlot(state: State, kind: BuildingKind): LayoutSlot | undefined {
   return layout[kind].find(slot => !state.buildings.some(b => b.kind === kind && b.district === slot.district && b.x === slot.x && b.z === slot.z))
 }
+/** Almacén que da un edificio de ese nivel por recurso. El Foro crece con el coste de las obras (1,42^(nivel−1)) y se redondea al final,
+ *  no el factor: antes `Math.round(1,42)` = 1 y el nivel 2 no ampliaba nada. */
+export function storageBonus(kind: BuildingKind, amount: number, level: number) {
+  return Math.round(amount * (kind === 'forum' ? rules.costGrowth ** Math.max(0, level - 1) : level))
+}
 export function storageCaps(state: State) {
   const caps = { ...storage }
   for (const b of state.buildings) {
     const bonus = buildings[b.kind].storage
-    const scale = b.kind === 'forum' ? Math.round(rules.costGrowth ** Math.max(0, b.level - 1)) : b.level
-    if (bonus) for (const r of resources) caps[r] += (bonus[r] ?? 0) * scale
+    if (bonus) for (const r of resources) caps[r] += storageBonus(b.kind, bonus[r] ?? 0, b.level)
   }
   return caps
 }

@@ -6,7 +6,8 @@ import { defaultUnit, factionRoster, units } from '../data/units'
 import type { EquipmentId } from '../data/armory'
 import { equipmentMods } from './armory'
 import type { Stock } from '../data/rules'
-import type { Chronicle, Era, ModKey, Mods, Stance, Terrain, UnitCategory } from './contracts'
+import { factions } from '../data/factions'
+import type { Chronicle, Era, FactionId, ModKey, Mods, Stance, Terrain, UnitCategory } from './contracts'
 import { applyLosses, armyPower, countUnits, type ArmyState, type GeneralInfo, type Units } from './army'
 
 export type Side = { units: Units; morale: number; general?: GeneralInfo; mods?: Mods; name?: string; experience?: Experience; equipment?: readonly EquipmentId[] }
@@ -54,6 +55,8 @@ export type BattleResult = {
   rout?: Rout
 }
 export type BattleSetup = {
+  /** Fuerza enemiga estimada [mín, máx]: la misma cifra que muestran las noticias, la amenaza y la ficha de región. */
+  estimate?: readonly [number, number]
   armyId: string
   enemyName: string
   enemy: Side
@@ -96,7 +99,7 @@ export function triangleMod(own: Units, foe: Units) {
   return weight ? sum / weight : 1
 }
 const moraleMod = (side: Side) => combat.morale.base + combat.morale.slope * clamp(side.morale + (side.mods?.morale ?? 0), 0, 100)
-const generalMod = (side: Side, penalize: boolean) =>
+export const generalMod = (side: Side, penalize: boolean) =>
   side.general ? 1 + side.general.level * combat.general.perLevel + (side.general.bonus ?? 0) : penalize ? combat.noGeneral : 1
 const wallFactor = (walls: number) => 1 + combat.wallDefense.perLevel * Math.min(walls, combat.wallDefense.maxLevels)
 
@@ -270,6 +273,10 @@ export function forceFromStrength(strength: number, comp: Partial<Composition>, 
   return out
 }
 
+/** Fuerza de la flota que defiende una costa a partir de la fuerza terrestre de la región (misma regla en el consejo y en los avisos). */
+export const navalEnemyStrength = (landStrength: number) =>
+  Math.round(clamp(landStrength * combat.navalEnemy.share, combat.navalEnemy.min, combat.navalEnemy.max))
+
 /** Semilla estable por campaña, año, plaza y tipo de combate. No consume tiradas de la interfaz. */
 export function intelligenceSeed(seed: number, year: number, location: string, defense: boolean) {
   let hash = (seed ^ year ^ (defense ? 0x9e3779b9 : 0)) >>> 0
@@ -284,4 +291,12 @@ export function overwhelmingOdds(setup: BattleSetup, player: Side) {
     player, enemy: setup.enemy, tactic, stance, terrain: setup.terrain, walls: setup.walls,
     playerDefends: setup.playerDefends, roll: () => 0,
   }).ratio >= 1))
+}
+
+const defaultMix = { infantry: 0.7, cavalry: 0.2, ranged: 0.1 }
+/** Tropas enemigas para una fuerza dada: las usan el consejo de guerra y la tarjeta de amenaza (mismo número de efectivos). */
+export function enemyUnitsFor(strength: number, faction: FactionId | undefined, era: Era, naval: boolean): Units {
+  const composition: Partial<Composition> = naval ? { naval: 1 } : (faction ? factions[faction]?.mix : undefined) ?? defaultMix
+  const out = forceFromStrength(strength, composition, era, faction)
+  return countUnits(out) === 0 ? forceFromStrength(strength, defaultMix, era) : out
 }

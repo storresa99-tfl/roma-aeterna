@@ -6,12 +6,14 @@ import type { Effects } from '../data/events'
 import { factionList, factionStrength, factions, isActive } from '../data/factions'
 import { isRelevant, landLinks, ord, ownerAt, regions, seaLinks, strengthAt, type Owner } from '../data/regions'
 import { rules } from '../data/rules'
+import { canSack } from './ending'
 import { wt } from '../data/text-world'
 import type { Signal } from './types'
+import { settlementPlan, type SettlementChoice, type SettlementPlan, type Settling, type Truces } from './settlement'
 
 /** Estatus de una región (§9.2). `capital` solo para Roma. Los ids coinciden con los de subjects.ts. */
 export type Status = 'independent' | 'ally' | 'province' | 'colony' | 'municipium' | 'capital'
-export type RegionState = { owner: Owner; status: Status; strength: number }
+export type RegionState = { owner: Owner; status: Status; strength: number; /** Lealtad inicial al entrar como ciudad sometida (la fija la salida elegida tras vencer). */ loyalty?: number }
 export type ForeignArmy = {
   id: number
   faction: FactionId
@@ -36,8 +38,14 @@ export type WorldState = {
   /** Último año en que cada potencia avisó de su malestar (para no repetirse). */
   warned: Partial<Record<FactionId, number>>
   campaignNews?: Chronicle[]
+  /** Plazas vencidas a la espera de decidir su destino (provincia, cliente, saqueo…). */
+  settling?: Settling[]
+  /** Ordinal del año (`ord`) hasta el que cada potencia vencida no te ataca (clientes y rehenes). */
+  truce?: Truces
   lostProvinces?: RegionId[]
   scouted?: RegionId[]
+  /** Año en que Roma sobrevivió a su primer saqueo (red de seguridad de las primeras eras; ver `safetyNet`). */
+  sacked?: number
 }
 /** Lo que el motor aporta a la IA (los sistemas dueños de esos datos están fuera de este módulo). */
 export type WorldFacts = {
@@ -51,6 +59,8 @@ export type WorldFacts = {
   garrisons?: Partial<Record<RegionId, number>>
   /** 0 Plebeyo · 1 Senador · 2 César. */
   difficulty?: 0 | 1 | 2
+  /** Exploración propia (mod `scouting`): fija el margen de la fuerza estimada que cuentan las noticias. */
+  scouting?: number
 }
 export type WorldOutcome = YearOutcome<WorldState> & { lost: RegionId[]; spawned: ForeignArmy[]; arrived: ForeignArmy[] }
 
@@ -143,22 +153,49 @@ const newArmy = (world: WorldState, faction: FactionId, strength: number, at: Re
 }
 
 /** El jugador se hace con una región (conquista o diplomacia). Devuelve un mundo nuevo. */
-export function claimRegion(world: WorldState, id: RegionId, status: Status = 'province'): WorldState {
+export function claimRegion(world: WorldState, id: RegionId, status: Status = 'province', loyalty?: number): WorldState {
   const next = structuredClone(world)
-  next.regions[id] = { ...next.regions[id], owner: 'rome', status: id === 'roma' ? 'capital' : status }
+  next.regions[id] = { ...next.regions[id], owner: 'rome', status: id === 'roma' ? 'capital' : status, ...(loyalty !== undefined ? { loyalty } : {}) }
+  if (next.settling) next.settling = next.settling.filter(item => item.region !== id)
   if (next.lostProvinces) next.lostProvinces = next.lostProvinces.filter(region => region !== id)
   next.armies = next.armies.filter(a => a.at !== id || a.target === null)
   return next
 }
+/** Una plaza vencida espera la decisión del jugador. */
+export function queueSettlement(world: WorldState, item: Settling): WorldState {
+  if (world.regions[item.region].owner === 'rome') return world
+  return { ...world, settling: [...(world.settling ?? []).filter(s => s.region !== item.region), item] }
+}
+/** Aplica la salida elegida a una plaza en espera. Devuelve el mundo nuevo y el plan (botín, gloria…) para que el sistema lo cobre. */
+export function settleRegion(world: WorldState, region: RegionId, choice: SettlementChoice, year: number): { world: WorldState; plan: SettlementPlan } | undefined {
+  const item = world.settling?.find(s => s.region === region)
+  if (!item || world.regions[region].owner === 'rome') return undefined
+  const st = world.regions[region]
+  const plan = settlementPlan(choice, st.strength)
+  let next: WorldState
+  if (plan.held) next = claimRegion(world, region, plan.status, plan.startLoyalty)
+  else {
+    next = structuredClone(world)
+    const owner = st.owner
+    next.regions[region] = { ...st, owner: plan.becomesFree ? 'free' : owner, status: 'independent', strength: Math.max(1, Math.round(st.strength * plan.strengthFactor)) }
+    next.armies = next.armies.filter(a => a.at !== region || a.target !== null)
+    if (plan.truceYears && owner !== 'free' && owner !== 'rome') next.truce = { ...(next.truce ?? {}), [owner]: ord(year) + plan.truceYears }
+  }
+  next.settling = (next.settling ?? []).filter(s => s.region !== region)
+  return { world: next, plan }
+}
 export const setStatus = (world: WorldState, id: RegionId, status: Status): WorldState =>
   ({ ...world, regions: { ...world.regions, [id]: { ...world.regions[id], status } } })
 /** Resultado de un combate contra un ejército extranjero, calculado por el sistema de combate. */
-export function resolveBattle(world: WorldState, armyId: number, result: 'won' | 'lost'): WorldState {
+export function resolveBattle(world: WorldState, armyId: number, result: 'won' | 'lost', year?: number): WorldState {
   const army = world.armies.find(a => a.id === armyId)
   if (!army) return world
   const next = structuredClone(world)
   next.armies = next.armies.filter(a => a.id !== armyId)
-  if (result === 'lost' && army.target && army.at === army.target) takeRegion(next, army)
+  if (result === 'lost' && army.target && army.at === army.target) {
+    if (army.at === 'roma' && year !== undefined && canSack(year, next.sacked !== undefined)) next.sacked = year
+    else takeRegion(next, army)
+  }
   return next
 }
 export function recordProvinceLoss(world: WorldState, id: RegionId): RegionId[] {
@@ -180,6 +217,9 @@ export function applyWorldEffects(world: WorldState, fx: Effects, year: number, 
   for (const s of fx.spawn ?? []) newArmy(next, s.faction, s.strength * worldRules.difficulty[difficulty].strength, s.at, year, s.target ?? null, true, s.name)
   return next
 }
+
+/** Margen de error de la estimación según la exploración propia (misma fórmula en mapa, amenazas, noticias y consejo de guerra). */
+export const estimateErrorFor = (scouting = 0) => clamp(worldRules.estimateError * (1 - clamp(scouting, 0, 0.8)), 0.05, 1)
 
 /** Fuerza aproximada que ven tus exploradores (§8.1): ±30 % por omisión; menos con tecnología (`error` menor). */
 export function strengthEstimate(strength: number, error: number = worldRules.estimateError): readonly [lo: number, hi: number] {
@@ -240,7 +280,13 @@ export function resolveWorldYear(ctx: YearContext, previous: WorldState, facts: 
       const garrison = facts.garrisons?.[a.target] ?? facts.armyPower * 0.4
       const defense = garrison * (1 + (ctx.mods.cityDefense ?? 0) + (ctx.mods.defense ?? 0)) * rules.terrain[regions[a.target].terrain] * (0.85 + 0.3 * roll())
       const place = regions[a.target].name
-      if (a.strength > defense) {
+      if (a.strength > defense && a.target === 'roma' && canSack(year, world.sacked !== undefined)) {
+        // Red de seguridad: Roma es saqueada pero resiste (la pérdida de tropas y población la aplica el sistema world).
+        world.sacked = year
+        world.armies = world.armies.filter(x => x.id !== a.id)
+        raise('hostileArmy')
+        chronicle.push({ text: wt.ai.sacked(name(a.faction)), tone: 'bad' })
+      } else if (a.strength > defense) {
         takeRegion(world, a)
         lost.push(a.target)
         raise('hostileArmy')
@@ -272,6 +318,7 @@ export function resolveWorldYear(ctx: YearContext, previous: WorldState, facts: 
   for (const f of factionList) {
     if (spawned.length >= rules.maxSpawnsPerYear) break
     if (!held.length || !isActive(f.id, year) || world.armies.some(a => a.faction === f.id && !a.event)) continue
+    if ((world.truce?.[f.id] ?? -Infinity) > ord(year)) continue
     const attitude = facts.attitude[f.id] ?? 0
     if (attitude >= rules.friendly) continue
     const origins = regionIds.filter(id => world.regions[id].owner !== 'rome' && (world.regions[id].owner === f.id || (f.nomad && f.home.includes(id))))
@@ -291,7 +338,7 @@ export function resolveWorldYear(ctx: YearContext, previous: WorldState, facts: 
     const army = newArmy(world, f.id, strength, best.origin, year, best.target, false)
     spawned.push(army)
     raise('hostileArmy')
-    chronicle.push({ text: wt.ai.depart(f.name, regions[best.target].name, Math.round(army.strength / 10) * 10 || army.strength), tone: 'bad' })
+    chronicle.push({ text: wt.ai.depart(f.name, regions[best.target].name, ...strengthEstimate(army.strength, estimateErrorFor(facts.scouting))), tone: 'bad' })
   }
 
   // 5. Avisos: una potencia marítima que ve tu flota junto a sus costas lo comunica (como mucho uno al año).
@@ -316,6 +363,7 @@ export function knownRegions(world: WorldState, contacts: readonly RegionId[] = 
 }
 
 export function validateWorld(world: WorldState): string[] {
+  if (world.sacked !== undefined && !Number.isInteger(world.sacked)) return ['Año de saqueo inválido']
   if (world.lostProvinces !== undefined && (!Array.isArray(world.lostProvinces) ||
     new Set(world.lostProvinces).size !== world.lostProvinces.length ||
     world.lostProvinces.some(id => id === 'roma' || !regionIds.includes(id)))) return ['Historial de provincias inválido']
@@ -324,6 +372,10 @@ export function validateWorld(world: WorldState): string[] {
     return ['Crónica de campaña inválida']
   if (world.scouted !== undefined && (!Array.isArray(world.scouted) || world.scouted.some(id => !regionIds.includes(id)) ||
       new Set(world.scouted).size !== world.scouted.length)) return ['Regiones exploradas inválidas']
+  if (world.settling !== undefined && (!Array.isArray(world.settling) || world.settling.some(item => !item || !regionIds.includes(item.region) || !Number.isFinite(item.year))))
+    return ['Plazas por decidir inválidas']
+  if (world.truce !== undefined && (typeof world.truce !== 'object' || world.truce === null || Object.values(world.truce).some(n => !Number.isFinite(n))))
+    return ['Treguas inválidas']
   const problems: string[] = []
   const known = new Set<string>(regionIds)
   for (const id of regionIds) {
