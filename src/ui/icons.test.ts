@@ -48,7 +48,7 @@ describe('iconos', () => {
   })
 
   it('un concepto, un icono: bloqueado, quitar, año siguiente, hitos y contadores no comparten dibujo', () => {
-    expect(src('ui/panels.ts')).toMatch(/lock-badge">\$\{icon\('lock'\)\}/)
+    expect(src('ui/headquarters.ts')).toMatch(/icon\(e\.status === 'locked' \? 'lock' : 'build'\)/)
     expect(src('main.ts')).toMatch(/end-turn', 'nextYear'\)/)
     expect(src('ui/research-panel.ts')).toMatch(/research-dequeue', id, 'quiet', 'trash'\)/)
     expect(src('ui/research-panel.ts')).toMatch(/research-queue', tech.id, 'primary', 'research'\)/)

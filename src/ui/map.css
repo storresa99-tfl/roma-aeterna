@@ -71,8 +71,18 @@
 /* Con pintura base (public/art/map/world.webp) el vector decorativo se oculta: quedan los territorios, las fichas y la ficha */
 .map .map-art { display: none; pointer-events: none; }
 .map.map-painted .map-art { display: inline; }
-.map.map-painted :is(.map-sea, .map-shallow, .map-waves, .map-ground, .map-inner, .map-deserts, .map-deltas, .map-fertile, .map-ranges, .map-desertdots, .map-lakes,
-  .map-river, .map-coast, .map-trees, .map-peaks, .map-seanames, .map-rangenames, .map-rivernames) { display: none !important; }
+.map.map-painted :is(.map-sea, .map-shallow, .map-waves, .map-ground, .map-inner, .map-deserts, .map-deltas, .map-fertile, .map-ranges, .map-desertdots,
+  .map-trees, .map-peaks, .map-seanames, .map-rangenames, .map-rivernames) { display: none !important; }
+/* Costas, lagos y ríos siguen siendo vector sobre la pintura: la base (2048 px para 1000 unidades) se ve borrosa en un móvil de 3×, el trazo no.
+   Grosor en píxeles de pantalla (--inv = 1/zoom, ver paint() en map-view.ts) y tinta suave para que encaje con el gouache. */
+.map.map-painted .map-coast { stroke: #5b4326; stroke-width: calc(var(--inv, 1) * 1.1); opacity: .62; }
+.map.map-painted .map-lakes { fill: none; stroke: #4f7f8c; stroke-width: calc(var(--inv, 1) * .9); opacity: .7; }
+.map.map-painted .map-river { opacity: .72; }
+.map.map-painted .map-river.r0 { stroke-width: calc(var(--inv, 1) * .8); opacity: .6; }
+.map.map-painted .map-river.r1 { stroke-width: calc(var(--inv, 1) * 1.2); }
+.map.map-painted .map-river.r2 { stroke-width: calc(var(--inv, 1) * 1.7); }
+.map.map-painted.map-far .map-river.r0 { display: none; }
+.map.map-painted.map-gesture :is(.map-coast, .map-lakes, .map-river) { visibility: hidden; }
 
 /* Territorios: lavado radial suave del color del dueño (degradado por región), recortado a la tierra; zonas de toque invisibles */
 .map .map-cell { fill: transparent; stroke: none; cursor: pointer; }
@@ -288,3 +298,4 @@
 .sheet-tip:has(+ .sheet-content.map) .tip-card img, .sheet-tip:has(+ .sheet-content.map) .tip-card strong { display: none; }
 .sheet-tip:has(+ .sheet-content.map) .tip-card p { grid-column: 1; font-size: .8125rem; line-height: 1.3; }
 .sheet-tip:has(+ .sheet-content.map) .tip-card button { grid-column: 2; grid-row: 1; justify-self: end; padding: 0 var(--s-3); }
+

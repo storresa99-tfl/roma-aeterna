@@ -1113,6 +1113,8 @@ Les referències d’equipament, vestits i retrats són indicacions de direcció
 
 **Un sol original de 4096 × 2876 px.** El tall de la imatge en 4 × 4 és tècnic i es fa després, a partir d’aquesta única pintura.
 
+> **Actualització 11/12/2026:** el Gemini no arriba a 4096 px d’una sola vegada. El pla vigent són 9 làmines regionals de ~2048 px que es cusen amb `scripts/map-stitch.mjs`; l’encàrrec exacte, les caixes i el pipeline són a `docs/MAPA-ALTA-RESOLUCIO.md`. El prompt d’aquí sota queda com a referència d’estil.
+
 > Ilustración editorial de la Roma antigua pintada a mano con gouache opaco sobre papel crema de grano fino. Pinceladas visibles, bordes dibujados suaves y siluetas legibles a tamaño móvil. Luz natural cálida, sombras mates, tonos de terracota, piedra caliza, oliva, pergamino y rojo romano #a3262a como acento contenido. Respeta las referencias pintadas del juego y las siluetas históricas disponibles. Evita fotorrealismo, render 3D, contorno negro digital, texto y elementos modernos.
 >
 > Usa la imagen world.webp adjunta como plantilla rígida: conserva exactamente encuadre, proyección, escala, contornos de costa y posiciones de islas, ríos, montañas y desiertos. Genera una sola imagen de 4096 × 2876 px. Añade detalle local sin desplazar elementos. No pintes nombres, ciudades, fronteras, cuadrícula, rosa de los vientos ni margen. Verifica la superposición con el original antes de aprobar el mapa.

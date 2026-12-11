@@ -35,7 +35,7 @@ export const tutorialSteps: TutorialStep[] = [
   },
   {
     id: 'build', target: ['.dock-nav [data-action="catalog"]'], title: 'Construir',
-    text: 'Empieza con una cantera. También puedes tocar un edificio de la ciudad para mejorarlo.',
+    text: 'Aquí está la lista de obras: cada edificio muestra su nivel, su coste y los requisitos que le faltan. Empieza con una cantera.',
   },
   {
     id: 'taxes', target: ['.resource[data-value="happiness"]'], title: 'Impuestos y felicidad',

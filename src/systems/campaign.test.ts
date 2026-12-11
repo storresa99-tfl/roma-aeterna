@@ -69,7 +69,7 @@ describe('sistema campaign', () => {
 
   it('cobra los hitos cumplidos con su recompensa y lo anota en el diario', () => {
     let state = at(-700)
-    state = { ...state, buildings: [...state.buildings, ...state.buildings.slice(0, 4).map((b, i) => ({ ...b, id: 100 + i }))] }
+    state = { ...state, buildings: [...state.buildings, ...state.buildings.slice(0, 5).map((b, i) => ({ ...b, id: 100 + i }))] }
     state = own(state, 'latium', 'sabina')
     expect(goalViews(state).find(g => g.def.id === 'found-city')!.ready).toBe(true)
     const before = { glory: state.glory, influence: state.influence }

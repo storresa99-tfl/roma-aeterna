@@ -6,7 +6,7 @@ export const handbook = [
   ['Fides', 'Reputación de Roma como aliada. Respetar los acuerdos la protege. Romper pactos perjudica la Fides y complica futuras negociaciones.'],
   ['Cultura', 'La ciudad, el Foro y el consumo de lujos generan cultura. Al subir de nivel aumenta la capacidad para gobernar provincias. El marcador indica progreso hacia el siguiente nivel.'],
   ['Moral', 'Disposición de un ejército a combatir. Las victorias la suben. Las derrotas, las bajas y la falta de suministros la reducen. La moral modifica la fuerza en batalla.'],
-  ['Obras', 'Construye desde el catálogo y toca un edificio de la ciudad o la lista de Ciudad para mejorarlo. El Foro limita niveles y copias.'],
+  ['Obras', 'En Construir ves todos los edificios con su nivel, lo que cuesta subirlos y qué necesitan antes (por ejemplo, «Foro 3»). Verde es cumplido; rojo, lo que falta. El Foro marca el nivel máximo del resto.'],
   ['Abastecimiento', 'Amplía el Granero para guardar trigo y el Foro para los demás recursos. Vende excedentes en Comercio. Puedes ajustar la recaudación en Ciudad → Impuestos.'],
   ['Campaña', 'Abre una región en el Mapa, toca Atacar y elige una fuerza. El informe muestra puntos de ataque estimados. Una victoria otorga gloria y botín y pone la región bajo control de Roma.'],
 ] as const

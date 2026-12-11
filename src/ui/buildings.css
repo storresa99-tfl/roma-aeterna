@@ -1,9 +1,88 @@
-/* Catálogo agrupado (Economía, Militar, Cívico) y avisos de edificio que falta. */
-.catalog-group { display: grid; gap: .6rem; margin-top: 1.1rem; }
-.catalog-group-head { display: grid; gap: .1rem; border-bottom: 1px solid var(--line-gold, #dcc58e); padding-bottom: .3rem; }
-.catalog-group-head h3 { margin: 0; font-size: 1.05rem; color: var(--red-ink, #a3262a); }
-.catalog-group-head p { margin: 0; font-size: .8125rem; color: var(--muted, #6b6259); }
-.catalog .item-unlocks { margin: 0; font-size: .8125rem; line-height: 1.3; color: var(--muted, #6b6259); }
-.catalog .item-unlocks strong { color: var(--ink, #2a2320); }
+/* «Construir» como el edificio principal de Guerras Tribales: una lista, nivel actual, coste del siguiente y requisitos en chips. */
+.hq, .window {
+  --w-gold: var(--gold, #cba44c);
+  --hq-ok: var(--good, #2f6b2f); --hq-ok-bg: var(--good-bg, #e6f0dc);
+  --hq-no: var(--bad, #882f27); --hq-no-bg: var(--bad-bg, #f6e1dd);
+}
+.hq { display: grid; gap: .9rem; min-width: 0; }
+.hq svg { --ic: var(--ic-md); }
+.hq h3 { margin: 0; }
+
+/* cola de obras, arriba como en el edificio principal */
+.hq-queue { display: grid; gap: .35rem; padding: .7rem .8rem; border: 1px solid var(--line); border-top: 2px solid var(--w-gold); border-radius: var(--r-md, .75rem); background: var(--surface); }
+.hq-queue header { display: flex; align-items: center; justify-content: space-between; gap: .6rem; flex-wrap: wrap; }
+.hq-queue h3 { display: flex; align-items: center; gap: .4rem; font-size: 1.05rem; color: var(--red-ink, #a3262a); }
+.hq-free { font-size: .875rem; font-weight: 650; color: var(--muted); font-variant-numeric: tabular-nums; }
+.hq-queue .work-row { width: 100%; min-height: 44px; justify-content: flex-start; text-align: left; }
+.hq-empty { margin: 0; font-size: .875rem; color: var(--muted); }
+
+/* la lista */
+.hq-list { display: grid; gap: .7rem; }
+.hq-row {
+  display: grid; gap: .55rem; padding: .75rem; min-width: 0;
+  border: 1px solid var(--line); border-radius: var(--r-md, .75rem); background: var(--surface); box-shadow: var(--shadow-1);
+}
+.hq-row.locked { background: var(--subtle); border-style: dashed; }
+.hq-row.locked .hq-thumb .art { filter: grayscale(.9) brightness(.8); }
+.hq-row.max .hq-thumb .art, .hq-row.busy .hq-thumb .art { filter: saturate(.85); }
+.hq-head { display: grid; grid-template-columns: 6rem minmax(0, 1fr); gap: .7rem; align-items: center; }
+.hq-thumb { position: relative; aspect-ratio: 360 / 200; border: 1px solid var(--line-gold, #dcc58e); border-radius: .4rem; overflow: hidden; background: var(--subtle); }
+.hq-thumb .art { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.hq-title { display: grid; gap: .15rem; min-width: 0; justify-items: start; }
+.hq-title h3 { font-size: 1.15rem; line-height: 1.15; color: var(--red-ink, #a3262a); overflow-wrap: anywhere; }
+.hq-level {
+  display: inline-flex; align-items: center; padding: .1rem .6rem; border-radius: 999px; white-space: nowrap;
+  font-size: .875rem; font-weight: 700; color: #fff; background: var(--w-red, var(--red, #a3262a)); font-variant-numeric: tabular-nums;
+}
+.hq-title small { font-size: .8125rem; color: var(--muted); }
+.hq-text { margin: 0; font-size: .875rem; line-height: 1.3; color: var(--muted); }
+
+/* requisitos: «Foro 3 ✓» / «Cuartel 2 ✗» */
+.reqs { display: flex; flex-wrap: wrap; gap: .35rem; margin: 0; padding: 0; list-style: none; }
+.req {
+  display: inline-flex; align-items: center; gap: .3rem; min-height: 1.9rem; padding: .15rem .6rem; max-width: 100%;
+  border-radius: 999px; border: 1px solid; font-size: .875rem; font-weight: 650; line-height: 1.15; font-variant-numeric: tabular-nums;
+}
+.req.ok { color: var(--hq-ok); background: var(--hq-ok-bg); border-color: color-mix(in srgb, var(--hq-ok) 40%, transparent); }
+.req.no { color: var(--hq-no); background: var(--hq-no-bg); border-color: color-mix(in srgb, var(--hq-no) 45%, transparent); }
+.req-mark { font-weight: 800; }
+.req-missing { display: flex; align-items: flex-start; gap: .35rem; margin: 0; font-size: .8125rem; font-weight: 600; color: var(--hq-no); }
+.req-missing svg { --ic: var(--ic-sm); flex: none; margin-top: .1rem; }
+
+/* costes */
+.hq-cost, .hq .chips, .window .chips { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .9rem; }
+.hq-cost .chips { gap: .3rem .8rem; }
+.hq .chip {
+  display: inline-flex; align-items: center; gap: .3rem; min-height: 1.75rem;
+  color: var(--ink); font-variant-numeric: tabular-nums; line-height: 1.1;
+}
+.hq .chip-icon { display: grid; place-items: center; width: 1.5rem; height: 1.5rem; color: var(--w-red, var(--red)); }
+.hq .chip-icon svg { --ic: var(--ic-md); }
+.hq .chip b { font-weight: 700; font-size: .95rem; }
+.hq .chip small { font-size: .8125rem; font-weight: 600; color: var(--muted); }
+.hq .chip.ok small { color: var(--hq-ok); }
+.hq .chip.short, .hq .chip.short small { color: var(--hq-no); }
+
+/* acciones y estados */
+.hq-row > button { width: 100%; min-height: 44px; }
+.hq .place-button {
+  color: #fff; font-weight: 700; letter-spacing: .03em;
+  background: linear-gradient(var(--red-hover, #b5302f), var(--red, #a3262a)) padding-box, var(--gilt) border-box; border: 1px solid transparent; border-radius: var(--r-sm, .5rem);
+}
+.hq .place-button svg { color: currentColor; }
+.hq .place-button:disabled { background: var(--subtle); color: var(--muted); border: 1px solid var(--line); box-shadow: none; opacity: 1; }
+.hq-row .blocked { margin: 0; font-size: .8125rem; font-weight: 600; color: var(--hq-no); }
+.hq-state { display: flex; align-items: center; gap: .4rem; margin: 0; font-weight: 650; color: var(--muted); }
+.hq-state.done { color: var(--hq-ok); }
+.hq-note { margin: 0; font-size: .8125rem; color: var(--muted); text-align: center; }
+
+/* ficha del edificio */
+.window .effects { display: grid; gap: .4rem; padding: .6rem .8rem; border: 1px solid var(--line); border-radius: var(--r-md, .75rem); background: var(--surface); }
+.window .effects .item-unlocks, .item-unlocks { margin: 0; font-size: .875rem; line-height: 1.3; color: var(--muted); }
+.window .upgrade-card .reqs { margin: 0; }
+.window .upgrade-card .chip.short, .window .upgrade-card .chip.short small { color: var(--hq-no); }
+.window .upgrade-card .chip.ok small { color: var(--hq-ok); }
+
 .building-gate { display: grid; gap: .5rem; margin-bottom: .75rem; }
 .building-gate p { margin: 0; }
+@media (max-width: 340px) { .hq-head { grid-template-columns: 4.6rem minmax(0, 1fr); } }

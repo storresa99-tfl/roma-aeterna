@@ -41,7 +41,8 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'map-tiles-'))
 // sips no escribe WEBP: se convierte a PNG una vez (también sirve para que lea cualquier formato de entrada).
 const base = path.join(tmp, 'base.png')
 sips('-s', 'format', 'png', input, '--out', base)
-// sips falla en silencio (devuelve la imagen entera) si el recorte toca el borde derecho/inferior: se añaden 2 px de relleno por esos lados.
+// sips falla en silencio si el recorte toca el borde derecho/inferior y trata un desplazamiento 0 como «centrado» (la tesela t0-0 salía del centro del mapa):
+// se añade 1 px de relleno por cada lado (sips lo reparte por igual) y todos los desplazamientos van +1, así ninguno es 0 ni llega al borde.
 const padded = path.join(tmp, 'padded.png')
 sips('--padToHeightWidth', String(h + 2), String(w + 2), '--padColor', 'FFFFFF', base, '--out', padded)
 const tw = Math.floor(w / cols), th = Math.floor(h / rows)
@@ -49,7 +50,7 @@ for (let r = 0; r < rows; r++) {
   for (let c = 0; c < cols; c++) {
     const cw = c === cols - 1 ? w - tw * c : tw, ch = r === rows - 1 ? h - th * r : th
     const piece = path.join(tmp, `t${c}-${r}.png`)
-    sips('--cropToHeightWidth', String(ch), String(cw), '--cropOffset', String(th * r), String(tw * c), padded, '--out', piece)
+    sips('--cropToHeightWidth', String(ch), String(cw), '--cropOffset', String(th * r + 1), String(tw * c + 1), padded, '--out', piece)
     const got = sips('-g', 'pixelWidth', '-g', 'pixelHeight', piece)
     if (+/pixelWidth: (\d+)/.exec(got)[1] !== cw || +/pixelHeight: (\d+)/.exec(got)[1] !== ch) throw new Error(`Tesela ${c}-${r} con tamaño inesperado: ${got.replace(/\s+/g, ' ')}`)
     const target = path.join(out, `t${c}-${r}.${ext}`)

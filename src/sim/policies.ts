@@ -1,7 +1,7 @@
 // Tres políticas sencillas para jugar campañas enteras: constructor, belicista y equilibrada.
 // Cada política decide con lo que vería un jugador (almacén, economía, informe de exploradores) y actúa con las mismas funciones del juego.
 import { buildings, type BuildingKind } from '../data/buildings'
-import { buildingMaintenance, forumLevel, requirements, workError } from '../game/city'
+import { buildingMaintenance, cost, forumLevel, requirements, workError } from '../game/city'
 import { economy, morale } from '../game/year'
 import { campaignUnit, distance, heldRegions, worldRules } from '../game/world'
 import { factionList, factionStrength, isActive } from '../data/factions'
@@ -109,12 +109,15 @@ export function planWorks(sim: Sim, policy: Policy) {
     const forumNeeds = new Set<string>(requirements(s, forumLevel(s) + 1).buildings.filter(b => !b.met).map(b => b.kind))
     type Candidate = { score: number; run: () => boolean }
     const list: Candidate[] = []
+    // Sin cantera no hay piedra: mientras no exista, ninguna otra obra puede gastar la piedra que cuesta levantarla (el jugador, guiado por el tutorial, empieza por ella).
+    const quarryStone = s.buildings.some(b => b.kind === 'quarry') ? 0 : cost('quarry', 1).stone
+    const keepsQuarry = (kind: BuildingKind, level: number) => kind === 'quarry' || s.stock.stone - cost(kind, level, s).stone >= quarryStone
     for (const kind of buildKinds) {
       if (kind === 'forum') continue
-      if (!workError(s, kind, 1)) list.push({ score: workScore(sim, policy, kind, 1, eco), run: () => sim.act({ kind: 'build', building: kind as Exclude<BuildingKind, 'forum'> }) })
+      if (keepsQuarry(kind, 1) && !workError(s, kind, 1)) list.push({ score: workScore(sim, policy, kind, 1, eco), run: () => sim.act({ kind: 'build', building: kind as Exclude<BuildingKind, 'forum'> }) })
     }
     for (const b of s.buildings) {
-      if (b.level < 1 || workError(s, b.kind, b.level + 1, b)) continue
+      if (b.level < 1 || !keepsQuarry(b.kind, b.level + 1) || workError(s, b.kind, b.level + 1, b)) continue
       const extra = buildingMaintenance(b.kind, b.level + 1) - buildingMaintenance(b.kind, b.level)
       const score = Math.max(workScore(sim, policy, b.kind, b.level + 1, eco), forumNeeds.has(b.kind) ? 10 : 0) - (flow - extra < 4 && b.kind !== 'forum' ? 5 : 0)
       list.push({ score, run: () => sim.act({ kind: 'upgrade', id: b.id }) })

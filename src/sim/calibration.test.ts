@@ -44,7 +44,7 @@ describe('«Avanzar ▸▸» que se para al poder actuar', () => {
   it('pide la pausa solo cuando antes no se podía construir y ahora sí', () => {
     let state = startGame(3)
     expect(workAvailable(state)).toBe(true)
-    state = dispatch(dispatch(state, { kind: 'build', building: 'quarry' }), { kind: 'build', building: 'house' })
+    state = dispatch(dispatch(state, { kind: 'build', building: 'quarry' }), { kind: 'build', building: 'academy' })
     expect(workAvailable(state)).toBe(false)
     const next = advanceYear(state)
     const report = next.journal.at(-1)!

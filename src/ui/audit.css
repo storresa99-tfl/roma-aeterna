@@ -28,10 +28,7 @@
 .sheet .tab-bar .primary { color: #fff; }
 [data-theme="dark"] .sheet-header h2 { color: #f4a8a0; }
 
-.catalog-next, .handbook { display: grid; gap: .55rem; }
-.catalog .item-text { display: block; overflow: visible; -webkit-line-clamp: unset; white-space: normal; }
-.catalog .catalog-item .item-body { grid-template-rows: auto; }
-.window .stat-cell small { overflow: visible; white-space: normal; overflow-wrap: anywhere; hyphens: auto; }
+.handbook { display: grid; gap: .55rem; }
 .city-buildings { display: grid; }
 .city-buildings summary { min-height: 44px; align-content: center; cursor: pointer; }
 .city-buildings button { margin: .2rem .25rem .2rem 0; }

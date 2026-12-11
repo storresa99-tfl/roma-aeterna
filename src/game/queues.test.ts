@@ -13,7 +13,7 @@ describe('colas de obras y reclutamiento', () => {
     state.stock = storageCaps(state)
     state = dispatch(state, { kind: 'build', building: 'quarry' })
     state = dispatch(state, { kind: 'build', building: 'granary' })
-    state = dispatch(state, { kind: 'build', building: 'house' })
+    state = dispatch(state, { kind: 'build', building: 'academy' })
     state = dispatch(state, { kind: 'upgrade', id: state.buildings[1].id })
     const [active, , first, second] = state.works
     expect(activeWorkCount(state)).toBe(2)

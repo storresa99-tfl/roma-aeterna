@@ -1,4 +1,5 @@
 // Textos del catálogo «Construir»: grupos, qué desbloquea cada edificio y avisos de requisitos.
+import type { ModKey } from '../game/contracts'
 import type { BuildingGroup, BuildingKind } from './buildings'
 
 export const groupText: Record<Exclude<BuildingGroup, 'basic'>, readonly [title: string, note: string]> = {
@@ -28,6 +29,15 @@ export const unlockText: Record<BuildingKind, string> = {
   statue: 'Abre el reclutamiento de héroes; cada dos niveles cabe un héroe más en servicio.',
   baths: 'Da felicidad y frena las plagas.',
   aqueduct: 'Acelera el crecimiento de la población y frena las plagas; abre las Termas.',
+}
+
+/** Efectos globales por nivel (`perLevel`): nombre y si se muestran como porcentaje o como cifra suelta. */
+export const effectText: Partial<Record<ModKey, readonly [label: string, kind: 'pct' | 'flat']>> = {
+  tradeIncome: ['Ingresos del comercio', 'pct'], tradeRisk: ['Riesgo del comercio', 'pct'],
+  armySize: ['Tamaño del ejército', 'pct'], recruitCost: ['Coste de reclutar', 'pct'],
+  'attack.infantry': ['Ataque de la infantería', 'pct'], 'attack.ranged': ['Ataque a distancia', 'pct'], 'attack.cavalry': ['Ataque de la caballería', 'pct'],
+  defense: ['Defensa de las tropas', 'pct'], influence: ['Influencia al año', 'flat'], diplomacy: ['Diplomacia', 'pct'],
+  culture: ['Cultura', 'pct'], happiness: ['Felicidad', 'flat'], morale: ['Moral', 'flat'], growth: ['Crecimiento de la población', 'pct'], plague: ['Plagas', 'pct'],
 }
 
 export const gateText = {

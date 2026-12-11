@@ -284,7 +284,7 @@ function renderSheet() {
     more: [sectionText.more, moreGrid],
     soon: [sections[value]?.label ?? sectionText.soon, () => soonPanel(value)],
     queues: ['Colas', () => queuesPanel(state)],
-    catalog: [t.buildings, () => catalog(state, value)],
+    catalog: [t.build, () => catalog(state, value)],
     howto: [tutorialUi.howto, () => `<section class="handbook">${handbookSystems.map(([glyph, title, detail]) => `<article class="card"><h3>${icon(glyph)}${title}</h3><p>${detail}</p></article>`).join('')}${handbook.map(([title, detail]) =>
       `<article class="card"><h3>${title}</h3><p>${detail}</p></article>`).join('')}${btn('Repetir el tutorial guiado', 'replay-tutorial', '', 'quiet', 'replay')}</section>`],
     building: [t.details, () => buildingPanel(state, Number(value), confirm)],

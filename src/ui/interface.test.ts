@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import '../systems'
 import { dispatch, startGame, storageCaps } from '../game/city'
 import { calendarHtml, resourcesHtml } from './header'
-import { catalog, sortCatalog } from './panels'
+import { catalog } from './panels'
 import { queueBar, queueLines } from './queues'
 import { honoursHtml } from './campaign-chip'
 import { techIds } from '../data/techs'
@@ -57,30 +57,28 @@ describe('barra de colas', () => {
   })
 })
 
-describe('catálogo de edificios', () => {
-  it('ordena lo construible primero y lo bloqueado al final, con el foco arriba', () => {
-    const items = [
-      { kind: 'a', state: 'locked' as const }, { kind: 'b', state: 'ready' as const }, { kind: 'c', state: 'maxed' as const },
-      { kind: 'd', state: 'poor' as const }, { kind: 'e', state: 'ready' as const },
-    ]
-    expect(sortCatalog(items).map(i => i.kind)).toEqual(['b', 'e', 'd', 'c', 'a'])
-    expect(sortCatalog(items, 'a').map(i => i.kind)[0]).toBe('a')
-  })
-  it('«Bloqueado» y «Máximo de copias» son estados distintos', () => {
+describe('lista de obras (estilo edificio principal)', () => {
+  it('una sola lista con todos los edificios, sin grupos, y cada fila con su estado', () => {
     const state = startGame(9)
     state.stock = storageCaps(state)
     const html = catalog(state)
+    expect(html).not.toContain('catalog-group')
+    const kinds = [...html.matchAll(/data-kind="(\w+)"/g)].map(m => m[1])
+    expect(new Set(kinds).size).toBe(kinds.length)
+    expect(kinds).toHaveLength(19)
     const states = [...html.matchAll(/data-state="(\w+)"/g)].map(m => m[1])
     expect(states).toContain('ready')
     expect(states).toContain('locked')
-    // dentro de cada grupo no aparece un «ready» después de un «locked»
-    for (const group of html.split('class="catalog-group"').slice(1)) {
-      const order = [...group.matchAll(/data-state="(\w+)"/g)].map(m => m[1])
-      expect(order.lastIndexOf('ready')).toBeLessThan(order.indexOf('locked') === -1 ? Infinity : order.indexOf('locked'))
+  })
+  it('sin parcelas, huellas, copias, «Consultar el Foro» ni «Gestión»', () => {
+    const state = startGame(9)
+    state.stock = storageCaps(state)
+    for (const html of [catalog(state), catalog({ ...state, year: -60 })]) {
+      for (const word of [/solar/i, /parcela/i, /\d×\d/, /copias?\b/i, /Consultar el Foro/, /Gestión/, /ranura/i]) expect(html).not.toMatch(word)
     }
-    expect(states).toContain('maxed')
-    expect(html).toContain('Bloqueado')
-    expect(html).toContain('Máximo de copias')
-    expect(html).toMatch(/lock-badge">[^<]*<svg[\s\S]*?<\/svg>Bloqueado/)
+  })
+  it('el enlace «Construye X» de otras hojas sube ese edificio a la cabeza', () => {
+    const html = catalog(startGame(9), 'quarry')
+    expect(html.indexOf('data-kind="quarry"')).toBeLessThan(html.indexOf('data-kind="forum"'))
   })
 })

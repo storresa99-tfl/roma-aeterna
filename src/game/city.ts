@@ -1,4 +1,4 @@
-import { buildings, forumPrerequisites, startingBuildings, type BuildingKind } from '../data/buildings'
+import { buildings, copiesAt, costFactor, forumPrerequisites, levelUnits, startingBuildings, type BuildingKind } from '../data/buildings'
 import { layout, slotAt, slotFor, type Slot as LayoutSlot } from '../data/layout'
 import { initialStock, resources, rules, storage, taxBands, zeroStock, type Stock } from '../data/rules'
 import type { Action, Building, Plot, State, Variant, Work } from './types'
@@ -24,8 +24,9 @@ export function startGame(seed: number): State {
   })
 }
 
+/** Mantenimiento anual. Los tipos que escalan (casas, granjas…) pagan por las copias equivalentes `copiesAt`. */
 export const buildingMaintenance = (kind: BuildingKind, level: number) =>
-  Math.round(buildings[kind].maintenance * level ** rules.maintenanceExponent)
+  Math.round(buildings[kind].maintenance * level ** rules.maintenanceExponent * copiesAt(kind, level))
 export const builderCount = (state: State) => Math.min(rules.maxBuilders, rules.builders +
   Number(state.people >= rules.thirdBuilderPopulation) + Math.floor(forumLevel(state) / rules.forumBuildersEvery) +
   Math.max(0, Math.floor(globalMods(state).builders ?? 0)))
@@ -80,16 +81,12 @@ export const cost = (kind: BuildingKind, level: number, state?: State) => {
   const factor = Math.max(0, 1 - (kind === 'wall' ? mods?.wallDiscount ?? 0 : mods?.aqueductDiscount ?? 0))
   const values = zeroStock()
   for (const resource of resources) {
-    values[resource] = Math.round((buildings[kind].cost[resource] ?? 0) * rules.costGrowth ** (level - 1) * factor)
+    values[resource] = Math.round((buildings[kind].cost[resource] ?? 0) * rules.costGrowth ** (level - 1) * costFactor(kind, level) * factor)
   }
   return values
 }
 export const duration = (kind: BuildingKind, level: number) =>
   Math.ceil(level / rules.levelsPerWorkYear) + (buildings[kind].size >= 3 ? rules.largeBuildingExtraYears : 0)
-export function copyLimit(state: State, kind: BuildingKind) {
-  const [base, divisor] = buildings[kind].copies
-  return base + (divisor ? Math.floor(forumLevel(state) / divisor) : 0)
-}
 
 /** Posición de un solar tal como se guarda en el edificio (sin la orientación ni la huella, que salen del plano). */
 export const plotOf = (slot: LayoutSlot): Plot => ({ district: slot.district, x: slot.x, z: slot.z })
@@ -99,14 +96,14 @@ export function fits(state: State, kind: BuildingKind, plot: Plot, ignore?: numb
   if (!state.districts.includes(plot.district) || !slotAt(kind, plot)) return false
   return state.buildings.every(b => b.id === ignore || b.district !== plot.district || b.x !== plot.x || b.z !== plot.z)
 }
-/** Primer solar reservado de ese tipo que no está ocupado (copia n -> layout[kind][n] si no se ha derribado nada). */
+/** Primer solar reservado de ese tipo que no está ocupado (con un solo edificio por tipo, es `layout[kind][0]` salvo que ya esté ocupado por una partida antigua). */
 export function nextSlot(state: State, kind: BuildingKind): LayoutSlot | undefined {
   return layout[kind].find(slot => !state.buildings.some(b => b.kind === kind && b.district === slot.district && b.x === slot.x && b.z === slot.z))
 }
 /** Almacén que da un edificio de ese nivel por recurso. El Foro crece con el coste de las obras (1,42^(nivel−1)) y se redondea al final,
  *  no el factor: antes `Math.round(1,42)` = 1 y el nivel 2 no ampliaba nada. */
 export function storageBonus(kind: BuildingKind, amount: number, level: number) {
-  return Math.round(amount * (kind === 'forum' ? rules.costGrowth ** Math.max(0, level - 1) : level))
+  return Math.round(amount * (kind === 'forum' ? rules.costGrowth ** Math.max(0, level - 1) : levelUnits(kind, level)))
 }
 export function storageCaps(state: State) {
   const caps = { ...storage }
@@ -130,7 +127,7 @@ export function workError(state: State, kind: BuildingKind, level: number, build
   if (building && state.works.some(w => w.building === building.id)) return 'work'
   if (level > rules.buildingLevelLimit) return 'level'
   if (kind !== 'forum' && level > forumLevel(state)) return 'forum'
-  if (!building && state.buildings.filter(b => b.kind === kind).length >= copyLimit(state, kind)) return 'copies'
+  if (!building && state.buildings.some(b => b.kind === kind)) return 'built'
   if (!building) {
     const g = gate(state, kind)
     if (!g.era.met) return 'era'

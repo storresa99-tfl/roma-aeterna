@@ -1,6 +1,6 @@
 // Correcciones de economía (11/12/2026): almacén del Foro, crecimiento inicial, venta del excedente, desgaste por tamaño y puntuación.
 import { describe, expect, it } from 'vitest'
-import { buildings } from '../data/buildings'
+import { buildings, levelUnits } from '../data/buildings'
 import { baseGoods } from '../data/goods'
 import { rules, storage } from '../data/rules'
 import { endRules, eraScore, rankIndex, type EraStats } from './ending'
@@ -27,7 +27,9 @@ describe('almacén del Foro', () => {
     expect(storageBonus('forum', 135, 2)).toBeGreaterThan(135)
   })
   it('el Granero y el resto siguen creciendo por nivel', () => {
-    expect(storageBonus('granary', 405, 3)).toBe(1215)
+    // Un solo granero: a nivel 3 rinde como 3 × n(3) graneros de nivel 1 (n = copias equivalentes).
+    expect(storageBonus('granary', 405, 3)).toBe(Math.round(405 * levelUnits('granary', 3)))
+    expect(storageBonus('granary', 405, 3)).toBe(1725)
     expect(storageCaps(startGame(1)).coins).toBe(storage.coins + buildings.forum.storage!.coins!)
   })
 })

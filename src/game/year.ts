@@ -1,4 +1,4 @@
-import { buildings, type BuildingKind } from '../data/buildings'
+import { buildings, levelUnits, type BuildingKind } from '../data/buildings'
 import { districts } from '../data/districts'
 import { eras, productivityBands, resources, rules, taxBands, zeroStock } from '../data/rules'
 import { builderCount, activeWorkCount, buildingMaintenance, startWaitingWorks, forumLevel, GameError, storageCaps, workError } from './city'
@@ -12,7 +12,7 @@ import { baseGoods } from '../data/goods'
 
 export const eraOf = (year: number) => eras.findLastIndex(start => year >= start)
 const clampHappiness = (n: number) => Math.max(0, Math.min(100, n))
-const housing = (state: State) => state.buildings.reduce((sum, b) => sum + (buildings[b.kind].housing ?? 0) * b.level, 0)
+const housing = (state: State) => state.buildings.reduce((sum, b) => sum + (buildings[b.kind].housing ?? 0) * levelUnits(b.kind, b.level), 0)
 export const happinessFactor = (score: number) => rules.happinessGrowthMin + score / 100
 
 export function morale(state: State, people = state.people, deficit = state.foodDeficit) {
@@ -43,9 +43,9 @@ export function economy(state: State) {
   const base = zeroStock()
   for (const b of state.buildings) {
     const data = buildings[b.kind]
-    jobs += (data.output?.workers ?? 0) * b.level
+    jobs += (data.output?.workers ?? 0) * levelUnits(b.kind, b.level)
     upkeep += buildingMaintenance(b.kind, b.level)
-    if (data.output) base[data.output.resource] += data.output.amount * b.level
+    if (data.output) base[data.output.resource] += data.output.amount * levelUnits(b.kind, b.level)
   }
   base.wheat *= rules.lateFarmEfficiency[era] ?? 1
   base.iron += mods.ironIncome ?? 0

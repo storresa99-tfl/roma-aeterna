@@ -4,6 +4,7 @@ import { layout } from '../data/layout'
 import { resources, rules, taxBands } from '../data/rules'
 import { stopText } from '../data/text'
 import { duration, fits, GameError, nextSlot, plotOf, storageCaps } from './city'
+import { mergeCopies } from './single-building'
 import type { Slot, State } from './types'
 import { initSystems, validateSystems } from '../systems/registry'
 
@@ -120,6 +121,8 @@ export function decode(text: string): State {
     resources.some(r => state.stock[r] > storageCaps(state)[r])) throw new GameError('invalidSave')
   const full = initSystems(state)
   if (!validateSystems(full)) throw new GameError('invalidSave')
+  // Un solo edificio por tipo: las copias de partidas anteriores se funden en una (equivalente en capacidad).
+  mergeCopies(full)
   const research = full.systems.research
   if (object(research) && Array.isArray(research.queue) && research.queue.length &&
     !full.buildings.some(b => b.kind === 'academy' && b.level > 0)) {

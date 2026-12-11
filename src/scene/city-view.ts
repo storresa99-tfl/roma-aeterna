@@ -554,11 +554,11 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
         }
       }
     }
-    // Reserved plots still empty: a cleared patch and four survey pegs, only in open districts.
+    // Plot of every kind not built yet (one building per kind: only its first reserved plot): a cleared patch and four survey pegs, only in open districts.
     for (const kind of Object.keys(layout) as BuildingKind[]) {
-      if (kind === 'wall') continue
-      for (const slot of layout[kind]) {
-        if (!state.districts.includes(slot.district) || state.buildings.some(b => b.kind === kind && b.x === slot.x && b.z === slot.z)) continue
+      if (kind === 'wall' || state.buildings.some(b => b.kind === kind)) continue
+      for (const slot of layout[kind].slice(0, 1)) {
+        if (!state.districts.includes(slot.district)) continue
         const r = footprintOf(kind, slot)
         const { top } = groundUnder(slot.x, slot.z, r * 0.8)
         hintDecals.push({ x: slot.x, y: top + 0.065, z: slot.z, w: r * 2, d: r * 2, ry: slot.rot })

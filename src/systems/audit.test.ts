@@ -80,9 +80,9 @@ describe('campaña desde el mapa', () => {
 })
 
 describe('ritmo, economía y decisiones de varios años', () => {
-  it('ofrece una tercera casa inicial y un tercer constructor al alcanzar el umbral', () => {
+  it('ofrece obras desde el inicio y un tercer constructor al alcanzar el umbral', () => {
     const state = startGame(5)
-    expect(dispatch(state, { kind: 'build', building: 'house' }).works).toHaveLength(1)
+    expect(dispatch(state, { kind: 'build', building: 'quarry' }).works).toHaveLength(1)
     expect(builderCount(state)).toBe(2)
     expect(builderCount({ ...state, people: rules.thirdBuilderPopulation })).toBe(3)
     const higher = structuredClone(state)

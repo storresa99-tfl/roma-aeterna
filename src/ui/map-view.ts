@@ -16,6 +16,7 @@ import { wt } from '../data/text-world'
 import { armiesAt, route, strengthEstimate, type ForeignArmy, type WorldState } from '../game/world'
 import { btn } from './format'
 import { icon, type Icon } from './icons'
+import { detailRatio, maxZoom, parseTiles, tileRects, tileVisible, wantsTiles, type TileRect, type Tiles } from './map-tiles'
 
 /** map-send: enviar la fuerza `extra` a la región `value` (mover si es tuya, atacar si no); map-force: abrir el panel de la fuerza `value`;
  *  map-threat: abrir la hoja de amenaza del ejército enemigo `value`. */
@@ -486,12 +487,11 @@ function markup(data: MapData, moving?: Unit) {
 const artPx = 2048
 const artBase = `${import.meta.env?.BASE_URL ?? '/'}art/map/`
 const artUrl = `${artBase}world.webp`
-/** Teselas de alta resolución (scripts/map-tiles.mjs): `world-hi/manifest.json` + `t<col>-<fila>.<ext>`; si no existen se sigue con world.webp. */
-type Tiles = { w: number; h: number; cols: number; rows: number; ext: string }
+/** Teselas de alta resolución (scripts/map-tiles.mjs, lógica en map-tiles.ts): `world-hi/manifest.json` + `t<col>-<fila>.<ext>`; si no existen se sigue con world.webp. */
 let tilesProbe: Promise<Tiles | null> | undefined
 const loadTiles = () => (tilesProbe ??= typeof fetch !== 'function' ? Promise.resolve(null) : fetch(`${artBase}world-hi/manifest.json`)
-  .then(r => (r.ok && /json/.test(r.headers.get('content-type') ?? '') ? r.json() as Promise<Tiles> : null))
-  .then(m => (m && m.w > 0 && m.h > 0 && m.cols > 0 && m.rows > 0 && /^\w+$/.test(m.ext) ? m : null))
+  .then(r => (r.ok && /json/.test(r.headers.get('content-type') ?? '') ? r.json() as Promise<unknown> : null))
+  .then(parseTiles)
   .catch(() => null))
 const chrome = `
   <svg class="map-svg" role="img" aria-label="${wt.map.ariaMap}" xmlns="http://www.w3.org/2000/svg">
@@ -567,7 +567,8 @@ export function mountMap(container: HTMLElement, initial: MapData, onAction: (ac
   const minS = () => Math.max(size.w / mapSize.w, size.h / mapSize.h)
   /** Tope de zoom: la pintura (2048 px para 1000 unidades) se ve a lo sumo al doble de su resolución. */
   let artW = artPx
-  const maxS = () => Math.max(minS() * 1.5, (2 * artW) / mapSize.w)
+  const dpr = () => (typeof devicePixelRatio === 'number' ? devicePixelRatio : 1)
+  const maxS = () => maxZoom(artW, mapSize.w, minS())
 
   const clamp = (n: View): View => {
     const s = Math.max(minS(), Math.min(maxS(), n.s))
@@ -576,8 +577,17 @@ export function mountMap(container: HTMLElement, initial: MapData, onAction: (ac
     return { s, x: sw <= size.w ? (size.w - sw) / 2 : Math.max(size.w - sw, Math.min(0, n.x)), y: sh <= size.h ? (size.h - sh) / 2 : Math.max(size.h - sh, Math.min(0, n.y)) }
   }
   let pending = 0
+  // Mientras se mueve la vista (arrastre, zoom, animación, inercia) y 160 ms después, los trazos vectoriales sobre la pintura (costas, ríos, lagos)
+  // se ocultan: repintarlos en cada fotograma cuesta ~4× el resto del mapa; en reposo se ven nítidos. Ver `.map-gesture` en map.css.
+  let settle: ReturnType<typeof setTimeout> | undefined
+  const gesture = () => {
+    container.classList.add('map-gesture')
+    clearTimeout(settle)
+    settle = setTimeout(() => container.classList.remove('map-gesture'), 160)
+  }
   const paint = () => {
     pending = 0
+    gesture()
     view.setAttribute('transform', `translate(${f1(v.x)} ${f1(v.y)}) scale(${+v.s.toFixed(4)})`)
     svg.style.setProperty('--inv', String(1 / v.s))
     container.classList.toggle('map-far', v.s < 1.15)
@@ -586,6 +596,7 @@ export function mountMap(container: HTMLElement, initial: MapData, onAction: (ac
     container.classList.toggle('map-near', v.s >= 2.4)
     if (v.s !== labelScale) layoutLabels()
     else hideCutLabels()
+    container.dataset.artRatio = detailRatio(artW, mapSize.w, v.s, dpr()).toFixed(2)
     loadVisibleTiles()
   }
   const apply = () => { v = clamp(v); if (!pending) pending = raf(paint) }
@@ -831,13 +842,13 @@ export function mountMap(container: HTMLElement, initial: MapData, onAction: (ac
 
   // ── Pintura de alta resolución por teselas (solo las visibles y solo cuando la base se quedaría corta) ──────────────
   let tiles: Tiles | null = null
-  const tileEls: { el: SVGImageElement; x0: number; y0: number; x1: number; y1: number; c: number; r: number }[] = []
+  const tileEls: (TileRect & { el: SVGImageElement })[] = []
   const loadVisibleTiles = () => {
     if (!tiles) return
-    if (v.s * (typeof devicePixelRatio === 'number' ? devicePixelRatio : 1) < 1.6) return
+    if (!wantsTiles(artPx, mapSize.w, v.s, dpr())) return
     const x0 = -v.x / v.s - 30, y0 = -v.y / v.s - 30, x1 = x0 + size.w / v.s + 60, y1 = y0 + size.h / v.s + 60
     for (const t of tileEls) {
-      if (t.el.getAttribute('href') || t.x1 < x0 || t.x0 > x1 || t.y1 < y0 || t.y0 > y1) continue
+      if (t.el.getAttribute('href') || !tileVisible(t, x0, y0, x1, y1)) continue
       t.el.addEventListener('load', () => t.el.classList.add('on'), { once: true })
       t.el.addEventListener('error', () => t.el.remove(), { once: true })
       t.el.setAttribute('href', `${artBase}world-hi/t${t.c}-${t.r}.${tiles.ext}`)
@@ -847,10 +858,7 @@ export function mountMap(container: HTMLElement, initial: MapData, onAction: (ac
     if (!m || !container.contains(svg)) return
     tiles = m
     artW = m.w
-    const tw = Math.floor(m.w / m.cols), th = Math.floor(m.h / m.rows)
-    for (let r = 0; r < m.rows; r++) for (let c = 0; c < m.cols; c++) {
-      const cw = c === m.cols - 1 ? m.w - tw * c : tw, ch = r === m.rows - 1 ? m.h - th * r : th
-      const x0 = tw * c / m.w * mapSize.w, y0 = th * r / m.h * mapSize.h, x1 = (tw * c + cw) / m.w * mapSize.w, y1 = (th * r + ch) / m.h * mapSize.h
+    for (const { c, r, x0, y0, x1, y1 } of tileRects(m, mapSize.w, mapSize.h)) {
       // Un poco más grandes que su hueco (0,25 u) para que no asome una rendija entre teselas.
       const el = document.createElementNS('http://www.w3.org/2000/svg', 'image')
       for (const [k, val] of Object.entries({ x: x0 - 0.25, y: y0 - 0.25, width: x1 - x0 + 0.5, height: y1 - y0 + 0.5, preserveAspectRatio: 'none', class: 'map-tile' })) el.setAttribute(k, String(val))
@@ -1049,10 +1057,11 @@ export function mountMap(container: HTMLElement, initial: MapData, onAction: (ac
     viewport: () => ({ scale: v.s, x: (size.w / 2 - v.x) / v.s, y: (size.h / 2 - v.y) / v.s }),
     destroy: () => {
       stop()
+      clearTimeout(settle)
       moves.clear()
       observer.disconnect()
       container.removeEventListener('click', onClick)
-      container.classList.remove('map', 'map-far', 'map-near', 'map-painted', 'map-moving')
+      container.classList.remove('map', 'map-far', 'map-near', 'map-painted', 'map-moving', 'map-gesture')
       container.innerHTML = ''
     },
   }

@@ -1,0 +1,16 @@
+{
+  "_": "Plan de láminas regionales del mapa de alta resolución. `box` = [x0, y0, x1, y1] en píxeles de public/art/map/world.webp (2048×1438). Cuadrícula 3×3 de 768×576 con solape de 128 px (columnas) y ~145 px (filas). Ver docs/MAPA-ALTA-RESOLUCIO.md.",
+  "baseW": 2048,
+  "baseH": 1438,
+  "sheets": [
+    { "id": "italia-adriatico-egeo", "box": [640, 431, 1408, 1007], "priority": 1 },
+    { "id": "iberia-mediterraneo-oeste", "box": [0, 431, 768, 1007], "priority": 2 },
+    { "id": "anatolia-levante", "box": [1280, 431, 2048, 1007], "priority": 3 },
+    { "id": "galia-britania", "box": [0, 0, 768, 576], "priority": 4 },
+    { "id": "germania-danubio", "box": [640, 0, 1408, 576], "priority": 5 },
+    { "id": "africa-central-cirenaica", "box": [640, 862, 1408, 1438], "priority": 6 },
+    { "id": "ponto-caucaso", "box": [1280, 0, 2048, 576], "priority": 7 },
+    { "id": "africa-oeste", "box": [0, 862, 768, 1438], "priority": 8 },
+    { "id": "egipto-arabia", "box": [1280, 862, 2048, 1438], "priority": 9 }
+  ]
+}
