@@ -1,5 +1,9 @@
 # Art pendent de Roma Aeterna
 
+## Actualització del mapa de campanya en 3D
+
+Aquesta ronda no requereix cap encàrrec de pintura addicional. El mapa incorpora relleu i 24 tessel·les de color generades per codi a `public/art/map/campaign/`. La secció de pintura manual de l’atles descriu opcions de la ronda anterior per al mapa 2D. Cal mantenir `world.webp` perquè totes dues vistes l’utilitzen.
+
 ## Actualització de la revisió visual
 
 Aquesta guia conserva les propostes d’art de la ronda anterior. Consulta primer [l’inventari verificat](docs/INVENTARI-GRAFIC.csv). Hi ha 19 edificis de nivell inicial a l’arrel d’`art/`, inclosos els 12 de la primera taula. Les seves peticions serveixen per a futures variants o substitucions. Evita duplicar els fitxers a `buildings/`. Les capçaleres que aprofiten pintures d’edificis, les tropes amb variants vectorials i les 19 làmines opcionals del mapa continuen disponibles com a encàrrecs de pintura. El relleu vectorial es pot utilitzar ara mateix.

@@ -35,6 +35,7 @@ import { createTutorial } from './ui/tutorial'
 import { browserStore, markTipSeen } from './ui/tutorial-state'
 import { applyUpdate, onPwaChange, promptInstall, registerPwa } from './pwa'
 import { settingsPanel } from './ui/settings'
+import { chooseMap } from './ui/map-mode'
 import { powerSaver } from './ui/settings-power'
 
 /* Secciones del menú «Más». `page` = hoja ya existente en renderSheet; sin `page` se muestra «Próximamente».
@@ -560,6 +561,9 @@ app.addEventListener('change', event => {
   if (running || !ready) return
   switch (node.dataset.change) {
     case 'tax': apply({ kind: 'tax', value: Number(node.value) }); break
+    case 'map-mode':
+      chooseMap(node.value==='2d'?'2d':'3d')
+      break
     case 'saver': powerSaver.set(node.checked); break
     case 'theme':
       dark = node.checked

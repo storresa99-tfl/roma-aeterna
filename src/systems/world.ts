@@ -16,6 +16,8 @@ import { enemyUnitsFor } from '../game/combat'
 import { isRelevant, landLinks, regions, seaLinks } from '../data/regions'
 import { resources, rules } from '../data/rules'
 import { resourceText, t } from '../data/text'
+import { units as unitCatalog } from '../data/units'
+import { outcomeText } from '../data/text-army'
 import { eventText, modLine, regionName, wt, worldUi as ui_ } from '../data/text-world'
 import { allUnits, armyPower, countUnits, legacyTroops, hasSupply, marchEta, marchItinerary, marchPath, marchSupply, militaryPassage, orderForce, validateArmy, type ArmyState, type Force } from '../game/army'
 import { heroById } from '../data/heroes'
@@ -421,10 +423,17 @@ export function exploreRegion(state: State, region: RegionId) {
     WORLD, { ...world, scouted: [...(world.scouted ?? []), region] })
 }
 
+// Final de cada etapa, aplicando los mismos costes que la orden, incluida la vía Apia.
+export function marchStops(f:Force,path:RegionId[],forced=false,paved=false) {
+  const stops:number[]=[]
+  for(let i=0;i<path.length;i++)stops[marchEta(f,path.slice(0,i+1),forced,paved)-1]=i
+  return stops
+}
 const mapForce = (f: Force, world: WorldState, fleet: boolean, year: number, paved: boolean, passage: ReturnType<typeof militaryPassage>) => {
+  const itinerary=marchItinerary(f,world,year,fleet,paved,passage)
   return {
-    id: f.id, at: f.location, strength: Math.round(armyPower(f.units)), label: f.name, morale: f.morale, orders: f.orders,
-    supplied: hasSupply(world, f.location, fleet, passage), target: f.target, ...marchItinerary(f, world, year, fleet, paved, passage),
+    id: f.id, at: f.location, count:countUnits(f.units), stops:marchStops(f,itinerary.path,f.forced,paved), strength: Math.round(armyPower(f.units)), label: f.name, morale: f.morale, orders: f.orders,
+    supplied: hasSupply(world, f.location, fleet, passage), target: f.target, ...itinerary,
     general: f.general ? heroById[f.general]?.name : undefined,
   }
 }
@@ -455,7 +464,7 @@ export function sendForce(state: State, forceId: string, region: RegionId, force
   if (!plan.ok) return { error: mapUi.err.noRoute }
   return { state: withSlice(state, 'army', plan.slice), name: force.name, years: marchEta(force, path, pushed, !fleet && appianRoadBuilt(state)) }
 }
-function mapData(state: State, selected?: RegionId | null): MapData {
+export function mapData(state: State, selected?: RegionId | null): MapData {
   const slice = armySlice(state)
   const passage = militaryPassage(state)
   const era = eraIndex(state.year)
@@ -467,8 +476,13 @@ function mapData(state: State, selected?: RegionId | null): MapData {
   const mods = globalMods(state)
   const known = visibility(state)
   const contacts = fieldContacts(state)
+  const reports=[...(world.campaignNews??[]),...state.journal.slice(-2).flatMap(entry=>entry.chronicle??[])]
+  const recent=regionIds.filter(id=>known.has(id)&&Object.values(outcomeText).some(([title])=>
+    reports.some(line=>line.text.startsWith(`${title} en ${regionName(id)}.`))))
   return {
-    known, scout: id => canScout(state, id, known) ? scoutPrice(state) : undefined,
+    guard:state.warriors+state.cavalry+state.garrison+Object.entries(slice?.garrison??{})
+      .reduce((n,[id,amount])=>n+(unitCatalog[id]?.category==='naval'?0:amount),0),
+    recent, known, scout: id => canScout(state, id, known) ? scoutPrice(state) : undefined,
     sieges: campaignSieges(state).active, appianRoad: appianRoadBuilt(state),
     year: state.year, era, world, selected,
     relations: Object.fromEntries(factionIds.map(faction => {
@@ -491,7 +505,7 @@ function mapData(state: State, selected?: RegionId | null): MapData {
       const fleet = !!slice?.fleets.some(item => item.id === force)
       const path = marchPath(army, destination, world, fleet, passage)
       const paved = !fleet && appianRoadBuilt(state)
-      return path ? { path, years: marchEta(army, path, false, paved), rushed: fleet ? undefined : marchEta(army, path, true, paved),
+      return path ? { path, stops:marchStops(army,path,false,paved), years: marchEta(army, path, false, paved), rushed: fleet ? undefined : marchEta(army, path, true, paved),
         cost: marchSupply(army, mods), blocked: path.find(id => world.armies.some(enemy => enemy.at === id && enemy.target !== null)),
         unsupplied: path.find(id => !hasSupply(world, id, fleet, passage)) } : undefined
     },

@@ -319,3 +319,34 @@
 .game[data-theme=dark] .map-painted { background:#231912 }
 @media (prefers-reduced-motion: reduce) { .map .map-tile { transition:none } }
 
+
+/* Mesa de campaña. El relieve, las leyendas de terreno y las fichas comparten el mismo encuadre. */
+.map .campaign-compass,.map .campaign-stack[hidden] {display:none}
+.map.map3d {background:radial-gradient(ellipse,#f4e3ba,#b49b69);isolation:isolate}
+[data-theme=dark] .map.map3d {background:radial-gradient(ellipse,#604a39,#302522)}
+.map.map3d .map-svg {width:1px;height:1px;opacity:0;pointer-events:none;overflow:hidden}
+.map .campaign-world,.map .campaign-hud {display:block;position:absolute;inset:0;width:100%;height:100%;touch-action:none}
+.map .campaign-world {cursor:grab}
+.map .campaign-world:active {cursor:grabbing}
+.map .campaign-hud {pointer-events:none;box-shadow:inset 0 0 1.4rem #54371540}
+.map.map3d .campaign-compass,.map.map3d .map-hud .campaign-here {
+  display:flex;position:absolute;left:10px;bottom:10px;align-items:center;justify-content:center;flex-direction:column;
+  width:46px;height:46px;border-radius:50%;border:2px solid #c69446;padding:0;gap:0;line-height:1;
+  background:var(--surface);color:var(--red);box-shadow:0 2px 6px #24130869;font:700 12px Georgia
+}
+.map.map3d .map-hud .campaign-here {display:none}
+.map.map3d:has(.map-sheet:not([hidden])) .campaign-compass {bottom:auto;top:66px}
+.map.map3d:has(.map-sheet:not([hidden])) .map-hud .campaign-here {display:flex;position:static}
+.map.map3d .map-hud {gap:2px;top:7px}
+.map.map3d .map-svg * {pointer-events:none!important}
+.map.map3d .map-sheet {z-index:2;max-height:52%}
+.map .campaign-needle {display:block;font-size:16px;line-height:1}
+.map .campaign-extras button {width:100%}
+.map .campaign-help {display:block;max-width:min(13.5rem,58vw);font-size:.8rem;background:var(--surface);padding:.6rem;line-height:1.45;border-radius:6px}
+.map .campaign-stack {position:absolute;inset:14% 18% auto 5%;max-height:65%;overflow-y:auto;z-index:5;display:grid;gap:5px;border-radius:14px;background:var(--surface);padding:10px;box-shadow:0 5px 25px #23141580}
+.map .campaign-stack button {min-height:44px;background:var(--subtle);color:var(--ink)}
+.map .campaign-notice,.map.campaign-wait::after {position:absolute;bottom:.8rem;left:.75rem;pointer-events:none;background:var(--surface);border-radius:1rem;color:var(--ink);font-size:.8rem;padding:.45rem .7rem}
+.map.campaign-wait::after {content:"Preparando el relieve…"}
+.map.map3d .map-layer-picker > div {max-height:min(56dvh,25rem)}
+.map.map3d .map-sheet button {min-height:44px;min-width:44px}
+

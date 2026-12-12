@@ -2,7 +2,15 @@
 
 Juego de gestión por turnos en castellano. Funda Roma en el Palatino en el 753 a. C., organiza las obras y haz crecer la ciudad. Cada turno resuelve un año.
 
-### Edición actual · Revisión visual
+### Edición actual · Mapa de campaña en 3D
+
+Abre **Mapa** para ver la zona de Roma. Arrastra con un dedo y usa dos para girar y acercar. Toca una región o una figura para abrir su ficha. La brújula recupera el norte y la bandera vuelve a centrar la selección. En **Capas** puedes ver el mapa completo. Con teclado, da el foco al mapa y usa las flechas, Q, E, + y −.
+
+En **Ajustes → Mapa de campaña** puedes elegir **Mapa 3D** o **Mapa 2D**. El modo ahorro utiliza el mapa 2D. La preferencia se guarda en el navegador y las partidas siguen en v5. El proyecto incluye las texturas listas para usar.
+
+[Pruebas, rendimiento y capturas](docs/MAPA-3D.md) · [Cambios](CANVIS-MAPA3D.md) · [Decisiones](DECISIONES-MAPA3D.md)
+
+### Edición anterior · Revisión visual
 
 La entrega acumula la versión Polit. En **Mapa → Capas → Relieve vectorial** puedes alternar las dos vistas. El juego recuerda la elección en el navegador. En las imágenes con lupa, toca para ver la lámina entera y pulsa **Ampliar al doble** para recorrer los detalles. Cierra la lámina para volver a la misma ficha.
 
