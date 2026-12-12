@@ -162,7 +162,11 @@ describe('cadenas de transición', () => {
     state = chooseStep(state, 'dominate', 'diocletian', 'keep-principate').state
     state = { ...state, stock: { ...state.stock, coins: 0 }, year: 324 }
     const slice = campaignOf(state)
-    state = withSlice(state, 'campaign', { ...slice, pending: [{ chain: 'dominate', step: 'constantine', year: 324 }] })
+    const pending = [{ chain: 'dominate', step: 'constantine', year: 324 }]
+    const stale = withSlice(state, 'campaign', { ...slice, pending, chains: { ...slice.chains, dominate: { state: 'done', due: 324 } } })
+    expect(pendingDecisions(stale).every(d => d.value !== 'dominate/constantine')).toBe(true)
+    state = withSlice(state, 'campaign', { ...slice, pending,
+      chains: { ...slice.chains, dominate: { state: 'running', step: 'constantine', due: 324 } } })
     const out = chooseStep(state, 'dominate', 'constantine', 'reunify')
     expect(out.error).toBeDefined()
     expect(chooseStep(state, 'dominate', 'constantine', 'divide').error).toBeUndefined()

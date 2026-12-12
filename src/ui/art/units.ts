@@ -357,13 +357,15 @@ export const unitArt = (category: UnitCategory, era: Era, o: UnitArtOpts = {}): 
     }
     if (category === 'infantry' || category === 'ranged') {
       const u = reuse(infantry(s, kit))
-      s.add(u(50, 128, 0.62, 0.25), u(150, 128, 0.62, 0.25), u(100, 148, 0.95))
+      // Filas en profundidad, con tinta atmosférica. Se comparte la misma figura.
+      s.add(u(14,112,.42,.55),u(76,112,.44,.47),u(124,112,.43,.48),u(184,112,.44,.55),
+        u(42,130,.72,.16),u(158,130,.72,.16),u(100,146,1.02))
     } else if (category === 'cavalry') {
       const coat = enemy ? (culture === 'parthian' ? '#d8d0c0' : culture === 'carthage' ? '#6a4a2a' : '#4a3020') : era >= 6 ? '#3a2a22' : era === 5 ? '#5a3a24' : '#7a4a2a'
       const arm = era >= 6 && !enemy || culture === 'parthian' && era >= 5 ? '#9aa0a8' : undefined
       const a = rider(s, kit, coat, { armourHorse: arm })
       const u = reuse(a)
-      s.add(u(46, 124, 0.5, 0.3), u(160, 128, 0.52, 0.3), u(98, 148, 0.8))
+      s.add(u(8,108,.32,.6),u(102,106,.35,.55),u(182,110,.36,.52),u(39,124,.56,.27),u(159,128,.58,.25),u(98,146,.84))
     } else if (category === 'siege') {
       const unit = culture === 'carthage' || culture === 'greek' && era >= 2 ? elephant(s, culture === 'carthage' ? P.purple : P.tiber) : era <= 1 ? ram(s) : era === 2 ? (culture === 'rome' ? ballista(s) : siegeTower(s)) : era === 3 || era === 4 ? ballista(s) : onager(s)
       const second = era === 2 || culture === 'rome' && era >= 3 ? (era >= 5 ? onager(s) : era === 2 ? siegeTower(s) : onager(s)) : ''

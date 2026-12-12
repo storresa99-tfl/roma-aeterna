@@ -218,22 +218,20 @@ const scenes: Record<BuildingKind, (t: Tier) => string> = {
 let counter = 0
 
 /** Full illustration with sky, hills and ground. `scale` only affects the sun/clouds detail. */
-/** Ilustraciones pintadas (Gemini) en public/art; de momento solo la época arcaica. */
-const painted: Partial<Record<BuildingKind, string>> = {
-  forum: 'forum-0', house: 'house-0', farm: 'farm-0', sawmill: 'sawmill-0', quarry: 'quarry-0', granary: 'granary-0', wall: 'wall-0',
-  barracks: 'barracks-0', stables: 'stables-0', smithy: 'smithy-0', market: 'market-0', curia: 'curia-0', academy: 'academy-0',
-  library: 'library-0', temple: 'temple-0', statue: 'statue-0', port: 'port-0', baths: 'baths-0', aqueduct: 'aqueduct-0',
-}
 export function buildingArt(kind: BuildingKind, level: number, label = ''): string {
   const tier = tierOf(level)
-  const optionalArt = manifestArt(`buildings/${kind}-${tier}`, label) ?? (tier ? manifestArt(`buildings/${kind}-0`, label) : undefined)
-  if (optionalArt) return optionalArt
-  const image = painted[kind]
-  if (image) return `<img class="art art-${kind} tier-${tier} painted" src="${import.meta.env.BASE_URL}art/${image}.webp" alt="${label}" loading="lazy" decoding="async">`
+  const css = `art art-${kind} tier-${tier} painted`
+  const image = manifestArt(`buildings/${kind}-${tier}`, label, css) ?? (tier ? manifestArt(`buildings/${kind}-0`, label, css) : undefined)
+  if (image) return image
+  label = label.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
   const id = `ba${++counter}`
   const body = scenes[kind](tier).replace(/url\(#(\w+)\)/g, `url(#${id}$1)`)
   return `<svg class="art art-${kind} tier-${tier}" viewBox="0 0 360 200" preserveAspectRatio="xMidYMid slice" role="img" aria-label="${label}" xmlns="http://www.w3.org/2000/svg">
   <defs>
+    <pattern id="${id}grain" width="17" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(-8)">
+      <path d="M1 1h7m3 4h3M3 7h3" stroke="#432818" stroke-opacity=".12" stroke-width=".58"/>
+      <path d="M7 3h6M1 4h3m5 4h6" stroke="#fff4cc" stroke-opacity=".17" stroke-width=".7"/>
+    </pattern>
     <linearGradient id="${id}sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#6f9fc2"/><stop offset=".55" stop-color="#f2d9a6"/><stop offset="1" stop-color="#f0b98a"/></linearGradient>
     <radialGradient id="${id}sun" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#fff6d6"/><stop offset=".35" stop-color="#ffe6a6" stop-opacity=".85"/><stop offset="1" stop-color="#ffd58a" stop-opacity="0"/></radialGradient>
     <linearGradient id="${id}ground" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#8da04f"/><stop offset="1" stop-color="#5d6f37"/></linearGradient>
@@ -253,7 +251,9 @@ export function buildingArt(kind: BuildingKind, level: number, label = ''): stri
   <path d="M0 132Q70 104 140 128T280 120T360 124V170H0Z" fill="#7a8b58"/>
   <path d="M0 146H360V200H0Z" fill="url(#${id}ground)"/><path d="M0 146H360" stroke="#4a5a2c" stroke-width="1.5" opacity=".6"/>
   <ellipse cx="180" cy="152" rx="150" ry="7" fill="#1c130c" opacity=".22"/>
+  <path d="M0 160q18-4 30 1m11 10 16-2m206-7 32-1m14 7 28-2m-110 12 19-1m-180 4 46-2" stroke="#fbd698" stroke-width="2.4" opacity=".34" fill="none"/>
   ${body}
+  <rect width="360" height="200" fill="url(#${id}grain)"/>
   <rect width="360" height="200" fill="url(#${id}shade)"/>
 </svg>`
 }

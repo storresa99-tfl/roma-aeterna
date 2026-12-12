@@ -5,7 +5,7 @@ import { factions, type Trait } from '../data/factions'
 import { heroRules, yearsBetween } from '../data/heroes'
 import { actors, dipRules } from '../data/politics'
 import { dipText as tx } from '../data/text-politics'
-import { sumMods, factionIds, type Chronicle, type Era, type FactionId, type Mods, type YearContext, type YearOutcome } from './contracts'
+import { sumMods, factionIds, type Chronicle, type Era, type FactionId, type RegionId, type Mods, type YearContext, type YearOutcome } from './contracts'
 import type { Signal } from './types'
 import { distance } from './world'
 
@@ -19,7 +19,7 @@ export type PeaceCondition = 'none' | 'weTribute' | 'theyTribute' | 'hostages'
 export type Treaty = { kind: TreatyKind; since: number; until?: number; amount?: number; /** Cliente: lealtad 0–100. */ loyalty?: number; /** Paz con rehenes. */ hostages?: boolean }
 export type DipEventKind = keyof typeof dipRules.events
 export type DipEvent = { kind: DipEventKind; year: number }
-export type Relation = { attitude: number; war: boolean; treaties: Treaty[]; lastEmbassy: number; events: DipEvent[] }
+export type Relation = { attitude: number; war: boolean; treaties: Treaty[]; lastEmbassy: number; events: DipEvent[]; tradeUntil?: number; accessUntil?: number }
 export type Demand = { id: number; from: FactionId; amount: number; year: number; deadline: number }
 export type HelpRequest = { id: number; from: FactionId; against?: FactionId; year: number; deadline: number }
 export type DipNote = { text: string; tone: 'good' | 'bad' | 'neutral'; faction?: FactionId }
@@ -61,10 +61,13 @@ export type World = {
   border?: Partial<Record<FactionId, boolean>>
   /** Hay un ejercito romano lejos de Roma. */
   abroad?: boolean
+  active?: FactionId[]; invaders?: FactionId[]; closed?: boolean; embargo?: boolean
+  mapRegions?: Partial<Record<FactionId, number>>
+  territories?: { faction: FactionId; give: readonly TerritoryOption[]; receive: readonly TerritoryOption[] }
 }
-export type DipAction = 'embassy' | 'nap' | 'alliance' | 'peace' | 'demandTribute' | 'payTribute' | 'client' | 'marriage' | 'declareWar' | 'annex'
+export type DipAction = 'embassy' | 'nap' | 'alliance' | 'peace' | 'demandTribute' | 'payTribute' | 'client' | 'marriage' | 'declareWar' | 'annex' | 'exchange'
 export type DipCtx = { year: number; era: Era; coins: number; world: World; roll: () => number; mods?: Mods }
-export type DipResult = { ok: boolean; accepted: boolean; slice: DiplomacyState; message: string; cost?: { coins: number }; /** Denarios que cobra Roma. */ gain?: { coins: number }; chance?: number; annexed?: FactionId }
+export type DipResult = { ok: boolean; accepted: boolean; slice: DiplomacyState; message: string; cost?: { coins: number }; /** Denarios que cobra Roma. */ gain?: { coins: number }; chance?: number; annexed?: FactionId; maps?: FactionId; territory?: TerritoryExchange }
 
 const clamp = (n: number, a: number, b: number) => Math.max(a, Math.min(b, n))
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -109,6 +112,8 @@ export function normalizeDiplomacy(raw: Partial<DiplomacyState> | undefined): Di
     }
     relations[f] = {
       attitude: typeof r0.attitude === 'number' ? clamp(r0.attitude, -100, 100) : actors[f]?.attitude ?? 0, war: !!r0.war, treaties,
+      ...(!r0.war && Number.isInteger(r0.tradeUntil) && r0.tradeUntil !== 0 ? { tradeUntil: r0.tradeUntil } : {}),
+      ...(!r0.war && Number.isInteger(r0.accessUntil) && r0.accessUntil !== 0 ? { accessUntil: r0.accessUntil } : {}),
       lastEmbassy: typeof r0.lastEmbassy === 'number' ? r0.lastEmbassy : -Infinity,
       events: (Array.isArray(r0.events) ? r0.events : []).filter(e => isObj(e) && e.kind in dipRules.events && typeof e.year === 'number'),
     }
@@ -138,8 +143,27 @@ export const atWar = (s: DiplomacyState, f: FactionId) => relationOf(s, f).war
 export const isAllied = (s: DiplomacyState, f: FactionId) => hasTreaty(s, f, 'alliance')
 export const hasPact = (s: DiplomacyState, f: FactionId) => relationOf(s, f).treaties.some(t => pactKinds.includes(t.kind) || t.kind === 'client')
 
-const set = (s: DiplomacyState, f: FactionId, patch: Partial<Relation>): DiplomacyState =>
-  ({ ...s, relations: { ...s.relations, [f]: { ...relationOf(s, f), ...patch } } })
+export const commercialRightsYears = 20
+export const militaryAccessYears = 10
+export function hasTradeRights(s: DiplomacyState, f: FactionId, year: number) {
+  const relation = relationOf(s, f)
+  return !relation.war && (relation.tradeUntil ?? -Infinity) > year
+}
+
+export function hasMilitaryAccess(s: DiplomacyState, f: FactionId, year: number) {
+  const relation = relationOf(s, f)
+  return !relation.war && (relation.accessUntil ?? -Infinity) > year
+}
+
+export const updateRelation = (s: DiplomacyState, f: FactionId, patch: Partial<Relation>): DiplomacyState => {
+  const relation = { ...relationOf(s, f), ...patch }
+  if (relation.war) {
+    delete relation.tradeUntil
+    delete relation.accessUntil
+  }
+  return { ...s, relations: { ...s.relations, [f]: relation } }
+}
+const set = updateRelation
 const addTreaty = (s: DiplomacyState, f: FactionId, t: Treaty) => set(s, f, { treaties: [...relationOf(s, f).treaties.filter(x => x.kind !== t.kind), t] })
 const dropTreaties = (s: DiplomacyState, f: FactionId, kinds: readonly TreatyKind[]) =>
   set(s, f, { treaties: relationOf(s, f).treaties.filter(t => !kinds.includes(t.kind)) })
@@ -223,7 +247,7 @@ export const pairKey = (a: FactionId, b: FactionId) => order(a, b).join('|')
 export const tieOf = (s: DiplomacyState, a: FactionId, b: FactionId): Tie | undefined => (s.ties ?? {})[pairKey(a, b)]
 const tiesOf = (s: DiplomacyState, f: FactionId, kind: Tie['kind']): FactionId[] =>
   Object.entries(s.ties ?? {}).filter(([k, t]) => t.kind === kind && k.split('|').includes(f)).map(([k]) => k.split('|').find(x => x !== f) as FactionId)
-const setTie = (s: DiplomacyState, a: FactionId, b: FactionId, tie?: Tie): DiplomacyState => {
+export const setTie = (s: DiplomacyState, a: FactionId, b: FactionId, tie?: Tie): DiplomacyState => {
   const ties = { ...(s.ties ?? {}) }
   if (tie) ties[pairKey(a, b)] = tie; else delete ties[pairKey(a, b)]
   return { ...s, ties }
@@ -355,6 +379,7 @@ export function blocked(s: DiplomacyState, f: FactionId, a: DipAction, ctx: Pick
   const needs = (min: number) => esteem < min ? tx.needsEsteem(min) : ''
   const pirate = dipRules.paceOnly.includes(f) ? tx.peaceOnly : ''
   switch (a) {
+    case 'exchange': return pirate || (r.war ? tx.atWar : '')
     case 'embassy': return r.war ? tx.atWar : s.embassies?.some(mission => mission.faction === f) ? 'Ya hay una embajada en camino.' : yearsBetween(r.lastEmbassy, ctx.year) < dipRules.embassyCooldown ? tx.embassyRecent : ''
     case 'nap': return pirate || (r.war ? tx.atWar : hasTreaty(s, f, 'nap') ? tx.already : hasTreaty(s, f, 'alliance') ? tx.covered : needs(dipRules.nap.minEsteem))
     case 'alliance': return pirate || (r.war ? tx.atWar : hasTreaty(s, f, 'alliance') ? tx.already : needs(dipRules.alliance.minEsteem))
@@ -376,6 +401,7 @@ export function acceptChance(a: DipAction, esteem: number, ratio: number, traits
   const fides = clamp(((opts.fides ?? dipRules.fides.start) - dipRules.fides.estimateSpan) / 250, -0.2, 0.2)
   switch (a) {
     case 'embassy': case 'declareWar': case 'annex': return 1
+    case 'exchange': return clamp(0.55 + esteem / 220 + (opts.trader ? 0.12 : 0) + fides, 0.05, 0.95)
     case 'nap': return clamp(0.45 + esteem / 200 + (ratio - 1) * 0.1 + pacifist + fides, 0.05, 0.95)
     case 'alliance': return clamp(0.3 + (esteem - dipRules.alliance.minEsteem) / 150 + (ratio - 1) * 0.1 + pacifist + (opts.trader ? 0.1 : 0) + fides, 0.05, 0.95)
     case 'peace': return clamp(0.4 + esteem / 300 + (ratio - 1) * 0.3 + fides + { none: 0, weTribute: 0.2, theyTribute: -0.25, hostages: 0.1 }[opts.condition ?? 'none'], 0.05, 0.95)
@@ -430,22 +456,69 @@ export function resolveEmbassies(s: DiplomacyState, ctx: DipCtx) {
   return { slice, news }
 }
 
-export const negotiateActions = ['nap', 'alliance', 'peace', 'demandTribute', 'payTribute'] as const
+export const negotiateActions = ['nap', 'alliance', 'peace', 'demandTribute', 'payTribute', 'client', 'exchange'] as const
 export type Negotiable = typeof negotiateActions[number]
 export const isNegotiable = (value: string): value is Negotiable => (negotiateActions as readonly string[]).includes(value)
 export const peaceConditions = ['none', 'weTribute', 'theyTribute', 'hostages'] as const
 
-export function negotiationTerms(s: DiplomacyState, faction: FactionId, action: Negotiable, condition: PeaceCondition, ctx: DipCtx, round: number) {
+export type TerritoryOption = { id: RegionId; value: number }
+export type TerritoryExchange = { give?: RegionId; receive?: RegionId; giveMore?: RegionId; receiveMore?: RegionId }
+export type ForeignClause = 'join' | 'break' | 'mediate' | 'withdraw'
+export const clauseNames = { join: 'Declarar la guerra', break: 'Romper la alianza', mediate: 'Mediar para firmar la paz', withdraw: 'Retirar sus tropas de territorio romano' }
+export function foreignOptions(s: DiplomacyState, f: FactionId, world: World) {
+  const options: { action: ForeignClause; target: FactionId }[] = []
+  if (world.invaders?.includes(f)) options.push({ action: 'withdraw', target: f })
+  for (const other of world.active ?? []) {
+    if (other === f) continue
+    const tie = tieOf(s, f, other)
+    if (tie?.kind === 'ally') options.push({ action: 'break', target: other })
+    else if (tie?.kind === 'enemy') options.push({ action: 'mediate', target: other })
+    else if (atWar(s, other)) options.push({ action: 'join', target: other })
+  }
+  return options
+}
+export type Negotiation = TerritoryExchange & { clause?: ForeignClause; target?: FactionId; pressure?: boolean; tributeStep?: number; round: number; trade?: boolean; access?: boolean; maps?: boolean; payment?: number }
+export const paymentStep = (era: Era) => 12 * (1 + era)
+export function negotiationTerms(s: DiplomacyState, faction: FactionId, action: Negotiable, condition: PeaceCondition, ctx: DipCtx, round: number, draft?: Negotiation) {
   const ratio = powerRatio(ctx.world, faction)
   const temper = traitsOf(s, faction).temper
   const tribute = action === 'demandTribute' || action === 'peace' && condition === 'theyTribute' ? 'in'
     : action === 'payTribute' || action === 'peace' && condition === 'weTribute' ? 'out' : undefined
   const base = tribute ? tributeAmount(ctx.era, tribute === 'in' ? ratio : 1 / ratio) : 0
   const delta = Math.round(base * (0.12 + temper * 0.025) * round)
-  const amount = tribute === 'in' ? Math.max(1, base - delta) : tribute === 'out' ? base + delta : undefined
+  const adjustment = Math.round(base * clamp(draft?.tributeStep ?? 0, -2, 2) * 0.15)
+  const amount = tribute ? Math.max(1, base + adjustment + (tribute === 'in' ? -delta : delta)) : undefined
   const gift = tribute ? 0 : round * Math.round(8 + ctx.era * 6 + temper * 2)
-  const chance = action === 'payTribute' && !round ? 0.78 : Math.min(0.98, chanceFor(s, faction, action, ctx.world, condition, ctx.year) + round * 0.13)
-  return { tribute, amount, gift, chance, cost: actionCost(action, ctx.era, condition) + gift }
+  const step = paymentStep(ctx.era)
+  const payment = clamp(Number.isFinite(draft?.payment) ? Math.round(draft!.payment!) : 0, -step * 4, step * 4)
+  const rights = !!draft?.trade && action !== 'client' && !hasTradeRights(s, faction, ctx.year) && (action === 'peace' || !atWar(s, faction))
+  const access = !!draft?.access && !hasMilitaryAccess(s, faction, ctx.year) && (action === 'peace' || !atWar(s, faction))
+  const maps = !!draft?.maps && (ctx.world.mapRegions?.[faction] ?? 0) > 0 && (action === 'peace' || !atWar(s, faction))
+  const available = ctx.world.territories?.faction === faction ? ctx.world.territories : undefined
+  const offered = draft?.give && available?.give.find(entry => entry.id === draft.give)
+  const requested = draft?.receive && available?.receive.find(entry => entry.id === draft.receive)
+  const extraGive = draft?.giveMore && available?.give.find(entry => entry.id === draft.giveMore)
+  const extraReceive = draft?.receiveMore && available?.receive.find(entry => entry.id === draft.receiveMore)
+  const territory: TerritoryExchange = { give: offered?.id, receive: requested?.id, giveMore: extraGive?.id, receiveMore: extraReceive?.id }
+  const clause = draft?.clause && foreignOptions(s, faction, ctx.world).find(c => c.action === draft.clause && c.target === draft.target)
+  const intervention = clause ? { join: -0.26, break: -0.22, mediate: -0.12, withdraw: -0.16 }[clause.action] : 0
+  const leverage = draft?.pressure ? clamp((ratio - 1) * 0.22, -0.18, 0.19) : 0
+  const chanceBase = action === 'payTribute' && !round ? 0.78 : chanceFor(s, faction, action, ctx.world, condition, ctx.year) + round * 0.13
+  const territorialValue = (offered?.value ?? 0) + (extraGive?.value ?? 0) - (requested?.value ?? 0) - (extraReceive?.value ?? 0)
+  const chance = clamp(chanceBase + territorialValue + intervention + leverage
+    + (tribute ? (draft?.tributeStep ?? 0) * (tribute === 'in' ? -0.08 : 0.08) : 0) + payment / step * 0.055 - (rights && action !== 'exchange' ? 0.05 : 0)
+    - (maps ? 0.04 : 0) - (access ? 0.14 : 0), 0.02, 0.98)
+  let reason = ''
+  if ((draft?.give && !offered) || (draft?.receive && !requested)) reason = 'Una de las regiones ya no puede cederse. Revisa la propuesta.'
+  else if ((draft?.giveMore && (!offered || !extraGive || extraGive.id === offered.id)) ||
+    (draft?.receiveMore && (!requested || !extraReceive || extraReceive.id === requested.id))) reason = 'Elige dos regiones distintas y disponibles.'
+  else if (draft?.clause && !clause) reason = 'La situación diplomática ha cambiado.'
+  else if (draft?.pressure && s.fides < 6) reason = 'Necesitas 6 de Fides para plantear un ultimátum.'
+  else if (rights && ctx.world.embargo) reason = 'El embargo impide acordar derechos comerciales.'
+  else if (ctx.world.closed) reason = 'Ya firmaste un acuerdo con este pueblo este año.'
+  else if (action === 'exchange' && !clause && !rights && !maps && !access && !offered && !requested) reason = 'Añade una cláusula de comercio, paso, mapas o territorio.'
+  return { clause, tribute, amount, gift, chance, rights, access, maps, territory, payment, reason, gain: Math.max(0, -payment),
+    cost: actionCost(action, ctx.era, condition) + gift + Math.max(0, payment) }
 }
 
 const renewable = ['nap', 'alliance', 'peace'] as const
@@ -518,24 +591,43 @@ export function breakTreaty(state: DiplomacyState, f: FactionId, kind: TreatyKin
 
 /* ───────────── Acciones del jugador ───────────── */
 
-export function dipAction(state: DiplomacyState, f: FactionId, a: DipAction, ctx: DipCtx, condition: PeaceCondition = 'none', negotiation?: { round: number }): DipResult {
+export function dipAction(state: DiplomacyState, f: FactionId, a: DipAction, ctx: DipCtx, condition: PeaceCondition = 'none', negotiation?: Negotiation): DipResult {
   const s = ensureActors(state, ctx.era)
   const name = tx.actor[f]
+  if (!s.relations[f]) return { ok: false, accepted: false, slice: s, message: 'El pueblo ya no recibe negociadores.' }
   const stop = blocked(s, f, a, ctx, condition)
   if (stop) return { ok: false, accepted: false, slice: s, message: stop }
   const ratio = powerRatio(ctx.world, f)
-  const terms = negotiation && isNegotiable(a) ? negotiationTerms(s, f, a, condition, ctx, clamp(negotiation.round, 0, 2)) : undefined
+  const terms = (negotiation || a === 'exchange') && isNegotiable(a)
+    ? negotiationTerms(s, f, a, condition, ctx, clamp(negotiation?.round ?? 0, 0, 2), negotiation) : undefined
+  if (terms?.reason) return { ok: false, accepted: false, message: terms.reason, slice: s }
   const chance = terms?.chance ?? chanceFor(s, f, a, ctx.world, condition, ctx.year)
   const cost = terms?.cost ?? actionCost(a, ctx.era, condition)
   if (cost > ctx.coins) return { ok: false, accepted: false, slice: s, message: tx.noCoins(cost) }
-  const done = (slice: DiplomacyState, message: string, paid = true): DipResult =>
-    ({ ok: true, accepted: true, slice: refresh(slice, f, ctx.year, ctx.world), message, chance, cost: paid && cost ? { coins: cost } : undefined })
+  const done = (slice: DiplomacyState, message: string, paid = true): DipResult => {
+    if (terms?.clause) {
+      const { action, target } = terms.clause
+      if (action !== 'withdraw') slice = setTie(slice, f, target, action === 'join' ? { kind: 'enemy', since: ctx.year } : undefined)
+    }
+    const next = terms?.rights || terms?.access ? set(slice, f, {
+      ...(terms.rights ? { tradeUntil: yearAfter(ctx.year, commercialRightsYears) } : {}),
+      ...(terms.access ? { accessUntil: yearAfter(ctx.year, militaryAccessYears) } : {}),
+    }) : slice
+    const extras = [terms?.rights ? 'Derechos comerciales acordados.' : '', terms?.maps ? 'Información cartográfica recibida.' : '',
+      terms?.access ? 'Se concede el paso militar.' : ''].filter(Boolean)
+    return { ok: true, accepted: true, slice: refresh(negotiation?.pressure ? withFides(next, -6) : next, f, ctx.year, ctx.world), message: [message, ...extras].join(' '), chance,
+      cost: paid && cost ? { coins: cost } : undefined, gain: terms?.gain ? { coins: terms.gain } : undefined,
+      maps: terms?.maps ? f : undefined,
+      territory: terms?.territory.give || terms?.territory.receive ? terms.territory : undefined }
+  }
   const win = ctx.roll() < chance
   const until = (years: number) => ctx.year + years + (ctx.year < 0 && ctx.year + years >= 0 ? 1 : 0)
   const signed = (slice: DiplomacyState) => addEvent(slice, f, 'signed', ctx.year)
   const lost = (message: string, kind: DipEventKind = 'refused'): DipResult =>
-    ({ ok: true, accepted: false, slice: refresh(addEvent(s, f, kind, ctx.year), f, ctx.year, ctx.world), message, chance })
+    ({ ok: true, accepted: false, slice: refresh(addEvent(negotiation?.pressure ? withFides(s, -6) : s, f, kind, ctx.year), f, ctx.year, ctx.world), message, chance })
   switch (a) {
+    case 'exchange':
+      return win ? done(signed(s), 'Las dos partes aceptan el intercambio.') : lost(tx.refused(name, a))
     case 'embassy': {
       const [lo, hi] = dipRules.embassyGain
       const gain = Math.round((lo + Math.floor(ctx.roll() * (hi - lo + 1))) * (1 + Math.max(0, ctx.mods?.diplomacy ?? 0)))
@@ -918,6 +1010,8 @@ export function validateDiplomacy(s: DiplomacyState): string[] {
   for (const [f, r] of Object.entries(s.relations ?? {}) as [FactionId, Relation][]) {
     if (!factionIds.includes(f)) errors.push(`pueblo desconocido: ${f}`)
     if (typeof r.attitude !== 'number' || r.attitude < -100 || r.attitude > 100) errors.push(`actitud fuera de rango: ${f}`)
+    if (r.tradeUntil !== undefined && (!Number.isInteger(r.tradeUntil) || !r.tradeUntil || r.war)) errors.push(`acuerdo comercial inválido: ${f}`)
+    if (r.accessUntil !== undefined && (!Number.isInteger(r.accessUntil) || !r.accessUntil || r.war)) errors.push(`permiso militar inválido: ${f}`)
     const treaties = r.treaties ?? []
     const kinds: string[] = treaties.map(t => t.kind)
     if (new Set(kinds).size !== kinds.length) errors.push(`tratado repetido: ${f}`)

@@ -39,7 +39,7 @@ export type EventsOutcome = YearOutcome<EventsState> & {
   applied: string[]
   pending: PendingEvent[]
 }
-export type EventOptionView = { id: string; label: string; detail: string; effects: Effects; affordable: boolean }
+export type EventOptionView = { id: string; label: string; detail: string; effects: Effects; affordable: boolean; followup?: { title: string; years: number } }
 export type EventView = {
   id: string; kind: 'historic' | 'random'; year: number; legend: boolean; adapted: boolean
   title: string; text: string; options: EventOptionView[]
@@ -152,7 +152,7 @@ export function resolveEventsYear(ctx: YearContext, previous: EventsState, facts
     const candidates = randomEvents.filter(def => def.tag !== s.lastTag && holds(def.when, x))
     const recent = s.log.filter(item => ord(ctx.year) - ord(item.year) < eventRules.randomRepeatYears)
     const fresh = candidates.filter(def => !recent.some(item => eventById(item.id)?.tag === def.tag))
-    const pool = fresh.length ? fresh : candidates
+    const pool = fresh
     const total = pool.reduce((n, def) => n + (def.weight ?? 1), 0)
     if (pool.length) {
       let r = ctx.roll() * total
@@ -173,11 +173,12 @@ export function describeEvent(pending: PendingEvent, stock?: Partial<Stock>): Ev
   if (!def) throw new Error(`evento desconocido: ${pending.id}`)
   const c = copy(def, pending.adapted)
   const era = eraAtYear(pending.year)
-  const options = def.options.map(o => {
-      const effects = pricedEffects(o.effects, era, pending.treasury)
-      const [label, detail] = eventText[def.id].options?.[o.id] ?? [o.id, '']
-      return { id: o.id, label, detail, effects, affordable: stock ? affordable(effects, stock) : true }
-    })
+  const options: EventOptionView[] = def.options.map(o => {
+    const effects = pricedEffects(o.effects, era, pending.treasury)
+    const followup = o.followup && { title: eventText[o.followup.id].title, years: o.followup.years }
+    const [label, detail] = eventText[def.id].options?.[o.id] ?? [o.id, '']
+    return { id: o.id, label, detail, effects, followup, affordable: stock ? affordable(effects, stock) : true }
+  })
   if (stock && options.length && options.every(option => !option.affordable))
     options.push({ id: 'postpone-emergency', label: 'Aplazar por falta de recursos',
       detail: 'Roma pierde 2 puntos de felicidad durante tres años.', effects: { happiness: -2 }, affordable: true })

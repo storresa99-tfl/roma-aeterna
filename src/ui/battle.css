@@ -12,11 +12,11 @@
 
 /* — Cabecera con fases — */
 .war-head { display: grid; gap: .3rem; padding: var(--s-4) var(--pad) var(--s-3); background: var(--paper-hi); border-bottom: 1px solid var(--line); }
-.war-head h2 { font: 700 var(--fs-4)/1.1 var(--font-title); color: var(--red); letter-spacing: .03em; }
+.war-head h2 { font: 700 var(--fs-4)/1.1 var(--font-title); color: var(--red-ink); letter-spacing: .03em; }
 .war-steps { list-style: none; margin: 0 0 var(--s-2); padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: .35rem; counter-reset: s; }
 .war-steps li { display: flex; align-items: center; gap: .4rem; font-size: var(--fs-1); color: var(--muted); padding-bottom: .35rem; border-bottom: 3px solid var(--line); transition: border-color .3s, color .3s; }
 .war-steps li i { font-style: normal; display: grid; place-items: center; width: 1.35rem; height: 1.35rem; border-radius: 50%; background: var(--subtle); font-weight: 700; flex: none; }
-.war-steps li.on { color: var(--red); border-color: var(--red); font-weight: 700; }
+.war-steps li.on { color: var(--red-ink); border-color: var(--red); font-weight: 700; }
 .war-steps li.on i { background: var(--red); color: #fff; }
 .war-steps li.done { color: var(--good); border-color: var(--good); }
 .war-steps li.done i { background: var(--good); color: #fff; }
@@ -64,7 +64,7 @@
 .war-track, .war-xp { height: .7rem; border-radius: 99px; background: var(--subtle); border: 1px solid var(--line); overflow: hidden; }
 .war-track i { display: block; height: 100%; width: var(--w); background: var(--red); border-radius: inherit; animation: grow .8s var(--ease) both; transform-origin: left; }
 .war-bar.c-cavalry .war-track i { background: #8b5a2b; } .war-bar.c-ranged .war-track i { background: #4a7298; } .war-bar.c-siege .war-track i { background: #6a5e56; } .war-bar.c-naval .war-track i { background: #2f6f92; }
-.war-bar.likely span, .war-bar.likely b { font-weight: 800; color: var(--red); }
+.war-bar.likely span, .war-bar.likely b { font-weight: 800; color: var(--red-ink); }
 .war-bar b { text-align: right; font-variant-numeric: tabular-nums; }
 .war-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .35rem; }
 .war-chips li { padding: .15rem .6rem; border-radius: 99px; background: var(--good-bg); color: var(--good); font-size: var(--fs-1); font-weight: 600; }
@@ -87,7 +87,7 @@
 .war-actions button:active, .war-tactic:active { transform: scale(.97); }
 .war-scout .war-actions, .war-tactic-step .war-actions { grid-template-columns: 1.7fr 1fr; }
 .war-chosen { grid-column: 1 / -1; text-align: center; font-size: var(--fs-1); color: var(--muted); }
-.war-chosen strong { color: var(--red); }
+.war-chosen strong { color: var(--red-ink); }
 
 /* — Tácticas: tarjetas grandes con contraste piedra-papel-tijera — */
 .war-counter ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .4rem; }
@@ -95,7 +95,7 @@
 .war-counter li b { font-size: var(--fs-1); } .war-counter li i { font-style: normal; font-weight: 800; font-size: var(--fs-2); }
 .war-counter li span { color: var(--muted); line-height: 1.2; overflow-wrap: anywhere; }
 .war-counter li.likely { border-color: var(--red); background: var(--red-bg); box-shadow: 0 0 0 1px var(--red) inset; }
-.war-counter li.likely i { color: var(--red); }
+.war-counter li.likely i { color: var(--red-ink); }
 .war-tactics { display: grid; gap: var(--s-3); grid-template-columns: minmax(0, 1fr); }
 .war-tactic { display: grid; grid-template-rows: auto 1fr; padding: 0; text-align: left; border: 2px solid var(--line); border-radius: var(--r-md); background: var(--surface); overflow: hidden; min-height: 44px;
   box-shadow: var(--shadow-1); transition: transform .15s var(--ease), border-color .2s, box-shadow .25s; animation: war-in .5s var(--ease) both; }
@@ -259,3 +259,6 @@
 .war-round-actions > button.has-hint { text-align: left; align-items: flex-start; flex: 1 1 100%; min-height: 44px; }
 .war-round-actions > button.has-hint > span { display: flex; flex-direction: column; gap: .1rem; }
 .order-hint { display: block; font-weight: 400; font-size: .72rem; line-height: 1.25; opacity: .8; white-space: normal; }
+[data-theme="dark"] .war-card.own .war-big b { color: #ff9c8a; }
+[data-theme="dark"] .war-card.foe .war-big b { color: #b5cdee; }
+.war-big { flex-wrap: wrap; }

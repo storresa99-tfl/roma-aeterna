@@ -138,6 +138,21 @@ describe('mundo e IA', () => {
     expect(validateWorld(a.w)).toEqual([])
   })
 
+  it('desiste ante una defensa desproporcionada y retira una marcha si se firma una tregua', () => {
+    const world = initWorld(-753)
+    const attitude = { sabines: -100, etruscans: 80, latins: 80 }
+    const strong = resolveWorldYear(ctx(-753, () => 0), world, facts({ attitude, garrisons: { roma: 10000 } }))
+    expect(strong.spawned).toEqual([])
+
+    const weak = facts({ attitude, garrisons: { roma: 1 } })
+    const departure = resolveWorldYear(ctx(-753, () => 0), world, weak)
+    expect(departure.spawned).toHaveLength(1)
+    const truce = resolveWorldYear(ctx(-752, () => 0), departure.slice, { ...weak, pacts: new Set(['sabines']) })
+    expect(truce.slice.armies).toEqual([])
+    expect(truce.chronicle[0].text).toContain('pacto vigente')
+    expect(truce.lost).toEqual([])
+  })
+
   it('una guarnición fuerte rechaza el asedio y los ejércitos se mueven 1–2 regiones al año', () => {
     let w = applyWorldEffects(initWorld(-390), { spawn: [{ faction: 'gauls', strength: 100, at: 'cisalpina', target: 'roma' }] }, -390)
     expect(w.armies[0].path).toEqual(['etruria', 'veii', 'roma'])

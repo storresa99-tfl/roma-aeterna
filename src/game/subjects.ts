@@ -1,5 +1,6 @@
 // Ciudades sometidas (§9): cultura y límite de ciudades, estatus, tributo, guarnición, lealtad y revueltas.
 // Lógica pura. Cultura, guarniciones, gobernadores y datos de región entran como parámetros (SubjectsFacts).
+import { validTown, type Town } from './towns'
 import type { Stock } from '../data/rules'
 import { tt, type SubjectErrorCode } from '../data/text-trade'
 import type { Chronicle, Mods, RegionId, YearContext, YearOutcome } from './contracts'
@@ -25,6 +26,7 @@ export type Subject = {
   upgrade?: { to: SubjectStatus; years: number }
   /** Habitantes de Roma enviados como colonos (informativo). */
   colonists: number
+  town?: Town
   romanization?: number
 }
 export type Rebel = { region: RegionId; year: number; troops: number }
@@ -320,6 +322,7 @@ export function validateSubjects(slice: SubjectsState, facts?: SubjectsFacts): s
     if (!(c.loyalty >= 0 && c.loyalty <= 100)) bad.push(`loyalty.${c.region}`)
     if (![0, 1, 2].includes(c.tribute)) bad.push(`tribute.${c.region}`)
     if (c.romanization !== undefined && !(c.romanization >= 0 && c.romanization <= 100)) bad.push(`romanization.${c.region}`)
+    if (c.town !== undefined && !validTown(c.town)) bad.push(`town.${c.region}`)
     if (c.years < 0 || c.colonists < 0) bad.push(`counters.${c.region}`)
     if (c.upgrade && nextStatus(c.status) !== c.upgrade.to) bad.push(`upgrade.${c.region}`)
     if (c.governor) {

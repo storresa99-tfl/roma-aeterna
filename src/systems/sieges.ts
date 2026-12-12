@@ -1,11 +1,11 @@
 import { regionName } from '../data/text-world'
 import { countUnits, relocateForce, type ArmyState } from '../game/army'
-import { canAcceptSurrender, advanceSieges, canBesiege, releaseSiegeArmy, siegeCost, siegeForce, siegeLabels,
+import { portClosed, surrenderPrice, canAcceptSurrender, advanceSieges, canBesiege, releaseSiegeArmy, siegeCost, siegeForce, siegeLabels,
   siegeMethods, siegeOf, startSiege, validateSieges, type SiegeState } from '../game/sieges'
 import { regionIds, type RegionId } from '../game/contracts'
 import type { State } from '../game/types'
 import { esc } from '../ui/art/ornaments'
-import { btn, stockString } from '../ui/format'
+import { btn, num, stockString } from '../ui/format'
 import { addReport } from './reports'
 import { applyBattle, registerPage, registerSystem, withSlice } from './registry'
 import { attackRequest, worldOf } from './world'
@@ -57,10 +57,13 @@ registerPage({
     const army = localArmy(state)
     const force = siege && siegeForce(army, siege)
     if (siege && force) {
+      const price = surrenderPrice(siege)
       return `<section class="battle"><h3>${regionName(target)} · Año ${siege.elapsed + 1}</h3>
         <p>Víveres <b>${siege.supplies} %</b> · brecha <b>${siege.breach} %</b></p>
         <p>Coste anual ${stockString(siegeCost(force, siege))}</p>
         <div class="button-row">${siegeMethods.map(method => btn(siegeLabels[method], 'siege-switch', `${target}:${method}`, siege.method === method ? 'primary' : 'quiet', method === 'mine' ? 'ram' : 'wall')).join('')}</div>
+        <p>${portClosed(army, target) ? 'Puerto bloqueado. Consumen víveres un 40 % más rápido.' : 'Una patrulla naval junto a un puerto corta el socorro exterior.'}</p>
+        ${price ? btn(`Negociar la rendición · ${num(price)} denarios`, 'siege-buy', target, 'quiet') : ''}
         <p>Socavar consume madera. Si hay una brecha, el asalto con escalas y arietes encuentra menos resistencia.</p>
         <div class="button-row">${btn('Asaltar la plaza', 'siege-assault', target, 'quiet', 'sword')}
           ${siege.supplies === 0 ? btn('Aceptar la rendición', 'siege-surrender', target, 'primary', 'pact') : ''}
@@ -106,8 +109,13 @@ registerPage({
       const next = withSlice(withSlice(state, key, without(active, target)), 'army', releaseSiegeArmy(army, siege))
       return { state: report(next, target, 'Roma levanta el asedio.'), open: { page: 'map', value: target } }
     }
-    if (action === 'siege-surrender' && request) {
-      if (!canAcceptSurrender(world, army, siege)) return fail()
+    if ((action === 'siege-surrender' || action === 'siege-buy') && request) {
+      if (action === 'siege-buy') {
+        const price = surrenderPrice(siege)
+        if (!price) return fail()
+        if (state.stock.coins < price) return { toast: { message: 'Faltan denarios.', kind: 'error' } }
+        state = { ...state, stock: { ...state.stock, coins: state.stock.coins - price } }
+      } else if (!canAcceptSurrender(world, army, siege)) return fail()
       // La rendición no decide sola el destino de la plaza: se ofrecen las mismas salidas que tras una victoria.
       const ended = applyBattle(state, { ...request, force: siege.force, result: 'victory', won: true, settlement: 'ally' })
       const next = withSlice(ended, 'army', relocateForce(localArmy(ended), siege.force, target))

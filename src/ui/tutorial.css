@@ -81,12 +81,7 @@
 .tip-card p { margin: 0; grid-column: 2; font-size: .9375rem; line-height: 1.4; }
 .tip-card button { grid-column: 2; justify-self: start; min-height: 44px; padding: 0 var(--s-4); font-size: var(--fs-1); }
 
-/* Botón «Avanzar» con subtítulo */
-.dock-turns .fast-turn > span { display: flex; flex-direction: column; align-items: center; gap: .1rem; line-height: 1.15; text-align: center; }
-.dock-turns .fast-turn small { color: var(--muted); font-size: .6875rem; font-weight: 500; line-height: 1.15; }
 .dock-turns > button { padding-inline: var(--s-2); }
-.dock-turns > button.fast-turn { flex-grow: 1.3; }
-.dock-turns > button.fast-turn > svg { display: none; }
 .dock-turns > button.end-turn { flex-grow: 1; }
 
 @media (prefers-reduced-motion: reduce) {

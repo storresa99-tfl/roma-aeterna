@@ -1,6 +1,8 @@
 // Integración de los sistemas «trade» (comercio, annona, collegia, moneda) y «subjects» (ciudades sometidas y cultura).
 // Construye los hechos (TradeFacts / SubjectsFacts) a partir del estado completo y conecta las páginas «trade» y «provinces».
 // El mundo (slice `world`) manda sobre QUIÉN posee una región; este sistema guarda el detalle de cada ciudad (lealtad, tributo, gobernador).
+import { strategyOf } from '../game/strategy'
+import { initialTown, projects, growTown, localBudget, localCult, townOf } from '../game/towns'
 import { marketIds, tradeRules, type MarketId } from '../data/goods'
 import { heroById } from '../data/heroes'
 import { adminCost } from '../game/expansion'
@@ -19,7 +21,7 @@ import {
   cultureLevel, initialSubjects, requiredGarrison, romanizationOf, resolveSubjectsYear, statusOrder, subjectMods, subjectRules, validateSubjects,
   type GovernorInfo, type Subject, type SubjectsFacts, type SubjectsState, type SubjectStatus,
 } from '../game/subjects'
-import { atWar, honorContract, type DiplomacyState } from '../game/diplomacy'
+import { atWar, hasTradeRights, honorContract, relationOf, type DiplomacyState } from '../game/diplomacy'
 import { regionName } from '../data/text-world'
 import { addReport } from './reports'
 import { collegiaMods, contractOffer, deliverContract, initialTrade, resolveTradeYear, setEscort, validateTrade, type RegionTrade, type TradeFacts, type TradeState } from '../game/trade'
@@ -27,8 +29,8 @@ import type { State } from '../game/types'
 import { economy } from '../game/year'
 import { recordProvinceLoss, heldRegions, setStatus, type WorldState } from '../game/world'
 import { handleSubjectAction, subjectsPanel, type SubjectsView } from '../ui/subjects-panel'
-import { handleTradeAction, tradePanel, type Lot, type RouteDraft, type TradeTab, type TradeView } from '../ui/trade-panel'
-import { activePrices, eventsOf } from './world'
+import { handleTradeAction, initialDraft, tradePanel, type Lot, type RouteDraft, type TradeTab, type TradeView } from '../ui/trade-panel'
+import { activePrices, eventsOf, nominalFaction } from './world'
 import { eraIndex, globalMods, registerPage, registerSystem, withSlice, type PageResult, type UiContext } from './registry'
 
 // ── Slices ─────────────────────────────────────────────────────────────────────
@@ -98,21 +100,41 @@ export function tradeFacts(state: State): TradeFacts {
   const out: Partial<Record<RegionId, RegionTrade>> = {}
   const free: RegionId[] = []
   const guarded: RegionId[] = []
+  const commercial: RegionId[] = []
+  const dip = state.systems.diplomacy as DiplomacyState | undefined
   for (const id of regionIds) {
     if (id === 'roma' || !isRelevant(id, era)) continue
     const data = regionData[id]
-    const status = world?.regions[id].status
+    const current = world?.regions[id]
+    const status = current?.status
+    const owner = current?.owner === 'free' ? nominalFaction(id, state.year) : current?.owner
+    const faction = owner && owner !== 'rome' ? owner : undefined
     const mine = held.has(id)
     const produces: MarketId[] = [data.good]
     if (data.resource !== 'coins') produces.push(data.resource)
     const visitors = world?.armies.some(a => a.at === id) ? 0.15 : 0
+    const rights = !!(dip && faction && hasTradeRights(dip, faction, state.year))
+    const allied = !!(dip && faction && relationOf(dip, faction).treaties.some(treaty => treaty.kind === 'alliance' || treaty.kind === 'client'))
+    const scarcity: Partial<Record<MarketId, number>> = {}
+    const disputed = strategyOf(state).plans.some(p => p.to === id)
+    for (const route of tradeOf(state)?.routes ?? []) {
+      if (route.to !== id) continue
+      scarcity[route.import] = 1 + Math.min(0.22, route.capacity / 400)
+      scarcity[route.export] = 1 - Math.min(0.15, route.capacity / 500)
+    }
+    const cycle = Math.floor(ord(state.year) / 5) + regionIds.indexOf(id)
+    const needed: MarketId = disputed ? 'iron' : cycle % 3 === 0 ? 'wheat' : cycle % 2 === 0 ? 'wood' : 'stone'
+    scarcity[needed] = (scarcity[needed] ?? 1) * (disputed ? 1.55 : 1.18)
     out[id] = {
-      produces,
-      demands: (terrainDemand[data.terrain] ?? []).filter(g => !produces.includes(g)),
-      danger: Math.min(1, terrainDanger[data.terrain] * (mine ? 0.4 : 1) + visitors),
+      produces, scarcity,
+      demands: [...new Set([...(terrainDemand[data.terrain] ?? []), needed])].filter(g => !produces.includes(g)),
+      danger: Math.min(1, terrainDanger[data.terrain] * (mine ? 0.4 : 1) + visitors + (disputed ? 0.3 : 0)),
       port: data.coast,
       subject: mine,
+      embargo: !!(dip && faction && (atWar(dip, faction) || (strategyOf(state).embargo[faction] ?? -Infinity) > state.year)),
+      needsRights: !!(dip && faction && dip.relations[faction] && !rights && !allied),
     }
+    if (rights) commercial.push(id)
     if (mine && (status === 'colony' || status === 'municipium')) free.push(id)
     if (mine && status === 'ally') guarded.push(id)
   }
@@ -122,7 +144,6 @@ export function tradeFacts(state: State): TradeFacts {
   // Choques de precios de los esdeveniments (sequía, cosecha…): se aplican al mercado cada año que duran.
   const shocks: Partial<Record<MarketId, number>> = {}
   for (const { good, pct } of activePrices(state)) if ((marketIds as readonly string[]).includes(good)) shocks[good as MarketId] = (shocks[good as MarketId] ?? 0) + pct
-  const dip = state.systems.diplomacy as DiplomacyState | undefined
   if (dip && factionIds.some(f => atWar(dip, f))) shocks.iron = (shocks.iron ?? 0) + 0.06
   if (held.has('aegyptus')) shocks.wheat = (shocks.wheat ?? 0) - 0.09
   if (held.has('citerior') || held.has('ulterior')) shocks.silver = (shocks.silver ?? 0) - 0.06
@@ -137,7 +158,7 @@ export function tradeFacts(state: State): TradeFacts {
     garrison: army ? countUnits(army.garrison) : state.garrison,
     patrol,
     escorts,
-    agreements: { free, protected: guarded },
+    agreements: { free, protected: guarded, commercial },
   }
 }
 
@@ -152,21 +173,27 @@ export function subjectFacts(state: State, slice: SubjectsSlice): SubjectsFacts 
   const world = worldOf(state)
   const army = armyOf(state)
   const facts: SubjectsFacts = {
-    culture: slice.culture, regions: {}, garrisons: {}, governors: governorsOf(state), unrest: {}, integration: {}, citizenship: citizenship(state),
+    culture: slice.culture, regions: {}, garrisons: {}, governors: governorsOf(state), unrest: {}, local: {}, integration: {}, citizenship: citizenship(state),
   }
   const homePool = army ? Math.floor(countUnits(army.garrison) * subjectRules.homeShare) : 0
   for (const city of slice.cities) {
     const id = city.region
     const data = regionData[id]
+    const town = townOf(city)
+    const budget = localBudget(city)
+    const cult = localCult(city, romanizationOf(city))
+    const production: Partial<Stock> = { [data.resource]: data.yield + budget.extra }
+    if (budget.wheat) production.wheat = (production.wheat ?? 0) + budget.wheat
+    facts.local![id] = town.buildings.temple
     facts.regions[id] = {
       mods: data.passive,
-      yield: { [data.resource]: data.yield } as Partial<Stock>,
+      yield: production, tribute: subjectRules.baseTribute + budget.levy,
       levies: Math.round(data.yield / 6),
-      admin: adminCost(id, slice.cities.length),
+      admin: adminCost(id, slice.cities.length) + budget.upkeep,
     }
     const strength = world?.regions[id].strength ?? strengthAt(id, state.year)
     const trade = tradeOf(state).routes.some(route => route.to === id)
-    facts.integration![id] = (city.status === 'ally' ? 0.14 : city.status === 'municipium' ? 0.75 : 0.4) +
+    facts.integration![id] = cult.integration + (city.status === 'ally' ? 0.14 : city.status === 'municipium' ? 0.75 : 0.4) +
       (trade ? 0.16 : 0) + (city.governor ? 0.2 : 0) + (facts.citizenship ? 0.24 : 0) + (city.colonists ? 0.3 : 0)
     const required = requiredGarrison(strength, city.status, romanizationOf(city), garrisonShare)
     // Cuentan los soldados en la plaza, la mitad de los de regiones vecinas y una parte de la guarnición de Roma repartida entre las ciudades.
@@ -174,9 +201,9 @@ export function subjectFacts(state: State, slice: SubjectsSlice): SubjectsFacts 
     const local = army ? army.armies.filter(f => f.location === id).reduce((n, f) => n + countUnits(f.units), 0) : required
     const home = Math.min(homePool / Math.max(1, slice.cities.length), required * subjectRules.homeCap)
     const present = army ? Math.floor(local + near * subjectRules.nearShare + home) : required
-    facts.garrisons[id] = { required, present }
+    facts.garrisons[id] = { required, present: present + town.militia }
     const threat = world?.armies.some(a => a.at === id) ? 4 : world?.armies.some(a => a.target === id) ? 2 : 0
-    if (threat) facts.unrest![id] = threat
+    if (threat || cult.unrest) facts.unrest![id] = threat + cult.unrest
   }
   return facts
 }
@@ -251,6 +278,13 @@ registerSystem({
         revolt: state.revolt || out.revolt,
     }
     const active = out.report.routes.filter(route => route.units > 0)
+    if (state.systems.strategy) {
+      const delivered = active.flatMap(item => {
+        const route = routes.find(r => r.id === item.id)
+        return route && !item.lost && item.importUnits > 0 ? [route.to] : []
+      })
+      next = withSlice(next, 'strategy', { ...strategyOf(state), delivered })
+    }
     if (active.length) {
       const best = active.reduce((a, b) => a.profit >= b.profit ? a : b)
       const route = slice.routes.find(item => item.id === best.id)
@@ -306,7 +340,12 @@ registerSystem({
     const culture = round1(slice.culture + gain)
     const level = cultureLevel(culture).level
     if (level > cultureLevel(slice.culture).level) chronicle.push({ text: tt.cultureUp(level), tone: 'good' })
-    const next: SubjectsSlice = { ...out.slice, culture }
+    const cities = out.slice.cities.map(city => {
+      const town = growTown(city, state.foodDeficit)
+      if (city.town?.work && !town.work) chronicle.push({ text: regionName(city.region) + ' · ' + projects[city.town.work.kind][0] + ' · Obra terminada.', tone: 'good' })
+      return { ...city, town }
+    })
+    const next: SubjectsSlice = { ...out.slice, cities, culture }
 
     let world = worldOf(state)
     if (world) {
@@ -314,6 +353,29 @@ registerSystem({
       for (const c of next.cities) if (world.regions[c.region].status !== c.status) world = setStatus(world, c.region, c.status)
     }
     let result: State = { ...withSlice(state, 'subjects', next), stock: applyStock(state, out.stock) }
+    if (ctx.era > 0 && result.systems.strategy) {
+      const s = strategyOf(result)
+      const cap = storageCaps(result).wheat
+      const space = cities.reduce((n,c) => n + Math.floor(townOf(c).population / 2), 0)
+      const stored = Math.min(space, s.reserve)
+      const displaced = Math.min(cap - result.stock.wheat, s.reserve - stored)
+      const wheat = result.stock.wheat + displaced
+      const sent = wheat < cap * 0.25 ? -Math.min(stored, Math.floor(cap / 2) - wheat)
+        : s.saveGrain ? Math.min(space - stored, Math.max(0, wheat - Math.ceil(cap * 0.88))) : 0
+      let remaining = stored + sent
+      if (s.saveGrain && sent >= 0) for (const city of cities) {
+        const town = city.town
+        const cost = Math.ceil(town.population / 25)
+        const limit = initialTown(city.region).population * (2 + town.buildings.granary)
+        if (remaining < cost || town.population >= limit) continue
+        remaining -= cost
+        town.population = Math.min(limit, town.population + Math.ceil(cost / 12))
+      }
+      if (sent || remaining !== s.reserve) {
+        result = withSlice({ ...result, stock: { ...result.stock, wheat: wheat - sent } }, 'strategy', { ...s, reserve: remaining })
+        if (sent < 0) chronicle.push({ text: 'Las provincias envían a Roma ' + (-sent).toLocaleString('es-ES') + ' de trigo.', tone: 'good' })
+      }
+    }
     if (world) result = withSlice(result, 'world', world)
     const army = armyOf(result)
     if (army && out.levies > 0 && isUnit('curiaWarrior'))
@@ -340,6 +402,12 @@ function tradeView(state: State, ui: UiContext): TradeView {
 function tradeAct(action: string, value: string, state: State, ui: UiContext): PageResult {
   const view = tradeView(state, ui)
   const fail = (message: string): PageResult => ({ toast: { message, kind: 'error' } })
+  if (action === 'trade-negotiate') {
+    const owner = worldOf(state)?.regions[value as RegionId]?.owner
+    const faction = owner === 'free' ? nominalFaction(value as RegionId, state.year) : owner
+    if (faction && faction !== 'rome') return { open: { page: 'diplomacy', value: faction } }
+    return {}
+  }
   if (action === 'trade-escort') {
     const [id, fleet] = value.split(':')
     const result = setEscort(view.slice, Number(id), fleet || undefined, view.facts)
@@ -354,6 +422,7 @@ function tradeAct(action: string, value: string, state: State, ui: UiContext): P
     const contract = view.slice.contract
     const faction = contract && contractFaction(state, contract.to)
     if (!contract || (value === 'esteem' && !faction)) return fail('El contrato ya no admite esa recompensa.')
+    if (view.facts.regions[contract.to]?.embargo) return fail('La guerra suspende la entrega de este contrato.')
     const delivery = deliverContract(view.slice, state.stock, state.year, value === 'coins')
     if (!delivery) return fail('Falta mercancía o el contrato ha vencido.')
     if (!fits(state, delivery.stock)) return fail(tt.storageFull)
@@ -384,7 +453,15 @@ registerPage({
   prefixes: ['trade-'],
   render: (state, value, ui) => {
     const mem = memory(ui)
-    if (value !== (mem.seen ?? '')) { mem.seen = value; if (value === 'routes') mem.tab = value }
+    if (value !== (mem.seen ?? '')) {
+      mem.seen = value
+      const [tab, target] = value.split('/')
+      if (tab === 'routes') {
+        mem.tab = 'routes'
+        const to = regionIds.find(id => id === target && id !== 'roma')
+        if (to) mem.draft = { ...(mem.draft ?? initialDraft()), kind: 'land', to }
+      }
+    }
     return `${marketLevel(state) < 1 ? buildNotice('market', gateText.noMarket, 'Construir el Mercado')
     : portLevel(state) < 1 ? buildNotice('port', gateText.noPort, 'Construir el Puerto') : ''}${tradePanel(tradeView(state, ui))}`
   },
@@ -398,6 +475,7 @@ function subjectsView(state: State): SubjectsView {
   return {
     slice,
     facts: subjectFacts(state, slice),
+    mods: globalMods(state),
     wallet: { coins: state.stock.coins, people: state.people },
     heroes: heroesOf(state)?.recruited.filter(r => r.role !== 'general' && heroById[r.id]).map(r => ({ id: r.id, name: heroById[r.id].name })),
   }

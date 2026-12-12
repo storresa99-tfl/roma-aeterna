@@ -46,7 +46,7 @@ describe('hojas propias de main.ts', () => {
     ['por qué: felicidad', () => metric(state, 'happiness')],
     ['revuelta', () => revolt(state)],
     ['edificio', () => buildingPanel(state, first.id, false)],
-    ['ajustes', () => settingsPanel({ dark: false, saver: false, fastLimit: 10, fastMax: 25 })],
+    ['ajustes', () => settingsPanel({ dark: false, saver: false })],
   ]
   for (const [name, render] of cases) {
     it(`«${name}»: sin undefined, NaN ni ids sin traducir`, () => {

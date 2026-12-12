@@ -81,7 +81,9 @@ export const cost = (kind: BuildingKind, level: number, state?: State) => {
   const factor = Math.max(0, 1 - (kind === 'wall' ? mods?.wallDiscount ?? 0 : mods?.aqueductDiscount ?? 0))
   const values = zeroStock()
   for (const resource of resources) {
-    values[resource] = Math.round((buildings[kind].cost[resource] ?? 0) * rules.costGrowth ** (level - 1) * costFactor(kind, level) * factor)
+    if (kind === 'quarry' && level === 1 && resource === 'stone') continue
+    const earlyWorks = level >= 2 && level <= 4 && resource === 'wood' && (kind === 'sawmill' || kind === 'quarry') ? 0.85 : 1
+    values[resource] = Math.round((buildings[kind].cost[resource] ?? 0) * rules.costGrowth ** (level - 1) * costFactor(kind, level) * factor * earlyWorks)
   }
   return values
 }

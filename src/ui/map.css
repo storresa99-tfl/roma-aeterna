@@ -73,16 +73,8 @@
 .map.map-painted .map-art { display: inline; }
 .map.map-painted :is(.map-sea, .map-shallow, .map-waves, .map-ground, .map-inner, .map-deserts, .map-deltas, .map-fertile, .map-ranges, .map-desertdots,
   .map-trees, .map-peaks, .map-seanames, .map-rangenames, .map-rivernames) { display: none !important; }
-/* Costas, lagos y ríos siguen siendo vector sobre la pintura: la base (2048 px para 1000 unidades) se ve borrosa en un móvil de 3×, el trazo no.
-   Grosor en píxeles de pantalla (--inv = 1/zoom, ver paint() en map-view.ts) y tinta suave para que encaje con el gouache. */
-.map.map-painted .map-coast { stroke: #5b4326; stroke-width: calc(var(--inv, 1) * 1.1); opacity: .62; }
-.map.map-painted .map-lakes { fill: none; stroke: #4f7f8c; stroke-width: calc(var(--inv, 1) * .9); opacity: .7; }
-.map.map-painted .map-river { opacity: .72; }
-.map.map-painted .map-river.r0 { stroke-width: calc(var(--inv, 1) * .8); opacity: .6; }
-.map.map-painted .map-river.r1 { stroke-width: calc(var(--inv, 1) * 1.2); }
-.map.map-painted .map-river.r2 { stroke-width: calc(var(--inv, 1) * 1.7); }
-.map.map-painted.map-far .map-river.r0 { display: none; }
-.map.map-painted.map-gesture :is(.map-coast, .map-lakes, .map-river) { visibility: hidden; }
+/* La costa y los ríos los aporta la pintura. El vector completo se conserva si falla la imagen. */
+.map.map-painted .map-hydro { display: none; }
 
 /* Territorios: lavado radial suave del color del dueño (degradado por región), recortado a la tierra; zonas de toque invisibles */
 .map .map-cell { fill: transparent; stroke: none; cursor: pointer; }
@@ -269,7 +261,7 @@
 .map .map-layer-picker summary { width: fit-content; display: flex; gap: .35rem; min-width: 44px; height: 44px; padding: 0 .8rem 0 .65rem; align-items: center; justify-content: center; font-size: var(--fs-1); font-weight: 600; border: 1px solid var(--line); border-radius: 22px; background: var(--surface); cursor: pointer; list-style: none; }
 .map .map-layer-picker summary::-webkit-details-marker { display: none; }
 .map .map-layer-picker > div { display: grid; width: max-content; max-width: calc(100vw - 1.3rem); max-height: calc(100% - 4.5rem); overflow-y: auto; gap: .1rem; margin-top: .25rem; background: var(--surface); padding: .3rem; border-radius: .6rem; box-shadow: 0 .15rem .5rem #0004; }
-.map .map-layer-picker button { justify-content: flex-start; min-height: 40px; white-space: nowrap; overflow-wrap: normal; }
+.map .map-layer-picker button { justify-content: flex-start; min-height: 44px; white-space: nowrap; overflow-wrap: normal; }
 .map .map-layer-picker button[aria-pressed="true"] { background: var(--red); color: white; }
 .map .map-layer-picker button[aria-pressed="true"] svg { color: currentColor; }
 .map .map-layer-picker:not([open]) > div { display: none; }
@@ -298,4 +290,32 @@
 .sheet-tip:has(+ .sheet-content.map) .tip-card img, .sheet-tip:has(+ .sheet-content.map) .tip-card strong { display: none; }
 .sheet-tip:has(+ .sheet-content.map) .tip-card p { grid-column: 1; font-size: .8125rem; line-height: 1.3; }
 .sheet-tip:has(+ .sheet-content.map) .tip-card button { grid-column: 2; grid-row: 1; justify-self: end; padding: 0 var(--s-3); }
+
+
+/* Atlas. Dos fondos excluyentes, con las mismas fichas y la misma geografía. */
+.game .map { --atlas-north:#bac69c; --atlas-south:#deb477; --map-sea-a:#b6d5ca; --map-sea-b:#719fa5 }
+.game[data-theme=dark] .map { --atlas-north:#536955; --atlas-south:#966f4d; --map-sea-a:#3b6266; --map-sea-b:#182e36 }
+.map.map-painted .atlas-lines { display:none }
+.map .map-ground { fill:url(#atlas-land) }
+.map .map-coast { stroke-width:.76 }
+.map .map-inner { stroke-width:6; opacity:.38 }
+.map .map-waves { opacity:.28; stroke-width:.44 }
+.map .map-river { opacity:.78; stroke-width:.6 }
+.map .map-label { font-size:12px; stroke-width:4px; letter-spacing:.015em }
+.map .rome .map-label, .map .sel .map-label { font-size:13px; fill:#872320; stroke:#fff0c8 }
+.map .map-dot { filter:none; stroke-width:1.55 }
+.map .map-halo { stroke:#8b4e14; stroke-width:1.75 }
+.map .map-rangenames, .map .map-rivernames { pointer-events:none }
+.map .map-seanames text { font-size:7px; letter-spacing:.05em }
+.map:not(.map-painted).map-near :is(.map-rangenames,.map-rivernames) { display:none }
+.map:not(.map-painted).map-near .map-seanames text { font-size:5px!important; opacity:.52 }
+.game[data-theme=dark] .map :is(.map-rangenames,.map-rivernames,.map-seanames) text { fill:#f9edcd }
+.map .map-layer-picker .map-atlas { border-top:1px solid var(--line-gold) }
+.map .map-layer-picker[open] { z-index:5; max-height:calc(100% - 1rem) }
+.map .map-layer-picker > div { max-height:min(56dvh,23rem); overscroll-behavior:contain }
+.map .map-layer-picker[open] ~ .map-legend { visibility:hidden }
+.game .map .map-layer-picker button { white-space:normal; overflow-wrap:anywhere; text-align:left }
+.game[data-theme=dark] .map-painted .map-art { opacity:.85 }
+.game[data-theme=dark] .map-painted { background:#231912 }
+@media (prefers-reduced-motion: reduce) { .map .map-tile { transition:none } }
 

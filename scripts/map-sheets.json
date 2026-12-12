@@ -1,16 +1,196 @@
 {
-  "_": "Plan de láminas regionales del mapa de alta resolución. `box` = [x0, y0, x1, y1] en píxeles de public/art/map/world.webp (2048×1438). Cuadrícula 3×3 de 768×576 con solape de 128 px (columnas) y ~145 px (filas). Ver docs/MAPA-ALTA-RESOLUCIO.md.",
   "baseW": 2048,
   "baseH": 1438,
   "sheets": [
-    { "id": "italia-adriatico-egeo", "box": [640, 431, 1408, 1007], "priority": 1 },
-    { "id": "iberia-mediterraneo-oeste", "box": [0, 431, 768, 1007], "priority": 2 },
-    { "id": "anatolia-levante", "box": [1280, 431, 2048, 1007], "priority": 3 },
-    { "id": "galia-britania", "box": [0, 0, 768, 576], "priority": 4 },
-    { "id": "germania-danubio", "box": [640, 0, 1408, 576], "priority": 5 },
-    { "id": "africa-central-cirenaica", "box": [640, 862, 1408, 1438], "priority": 6 },
-    { "id": "ponto-caucaso", "box": [1280, 0, 2048, 576], "priority": 7 },
-    { "id": "africa-oeste", "box": [0, 862, 768, 1438], "priority": 8 },
-    { "id": "egipto-arabia", "box": [1280, 862, 2048, 1438], "priority": 9 }
+    {
+      "id": "detall-608-592",
+      "box": [
+        608,
+        592,
+        992,
+        880
+      ],
+      "priority": 1
+    },
+    {
+      "id": "detall-928-592",
+      "box": [
+        928,
+        592,
+        1312,
+        880
+      ],
+      "priority": 2
+    },
+    {
+      "id": "detall-288-592",
+      "box": [
+        288,
+        592,
+        672,
+        880
+      ],
+      "priority": 3
+    },
+    {
+      "id": "detall-0-592",
+      "box": [
+        0,
+        592,
+        384,
+        880
+      ],
+      "priority": 4
+    },
+    {
+      "id": "detall-1248-592",
+      "box": [
+        1248,
+        592,
+        1632,
+        880
+      ],
+      "priority": 5
+    },
+    {
+      "id": "detall-1568-592",
+      "box": [
+        1568,
+        592,
+        1952,
+        880
+      ],
+      "priority": 6
+    },
+    {
+      "id": "detall-608-352",
+      "box": [
+        608,
+        352,
+        992,
+        640
+      ],
+      "priority": 7
+    },
+    {
+      "id": "detall-928-352",
+      "box": [
+        928,
+        352,
+        1312,
+        640
+      ],
+      "priority": 8
+    },
+    {
+      "id": "detall-288-352",
+      "box": [
+        288,
+        352,
+        672,
+        640
+      ],
+      "priority": 9
+    },
+    {
+      "id": "detall-0-352",
+      "box": [
+        0,
+        352,
+        384,
+        640
+      ],
+      "priority": 10
+    },
+    {
+      "id": "detall-1248-352",
+      "box": [
+        1248,
+        352,
+        1632,
+        640
+      ],
+      "priority": 11
+    },
+    {
+      "id": "detall-1568-352",
+      "box": [
+        1568,
+        352,
+        1952,
+        640
+      ],
+      "priority": 12
+    },
+    {
+      "id": "detall-608-832",
+      "box": [
+        608,
+        832,
+        992,
+        1120
+      ],
+      "priority": 13
+    },
+    {
+      "id": "detall-928-832",
+      "box": [
+        928,
+        832,
+        1312,
+        1120
+      ],
+      "priority": 14
+    },
+    {
+      "id": "detall-1248-832",
+      "box": [
+        1248,
+        832,
+        1632,
+        1120
+      ],
+      "priority": 15
+    },
+    {
+      "id": "detall-1664-832",
+      "box": [
+        1664,
+        832,
+        2048,
+        1120
+      ],
+      "priority": 16
+    },
+    {
+      "id": "detall-608-112",
+      "box": [
+        608,
+        112,
+        992,
+        400
+      ],
+      "priority": 17
+    },
+    {
+      "id": "detall-928-112",
+      "box": [
+        928,
+        112,
+        1312,
+        400
+      ],
+      "priority": 18
+    },
+    {
+      "id": "detall-288-112",
+      "box": [
+        288,
+        112,
+        672,
+        400
+      ],
+      "priority": 19
+    }
   ]
 }

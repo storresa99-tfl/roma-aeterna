@@ -3,10 +3,12 @@ import { startGame } from './city'
 import { resolveBattle } from './combat'
 import { enemyCommander } from '../data/enemy-commanders'
 import { cityWeather } from '../scene/signals'
-import { addRecruits, emptyArmy, formArmy, hasSupply, marchEta, marchPath, orderForce, resolveArmyYear } from './army'
-import { atWar, canRenew, dipAction, negotiationTerms, renewTreaty, resolveEmbassies, relationOf, sendEmbassy, startDiplomacy, treatyOf, validateDiplomacy, warMandate } from './diplomacy'
-import { contractOffer, deliverContract, initialTrade, routeRisk, setEscort, validateTrade, type TradeFacts } from './trade'
+import { addRecruits, emptyArmy, formArmy, hasSupply, marchEta, marchPath, militaryPassage, orderForce, resolveArmyYear } from './army'
+import { atWar, canRenew, dipAction, hasMilitaryAccess, hasTradeRights, negotiationTerms, renewTreaty, resolveEmbassies, relationOf, sendEmbassy, startDiplomacy, treatyOf, validateDiplomacy, warMandate } from './diplomacy'
+import { contractOffer, deliverContract, initialTrade, quoteRoute, routeCustoms, routeRisk, setEscort, validateRoute, validateTrade, type TradeFacts } from './trade'
 import { claimRegion, initWorld, knownRegions } from './world'
+import '../systems'
+import { encode, decode } from './save'
 
 describe('acciones de varios años', () => {
   it('cobra la embajada al salir, resuelve al llegar y respeta los plazos sin año cero', () => {
@@ -48,6 +50,52 @@ describe('acciones de varios años', () => {
     expect(renewed.accepted).toBe(true)
     expect(treatyOf(renewed.slice, 'etruscans', 'nap')?.until).toBeGreaterThan(-299)
     expect(warMandate(before, 'etruscans', ctx)).toMatchObject({ influence: 9, loss: 8, reason: false })
+  })
+
+  it('firma un paquete comercial, militar y cartográfico con un pago único; la guerra cancela ambos permisos', () => {
+    const year = -753
+    const baseGame = startGame(5)
+    const s = startDiplomacy(0)
+    const ctx = { year, era: 0 as const, world: { ourPower: 120, mapRegions: { latins: 1 } }, coins: 500, roll: () => 0 }
+    const terms = { round: 0, trade: true, access: true, maps: true, payment: 24 }
+    const denied = dipAction(s, 'latins', 'exchange', { ...ctx, roll: () => 0.999 }, 'none', terms)
+    expect(denied).toMatchObject({ accepted: false })
+    expect(denied.cost).toBeUndefined()
+    expect(hasTradeRights(denied.slice, 'latins', year)).toBe(false)
+    expect(dipAction(s, 'latins', 'exchange', { ...ctx, coins: 0 }, 'none', terms).ok).toBe(false)
+    expect(dipAction(s, 'latins', 'exchange', ctx, 'none', { round: 0, payment: -12 }).ok).toBe(false)
+
+    const result = dipAction(s, 'latins', 'exchange', ctx, 'none', terms)
+    expect(result).toMatchObject({ accepted: true, cost: { coins: 24 }, maps: 'latins' })
+    expect(hasTradeRights(result.slice, 'latins', year + 19)).toBe(true)
+    expect(hasTradeRights(result.slice, 'latins', year + 20)).toBe(false)
+    const state = { ...baseGame, systems: { ...baseGame.systems, diplomacy: result.slice } }
+    const reopened = decode(encode(state))
+    const passage = militaryPassage(reopened)
+    const world = initWorld(year)
+    const force = { id: 'a1', name: 'Roma', units: { curiaWarrior: 20 }, morale: 70, location: 'roma' as const, orders: 'stay' as const, campaignYears: 0 }
+    expect(marchPath(force, 'latium', world, false)).toBeNull()
+    expect(marchPath(force, 'latium', world, false, passage)).toEqual(['latium'])
+    expect(hasSupply(world, 'latium', false, passage)).toBe(true)
+    const restoredDip = reopened.systems.diplomacy as typeof s
+    expect(hasMilitaryAccess(restoredDip, 'latins', year + 10)).toBe(false)
+    const war = dipAction(restoredDip, 'latins', 'declareWar', ctx)
+    expect(relationOf(war.slice, 'latins')).not.toHaveProperty('tradeUntil')
+    expect(relationOf(war.slice, 'latins')).not.toHaveProperty('accessUntil')
+  })
+
+  it('usa el permiso en las rutas y deja en espera el cargamento cuando hay embargo', () => {
+    const route = { to: 'latium' as const, kind: 'land' as const, export: 'wood' as const, import: 'wine' as const, capacity: 10 }
+    const trade = { ...initialTrade(), caravans: 2 }
+    const base: TradeFacts = { regions: { latium: { needsRights: true } }, marketLevel: 1, portLevel: 0, patrol: 0, garrison: 0 }
+    expect(validateRoute(trade, route, base)).toBe('tradeRights')
+    const rights: TradeFacts = { ...base, regions: { latium: {} }, agreements: { commercial: ['latium'] } }
+    expect(validateRoute(trade, route, rights)).toBeNull()
+    expect(routeCustoms(route, rights)).toBe(routeCustoms(route, base) / 2)
+    expect(routeRisk(route, rights)).toBeLessThan(routeRisk(route, base))
+    const war: TradeFacts = { ...rights, regions: { latium: { embargo: true } } }
+    expect(validateRoute(trade, route, war)).toBe('embargo')
+    expect(quoteRoute(trade, route, war).units).toBe(0)
   })
 
   it('el vencedor puede perseguir a la unidad que se desbanda', () => {

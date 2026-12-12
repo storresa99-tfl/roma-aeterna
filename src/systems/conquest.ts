@@ -7,20 +7,20 @@ import { resources } from '../data/rules'
 import { conquestUi as cu, settlementText } from '../data/text-conquest'
 import { regionName } from '../data/text-world'
 import {
-  addUnits, countUnits, detachment, formArmy, hasSupply, legacyTroops, marchEta, marchPath, maxSize, splitForce,
+  addUnits, countUnits, detachment, formArmy, hasSupply, legacyTroops, marchEta, marchPath, maxSize, militaryPassage, splitForce,
   type ArmyState, type Force,
 } from '../game/army'
 import { storageCaps } from '../game/city'
-import { offensivesLeft, resistance, seasonLimit, wearinessHappiness, wearinessOf, expansionRules } from '../game/expansion'
+import { adminCost, offensivesLeft, resistance, seasonLimit, wearinessHappiness, wearinessOf, expansionRules } from '../game/expansion'
 import { regionIds, type Chronicle, type RegionId } from '../game/contracts'
-import { isSettlementChoice, settlementChoices, settlementPlan, type SettlementChoice } from '../game/settlement'
-import { requiredGarrison, statusOrder } from '../game/subjects'
+import { isSettlementChoice, settlementPlan, type SettlementChoice } from '../game/settlement'
+import { requiredGarrison, romanizationOf } from '../game/subjects'
 import type { State } from '../game/types'
 import { distance, heldRegions, queueSettlement, settleRegion, type WorldState } from '../game/world'
-import { btn, breakdown, line, stockString } from '../ui/format'
+import { btn, breakdown, delta, line, num, stockString } from '../ui/format'
 import { eraIndex, globalMods, registerPage, withSlice, type BattleRequest, type PageResult } from './registry'
-import { subjectFacts, syncSubjects } from './trade'
-import { sendForce, worldOf, WORLD } from './world'
+import { garrisonShare, subjectFacts, syncSubjects } from './trade'
+import { nominalFaction, sendForce, worldOf, WORLD } from './world'
 
 const army = (state: State) => state.systems.army as ArmyState
 const owned = (world: WorldState, id: RegionId) => world.regions[id]?.owner === 'rome'
@@ -49,7 +49,7 @@ function addStock(state: State, gain: Partial<Record<typeof resources[number], n
 
 /** Aplica la salida elegida a una plaza en espera. `undefined` si ya no hay nada que decidir. */
 export function applySettlement(state: State, region: RegionId, choice: SettlementChoice): State | undefined {
-  const done = settleRegion(worldOf(state), region, choice, state.year)
+  const done = settleRegion(worldOf(state), region, choice, state.year, nominalFaction(region, state.year))
   if (!done) return undefined
   let next = withSlice(state, WORLD, done.world)
   next = addStock(next, done.plan.stock)
@@ -127,7 +127,7 @@ const stagingFor = (state: State, force: Force, target: RegionId) => {
   let best: { region: RegionId; years: number; rushed: number; length: number } | undefined
   for (const region of landLinks[target]) {
     if (!owned(world, region)) continue
-    const path = region === force.location ? [] : marchPath(force, region, world, false)
+    const path = region === force.location ? [] : marchPath(force, region, world, false, militaryPassage(state))
     if (!path) continue
     const candidate = { region, length: path.length, years: marchEta(force, path, false, paved), rushed: marchEta(force, path, true, paved) }
     if (!best || candidate.years < best.years || (candidate.years === best.years && candidate.length < best.length)) best = candidate
@@ -144,7 +144,7 @@ export function landOptions(state: State, request: BattleRequest) {
     const busy = f.orders === 'march' || f.orders === 'siege'
     const here = !busy && adjacent(f.location, target)
     const stage = here || busy ? undefined : stagingFor(state, f, target)
-    return { id: f.id, name: f.name, units: countUnits(f.units), location: f.location, here, busy, supplied: hasSupply(worldOf(state), f.location),
+    return { id: f.id, name: f.name, units: countUnits(f.units), location: f.location, here, busy, supplied: hasSupply(worldOf(state), f.location, false, militaryPassage(state)),
       ...(stage ? { staging: stage.region, years: stage.years, rushed: stage.rushed } : {}) }
   })
   const pool = addUnits(slice.garrison, legacyTroops(state.warriors, state.cavalry, state.garrison))
@@ -218,12 +218,29 @@ const choiceCard = (state: State, region: RegionId, choice: SettlementChoice) =>
   const strength = world.regions[region].strength
   const plan = settlementPlan(choice, strength)
   const text = settlementText[choice]
-  const need = plan.held && plan.status && (statusOrder as readonly string[]).includes(plan.status)
-    ? requiredGarrison(strength, plan.status as typeof statusOrder[number], 0) : 0
-  const gain = Object.keys(plan.stock).length ? `${cu.gain}: ${stockString(plan.stock)}` : ''
-  const cost = plan.held ? `${cu.cost}: ${cu.need(need)}` : `${cu.cost}: ${cu.free}`
+  const details: string[] = []
+  if (plan.held && plan.status) {
+    const city = { region, status: plan.status, loyalty: plan.startLoyalty ?? 0, years: 0, tribute: 1 as const, colonists: 0 }
+    const need = requiredGarrison(strength, city.status, romanizationOf(city), garrisonShare)
+    details.push(cu.need(need), `Lealtad inicial ${num(city.loyalty)}/100`,
+      `Administración: ${num(adminCost(region, heldRegions(world).length))} denarios/año`)
+  } else {
+    details.push(cu.free, `Capacidad militar restante: ${num(plan.strengthFactor * 100)} %`)
+  }
+  if (plan.truceYears) {
+    const owner = world.regions[region].owner
+    const hasOpponent = owner !== 'free' || nominalFaction(region, state.year)
+    details.push(hasOpponent ? `Tregua de ${num(plan.truceYears)} años` : 'Sin potencia con quien firmar una tregua')
+  }
+  if (plan.glory) details.push(`Gloria ${delta(plan.glory)}`)
+  if (plan.influence) details.push(`Influencia ${delta(Math.max(-state.influence, plan.influence))}`)
+  if (Object.keys(plan.stock).length) {
+    const receipt = addStock(state, plan.stock).stock
+    const fits = Object.fromEntries(resources.filter(r => receipt[r] > state.stock[r]).map(r => [r, receipt[r] - state.stock[r]]))
+    details.push(Object.keys(fits).length ? `Botín que cabe: ${stockString(fits)}` : 'Almacenes llenos para el botín')
+  }
   return `<div class="settle-option">${btn(text.title, 'settle-choose', `${region}/${choice}`, choice === 'province' ? 'primary' : 'quiet', text.icon as never)}
-    <p class="settle-effect">${text.effect}</p><p class="settle-meta">${cost}${gain ? ` · ${gain}` : ''}</p></div>`
+    <p class="settle-effect">${text.effect}</p><p class="settle-meta">${details.join(' · ')}</p></div>`
 }
 
 registerPage({
@@ -236,7 +253,10 @@ registerPage({
     const item = worldOf(state).settling?.find(s => s.region === region)
     if (item) return `<article class="settle"><p class="map-kicker">${regionName(region)}</p>
       <p>${item.via === 'siege' ? cu.settleSiege : cu.settleLead}</p>
-      ${settlementChoices.map(choice => choiceCard(state, region, choice)).join('')}</article>`
+      <section class="settle-group"><h4>Ocupar la plaza</h4>
+        ${(['province', 'sack', 'ally'] as const).map(choice => choiceCard(state, region, choice)).join('')}</section>
+      <section class="settle-group"><h4>Retirarse de la plaza</h4>
+        ${(['client', 'hostages', 'free', 'raze'] as const).map(choice => choiceCard(state, region, choice)).join('')}</section></article>`
     if (owned(worldOf(state), region)) {
       const settled = ui.view.settled as Settled | undefined
       return `<article class="settle"><p class="map-kicker">${regionName(region)}</p>

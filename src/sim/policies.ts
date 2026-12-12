@@ -70,7 +70,7 @@ const buildKinds = Object.keys(buildings) as BuildingKind[]
 function workScore(sim: Sim, policy: Policy, kind: BuildingKind, level: number, eco: ReturnType<typeof economy>) {
   const s = sim.state
   const people = s.people
-  const food = eco.gross.wheat - eco.grain
+  const food = eco.wheatPotential - eco.grain
   const crowd = people / Math.max(1, eco.housing)
   const caps = eco.caps
   const mood = morale(s).score
@@ -81,7 +81,7 @@ function workScore(sim: Sim, policy: Policy, kind: BuildingKind, level: number, 
     case 'house': return crowd > 0.7 ? 6 + Math.min(5, (crowd - 0.7) * 25) : level > 1 ? 0.8 : 1.4
     case 'sawmill': return s.stock.wood < 200 ? 6 : s.stock.wood > caps.wood * 0.6 ? 0.2 : 1.8
     case 'quarry': return s.stock.stone < 160 ? 6 : s.stock.stone > caps.stone * 0.6 ? 0.2 : 1.8
-    case 'granary': return s.stock.wheat > caps.wheat * 0.85 ? 6 : level > 2 ? 0.2 : 0.8
+    case 'granary': return policy.id === 'warmonger' && caps.wheat < eco.grain * .65 ? 8 : s.stock.wheat > caps.wheat * 0.85 ? 6 : level > 2 ? 0.2 : 0.8
     case 'wall': return level <= 4 ? policy.wall : policy.wall * 0.3
     case 'barracks': return military ? (level <= 1 ? 10 : level < 4 ? 3 : 1) : 0
     case 'stables': return military ? (level <= 1 ? 7 : 1) : 0
@@ -215,7 +215,7 @@ export function planAttacks(sim: Sim, policy: Policy) {
 }
 
 /** Todo lo que hace un jugador en un turno, en el orden en que lo haría. */
-export function playTurn(sim: Sim, policy: Policy) {
+export function playTurn(sim: Sim, policy: Policy, classic = false) {
   sim.resolveRevolt()
   const unit = typeof campaignUnit === 'function' ? campaignUnit(sim.state.year) : 1
   sim.resolveEvents(o => optionValue(o.effects, unit))
@@ -228,6 +228,7 @@ export function playTurn(sim: Sim, policy: Policy) {
   sim.research(policy.research)
   planRecruit(sim, policy)
   planAttacks(sim, policy)
+  if (!classic) sim.planExternal(policy.id)
   // Fiesta cuando el pueblo está de mal humor y sobra caja.
   const s = sim.state
   if (morale(s).score < 50 && s.stock.coins > 400 && !s.revolt) sim.click('festival', 'festival-celebrate')

@@ -10,7 +10,7 @@
 .hx-banner { position: relative; display: grid; gap: var(--s-3); padding: var(--s-4); border-radius: var(--r-md); border: 1px solid var(--line-gold);
   background: radial-gradient(120% 140% at 0% 0%, #f9ecc8 0, var(--surface) 60%); box-shadow: var(--shadow-1); overflow: hidden; }
 .hx-banner::after { content: ""; position: absolute; right: -1.2rem; top: -1.2rem; width: 6rem; height: 6rem; border-radius: 50%; border: 2px solid var(--gold); opacity: .35; box-shadow: 0 0 0 8px rgba(203,164,76,.12); }
-.hx-banner h2 { font: 700 var(--fs-4)/1.1 var(--font-title); color: var(--red); }
+.hx-banner h2 { font: 700 var(--fs-4)/1.1 var(--font-title); color: var(--red-ink); }
 .hx-stats { display: flex; flex-wrap: wrap; gap: .5rem; }
 .hx-stats > span { display: grid; gap: .05rem; padding: .4rem .8rem; border-radius: var(--r-sm); background: var(--surface-hi); border: 1px solid var(--line); min-width: 6rem; }
 .hx-stats small { color: var(--muted); font-size: var(--fs-1); }

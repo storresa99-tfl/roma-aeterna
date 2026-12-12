@@ -60,13 +60,14 @@ describe('progreso del tutorial', () => {
 
 describe('contenido del tutorial', () => {
   it('termina con el objetivo y mantiene los pasos breves', () => {
-    expect(tutorialSteps.map(s => s.id)).toEqual(['welcome', 'resources', 'upkeep', 'build', 'taxes', 'turns', 'war', 'more', 'unlock-learning', 'unlock-trade', 'unlock-heroes', 'recruitment', 'queues', 'reports', 'battery', 'objective'])
-    for (const s of tutorialSteps) expect(s.text.length).toBeLessThan(260)
+    expect(tutorialSteps.length).toBeLessThanOrEqual(12)
+    expect(tutorialSteps[0].text).toContain('Cantera')
+    for (const s of tutorialSteps) expect(s.text.length).toBeLessThanOrEqual(130)
   })
-  it('explica la diferencia entre Año siguiente y Avanzar y dónde repetir el tutorial', () => {
+  it('explica el cierre anual y dónde repetir el tutorial', () => {
     const turns = tutorialSteps.find(s => s.id === 'turns')!
     expect(turns.text).toContain('Año siguiente')
-    expect(turns.text).toContain('Avanzar')
+    expect(turns.target).toContain('.end-turn')
     expect(tutorialSteps.find(s => s.id === 'more')!.text).toContain('Más → Cómo se juega')
     expect(tutorialSteps.at(-1)!.text).toContain('476 d. C.')
   })

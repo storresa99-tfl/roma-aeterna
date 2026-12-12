@@ -1,9 +1,10 @@
+import { num } from './format'
 import './heroes.css'
 import { heroById, heroRules, pathNames, talents, treeNames, type HeroBranch, type HeroDef, type HeroRole } from '../data/heroes'
 import { heroUi, modLines } from '../data/heroes-text'
 import { gateText } from '../data/text-buildings'
 import { uiText, yearLabel } from '../data/text-politics'
-import { hasPainted, heroIds, portrait as artPortrait, type HeroId } from './art'
+import { painted, heroIds, portrait as artPortrait, type HeroId } from './art'
 import {
   assign, heroAge, learnTalent, recruit, revivable, reviveCost, revive, roleMods, talentPoints, useAbility, xpFor,
   type HeroesState, type HeroRecord, type HeroResult, type StatueGate,
@@ -38,11 +39,10 @@ const life = (d: HeroDef) => {
   return range
 }
 /** Retratos pintados (Gemini) en public/art/heroes; los ids disponibles están en el manifiesto de `art/painted.ts`. */
-export const portrait = (d: HeroDef) => hasPainted(`heroes/${d.id}`)
-  ? `<img class="portrait painted" src="${import.meta.env.BASE_URL}art/heroes/${d.id}.webp" alt="${esc(d.name)}" loading="lazy" decoding="async">`
-  : (heroIds as readonly string[]).includes(d.id)
+export const portrait = (d: HeroDef) => painted(`heroes/${d.id}`, d.name, 'portrait painted')
+  ?? ((heroIds as readonly string[]).includes(d.id)
   ? `<span class="ptw">${artPortrait(d.id as HeroId)}</span>`
-  : `<svg class="portrait ${d.branch}" viewBox="0 0 48 48" role="img" aria-label="${esc(d.name)}"><circle class="bg" cx="24" cy="24" r="23"/><circle class="head" cx="24" cy="18" r="8"/><path class="body" d="M8 42c1-9 8-13 16-13s15 4 16 13a23 23 0 0 1-32 0Z"/><path class="wreath" d="M15 14c2-6 16-6 18 0" fill="none"/></svg>`
+  : `<svg class="portrait ${d.branch}" viewBox="0 0 48 48" role="img" aria-label="${esc(d.name)}"><circle class="bg" cx="24" cy="24" r="23"/><circle class="head" cx="24" cy="18" r="8"/><path class="body" d="M8 42c1-9 8-13 16-13s15 4 16 13a23 23 0 0 1-32 0Z"/><path class="wreath" d="M15 14c2-6 16-6 18 0" fill="none"/></svg>`)
 
 function talentList(d: HeroDef, r: HeroRecord) {
   const pts = talentPoints(r)
@@ -61,7 +61,7 @@ function talentList(d: HeroDef, r: HeroRecord) {
 }
 
 const branchTag = (d: HeroDef) => `${T.branch[d.branch]}${d.path ? ` · ${T.pathLabel[d.path]}` : ''}`
-const frame = (d: HeroDef, level?: number) => `<div class="hx-portrait hx-${d.branch}">${portrait(d)}${level ? `<span class="hx-lv" aria-label="${T.level} ${level}">${level}</span>` : ''}</div>`
+const frame = (d: HeroDef, level?: number) => `<div class="hx-portrait hx-${d.branch}">${portrait(d)}${level ? `<span class="hx-lv" aria-label="${T.level} ${num(level)}">${num(level)}</span>` : ''}</div>`
 const roleIcon: Record<HeroRole, Icon> = { general: 'eagle', governor: 'city', magistrate: 'scroll', idle: 'hourglass' }
 
 function card(d: HeroDef, r: HeroRecord, env: HeroEnv, active?: number) {
@@ -80,9 +80,9 @@ function card(d: HeroDef, r: HeroRecord, env: HeroEnv, active?: number) {
   const pct = maxed ? 100 : Math.round(100 * r.xp / need)
   return `<article class="hx-card hx-${d.branch}${r.role !== 'idle' ? ' on-duty' : ''}" data-hero="${r.id}">
     <div class="hx-top">${frame(d, r.level)}
-      <div class="hx-id"><h3>${d.name}</h3><p class="muted">${branchTag(d)}${age !== undefined && !d.legendary ? ` · ${age}` : ''}</p><p class="muted">${life(d)}</p>
+      <div class="hx-id"><h3>${d.name}</h3><p class="muted">${branchTag(d)}${age !== undefined && !d.legendary ? ` · ${num(age)}` : ''}</p><p class="muted">${life(d)}</p>
         <div class="hx-xp" role="img" aria-label="${heroUi.xp}"><i style="--w:${pct}%"></i></div>
-        <small>${maxed ? heroUi.maxLevel : `${heroUi.xp} ${r.xp} / ${need}`}</small></div></div>
+        <small>${maxed ? heroUi.maxLevel : `${heroUi.xp} ${num(r.xp)} / ${num(need)}`}</small></div></div>
     <p class="hx-trait">${d.trait}</p>
     <div class="hx-roles" role="group" aria-label="${heroUi.roles.general}">${roles}</div>
     <p class="hx-roledesc">${heroUi.roleHint[r.role]}</p>${dest}
@@ -121,10 +121,10 @@ function reviveCard(id: string, level: number | undefined, env: HeroEnv, s: Hero
 const banner = (s: HeroesState, env: HeroEnv) => {
   const st = env.statue
   const dots = st ? Array.from({ length: Math.max(st.cap, s.recruited.length) }, (_, i) => `<i class="${i < s.recruited.length ? 'full' : ''}"></i>`).join('') : ''
-  return `<header class="hx-banner"><div class="hx-seal" aria-hidden="true"></div>
+  return `<header class="hx-banner"><div class="hx-seal" aria-hidden="true">${painted('buildings/statue-0') ?? icon('laurel')}</div>
     <div><span class="overline">${heroUi.statue}</span><h2>${T.title}</h2><p class="muted">${heroUi.subtitle}</p></div>
-    <div class="hx-stats"><span class="hx-glory"><small>${T.glory}</small><b>${env.glory}</b></span>
-      ${st ? `<span class="hx-cap" title="${heroUi.statueHint(st.level, st.cap)}"><small>${heroUi.statue} ${st.level}</small><b>${heroUi.capacity(s.recruited.length, st.cap)}</b><span class="hx-dots">${dots}</span></span>` : ''}</div>
+    <div class="hx-stats"><span class="hx-glory"><small>${T.glory}</small><b>${num(env.glory)}</b></span>
+      ${st ? `<span class="hx-cap" title="${heroUi.statueHint(st.level, st.cap)}"><small>${heroUi.statue} ${num(st.level)}</small><b>${heroUi.capacity(s.recruited.length, st.cap)}</b><span class="hx-dots">${dots}</span></span>` : ''}</div>
     ${st && st.level < 1 ? buildNotice('statue', gateText.noStatue, 'Construir la Estatua del héroe') : st ? `<p class="hx-hint">${heroUi.statueHint(st.level, st.cap)}</p>` : ''}</header>`
 }
 

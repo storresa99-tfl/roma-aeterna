@@ -1,6 +1,41 @@
-# Roma Aeterna · Lote 1
+# Roma Aeterna
 
 Juego de gestión por turnos en castellano. Funda Roma en el Palatino en el 753 a. C., organiza las obras y haz crecer la ciudad. Cada turno resuelve un año.
+
+### Edición actual · Revisión visual
+
+La entrega acumula la versión Polit. En **Mapa → Capas → Relieve vectorial** puedes alternar las dos vistas. El juego recuerda la elección en el navegador. En las imágenes con lupa, toca para ver la lámina entera y pulsa **Ampliar al doble** para recorrer los detalles. Cierra la lámina para volver a la misma ficha.
+
+La ciudad adapta la resolución cuando detecta lentitud persistente. Las capturas PNG pueden llegar a tres píxeles por píxel de pantalla, con límites de superficie y de hardware. El modo de ahorro evita el aumento de resolución.
+
+[Auditoría gráfica](AUDITORIA-GRAFICA.md) · [Inventario de originales](docs/INVENTARI-GRAFIC.csv)
+
+Ejecuta `node scripts/audit-art.mjs` para comprobar los ficheros. Tras incorporar pinturas, regenera los datos con `node scripts/audit-art.mjs --write` y revisa los cambios. Con el proyecto compilado y Chrome instalado, `node scripts/check-pictures.mjs` comprueba la decodificación, el visor y el atlas, también con los WebP bloqueados.
+
+### Edición anterior · Polit
+
+Este ZIP es acumulativo. Pulsa **Año siguiente** para cerrar un turno. El resumen de al lado abre el aviso prioritario, los plazos o el Consejo. Los guardados v5 conservan el balance de cada año y las noticias detalladas de los 32 años más recientes. Guarda una copia anterior si quieres conservar los relatos más antiguos.
+
+[Cambios y pruebas](CANVIS-POLIT.md) · [Decisiones](DECISIONES-POLIT.md) · [Pinturas pendientes](ARTE-PENDIENTE.md)
+
+### Entregas anteriores
+
+Versión acumulativa de la entrega de continuación de `b1b0939`. Incluye los sistemas anteriores y la nueva gestión de campaña. [Cambios y pruebas](CANVIS-IMPERI.md) · [Decisiones de diseño](DECISIONES-IMPERI.md).
+
+### Edición 3D
+
+Incluye la campaña completa de Imperi y la revisión visual de la ciudad y del diorama de batalla. [Cambios y verificaciones](CANVIS-3D.md) · [Decisiones y límites](DECISIONES-3D.md).
+
+Para reproducir las capturas con las dependencias instaladas y Chrome o Chromium disponible, ejecuta `node scripts/render-check.mjs /tmp/roma-renders`. Si el navegador no está en la ruta habitual, indica la ruta de su ejecutable en la variable de entorno `CHROME`. Para limitar la prueba, añade los nombres de las escenas, por ejemplo `start empire night ostia clash`. El script inicia y cierra su propio servidor local. Los escenarios avanzados son datos de prueba y no modifican tus partidas.
+
+### Cómo probar la campaña
+
+1. Abre **Más → Consejo de Roma**. Consulta los asuntos pendientes y ajusta la dificultad tras el primer año. Cada legado suma 100 de gloria una sola vez. La campaña conserva el final del 476 d. C.
+2. En **Mapa**, selecciona una región conocida y abre su ficha. A partir del Foro de nivel 2, envía un espía para reducir la incertidumbre durante el año. Las sedes tienen un anillo y las disputas, un círculo discontinuo.
+3. En **Diplomacia**, elige un pueblo y prepara una propuesta. Puedes negociar comercio, paso, mapas, pagos y hasta dos regiones por parte. Las condiciones políticas dependen de la relación entre pueblos. Si recibes una contraoferta, revisa el coste antes de volver a presentar los términos.
+4. En **Comercio**, compara la demanda, los aranceles y el riesgo de las rutas. La guerra y los embargos interrumpen los envíos.
+5. Tras conquistar una región, abre **Provincias → Gobierno local**. Revisa habitantes, lealtad, culto y gastos. Cuando puedas financiar dos o más obras del mismo tipo, el Consejo te permite iniciarlas en grupo.
+6. Consulta **Senado** para apoyar a un grupo y **Héroes** para revisar la lealtad de los generales con victorias. Puedes continuar con un guardado v5 desde **Partidas**.
 
 ## Ejecutar en local
 
@@ -22,19 +57,19 @@ npm run preview
 
 `npm run build` comprueba TypeScript y genera `dist/`. `npm run preview` sirve esa compilación en local. Las partidas pertenecen al origen del navegador. Si cambias de puerto, equipo o dominio, puedes llevarlas contigo mediante **Partidas → Exportar como texto** e importarlas en otra ranura.
 
-## Fases incluidas
+## Fases iniciales del proyecto
 
-| Fase | Contenido | Cómo probarla |
-| --- | --- | --- |
-| 0 · Base técnica | Vite, TypeScript, Three.js, ESLint, Vitest y workflow para Pages. Escena 3D con colinas, Tíber y caminos. | Abre la ciudad en vertical. Gira la cámara con un dedo, haz zoom con un pellizco y desplázala arrastrando con dos dedos. En escritorio, usa arrastre para girar, rueda para acercar y botón derecho o Mayús + arrastre para desplazar. |
-| 1 · Ciudad y turnos | Cinco recursos, ejercicio anual, Foro y seis tipos de edificio. Dos constructores, costes y requisitos por nivel, límites de copias, cuadrícula inicial 4 × 4, colocación, traslado y derribo. Guardado automático, tres ranuras e intercambio de partidas como texto. | Construye una **Cantera**, resuelve el año, abre su ficha y prueba a moverla. Cuando alcances el mínimo de habitantes, mejora el **Foro** y después la **Granja**. Juega unos 30 años, vuelve a abrir la página y comprueba la fecha, los edificios y las obras. Exporta la partida, impórtala en otra ranura y comprueba el mismo estado. |
-| 2 · Población y gobierno | Vivienda, crecimiento, trabajadores, felicidad por clase, productividad, cinco tramos de impuestos, revueltas, expansión por barrios, desglose de cifras y crónica anual. Avance rápido con resumen y motivo de parada. | Consulta **Felicidad** y **Trigo** con impuestos **Normales**. Pasa a **Abusivos** y compara felicidad, productividad y previsión. Encarga una obra y pulsa **Avanza ▸▸** para observar la parada al terminar. Completa unos 20 años en varias tandas y consulta los motivos en el diario. Supera los 350 habitantes para ver el desbloqueo del **Foro Romano**. |
+| Fase | Contenido actual |
+| --- | --- |
+| 0 · Base técnica | Vite, TypeScript, Three.js y publicación en Pages. Cámara táctil, zoom y desplazamiento. |
+| 1 · Ciudad y turnos | Cinco recursos, ciclo anual, guardado automático, tres ranuras y un edificio por tipo en una posición fija. |
+| 2 · Población y gobierno | Vivienda, crecimiento, trabajadores, impuestos, revueltas, crónica y previsión anual. |
 
 ## Jugar
 
-- Abre **Construir**, elige un edificio disponible y toca un solar válido en la ciudad o en el **Plano de solares**. Puedes abrir la ficha de un edificio ya colocado tocándolo. Las obras empiezan al confirmar el solar o la mejora y consumen un constructor hasta su finalización.
+- Abre **Construir** para ver requisitos y costes. Elige la obra o mejora disponible y comprueba su progreso en la cola de construcción.
 - Toca los recursos, el año, los habitantes o la felicidad para consultar el cálculo. **Impuestos** permite comparar lo que gana el tesoro con el efecto sobre la población. El diario conserva el balance de cada año.
-- **Avanza ▸▸** resuelve hasta diez años por tanda con el ajuste inicial. Se detiene antes si ocurre algo que requiere atención, como una obra acabada, un recurso que llega a cero o a su capacidad, una revuelta o un cambio de época. El límite se puede reducir en **Ajustes**.
+- **Año siguiente** resuelve un único turno. A su lado verás la alerta más urgente o los plazos, el saldo base de trigo y los denarios previstos. Toca la ficha para actuar.
 - **Partidas** reúne las tres ranuras. Exporta el texto antes de sustituir una ranura ocupada. Si el navegador bloquea el almacenamiento persistente, el aviso de guardado muestra el estado.
 
 ## Publicar en GitHub Pages
@@ -51,4 +86,4 @@ Vite está configurado con `base: '/roma-aeterna/'`. [Destino de publicación](h
 - `src/game/` contiene el motor TypeScript, los años, las acciones y el formato de guardado.
 - `src/scene/` contiene el terreno, los modelos, la cámara y la selección en 3D. `src/ui/` contiene los paneles y la presentación.
 
-En fases posteriores se incorporarán investigación, ejércitos y combate, mapa del mundo, ciudades sometidas, comercio, héroes, Senado y diplomacia. La cronología ya señala los cambios de época. Los modelos y eventos propios de cada época, el epílogo, el tutorial guiado y el sonido corresponden a sus fases de desarrollo. Las decisiones de equilibrio y alcance de este lote están en [DECISIONES.md](DECISIONES.md).
+Las fases posteriores incorporaron el mapa del mundo, los ejércitos, las provincias, el comercio, los héroes y la política. La campaña termina en el 476 d. C. [Guía de diplomacia, comercio y conquistas](docs/REFERENCIA-ESTRATEGIA.md)

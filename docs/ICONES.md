@@ -28,7 +28,11 @@ El test (`src/ui/icons.test.ts`) falla si dos conceptes comparteixen SVG (també
 | `globe` | Disponible al catàleg | Món |
 | `build` | events-night, events, politics, text-politics, text-tutorial, city, news, senate, types, main, harness, policies, reports, building-gate, panels | Construir (pestanya, obra en curs, botó «Construir») |
 | `army` | events-night, text-army, army, events, news, main, harness, reports, sieges, trade, world, army-panel, diplo-art, map-view, queues | Exèrcit (pestanya, capa militar) |
-| `research` | contracts, news, research, types, year, main, harness, reports, battle-panel, research-panel | Recerca (matràs) |
+| `council` | main | Consell de Roma |
+| `town` | subjects-panel, world | Govern local |
+| `spy` | world | Espionatge |
+| `tactics` | battle-panel | Tàctiques avançades (dues maniobres) |
+| `research` | contracts, news, research, types, year, main, harness, reports, research-panel | Recerca (matràs) |
 | `senate` | events, heroes, news, senate, types, main, politics, campaign-chip, campaign-panel, trade-panel | Senat |
 | `diplomacy` | contracts, diplomacy, news, subjects, main, attack-gate, politics, reports, trade, world, map-view | Diplomàcia |
 | `trade` | events-night, techs, text-audit, news, main, policies, reports, trade, map-view, trade-panel | Comerç |
@@ -225,3 +229,9 @@ La fitxa de la unitat, les baixes i la selecció de tàctiques fan servir els gl
 | `tactic:ram` | Consell de guerra | Ariete | Cap al registre militar |
 | `tactic:boarding` | Consell de guerra | Abordaje | Cap al registre militar |
 | `tactic:maneuver` | Consell de guerra | Maniobra | Cap al registre militar |
+
+## Revisió visual
+
+- `inspectArt` obre la il·lustració completa.
+- `atlas` canvia entre la pintura i el relleu vectorial.
+

@@ -6,7 +6,7 @@ describe('pasos del tutorial', () => {
     for (const step of tutorialSteps) expect(step.text.length, step.id).toBeLessThanOrEqual(130)
   })
   it('los pasos de desbloqueo y reclutamiento señalan un control real', () => {
-    for (const id of ['unlock-learning', 'unlock-trade', 'unlock-heroes', 'recruitment']) {
+    for (const id of ['build', 'council', 'turns', 'recruitment']) {
       const step = tutorialSteps.find(s => s.id === id)!
       expect(step.target?.length, id).toBeGreaterThan(0)
     }

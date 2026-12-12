@@ -12,7 +12,7 @@ export const delta = (n: number) => {
 }
 export const percent = (n: number) => `${num(n)} %`
 export const btn = (label: string, command: string, value = '', css = '', symbol?: Icon) =>
-  `<button type="button" class="${css}" data-action="${command}" data-value="${value}">${symbol ? icon(symbol) : ''}<span>${label}</span></button>`
+  `<button type="button" class="${css}"${css.includes('icon-button') ? ` aria-label="${label.replace(/"/g,'&quot;')}"` : ''} data-action="${command}" data-value="${value}">${symbol ? icon(symbol) : ''}<span>${label}</span></button>`
 export const line = (label: string, value: string | number) => `<div class="line"><dt>${label}</dt><dd>${typeof value === 'number' ? num(value) : value}</dd></div>`
 export const breakdown = (lines: string[]) => `<dl class="breakdown">${lines.join('')}</dl>`
 /**
@@ -34,6 +34,6 @@ export const bar = (value: number, kind = '') =>
   `<div class="bar${kind ? ` ${kind}` : ''}" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(value)}" style="--value:${Math.max(0, Math.min(100, value))}%"><i></i></div>`
 export const stopLabel = (stop: Stop) => {
   if ('resource' in stop) return `${stopText[stop.kind]} · ${resourceText[stop.resource]}`
-  if (stop.kind === 'construction') return `${stopText.construction} · ${buildingText[stop.building][0]} · ${t.level} ${stop.level}`
+  if (stop.kind === 'construction') return `${stopText.construction} · ${buildingText[stop.building][0]} · ${t.level} ${num(stop.level)}`
   return stopText[stop.kind]
 }

@@ -1,10 +1,11 @@
 // Transporte por mar: una flota puede llevar a bordo un ejército que esté en su mismo puerto y quepa en sus bodegas.
-// Si la flota vence, el ejército desembarca y guarnece la plaza (evita que caiga en revuelta sin soldados); si pierde, sufre las mismas bajas.
+// Si la flota vence, el ejército desembarca y guarnece la plaza (evita que caiga en revuelta sin soldados); si pierde, el ejército embarcado sufre la proporción de bajas de la flota.
 // Se abre desde la elección de fuerza (`battle-force`) cuando el ataque es marítimo y hay un ejército embarcable.
 import { regionName } from '../data/text-world'
 import { countUnits, embarkable, fleetCarries, type ArmyState } from '../game/army'
 import type { State } from '../game/types'
-import { btn } from '../ui/format'
+import { btn, num } from '../ui/format'
+import { esc } from '../ui/art/ornaments'
 import { openGate } from './attack-gate'
 import { registerPage, type BattleRequest, type PageResult, type UiContext } from './registry'
 
@@ -31,8 +32,8 @@ registerPage({
     if (!request || !fleet || !army) return '<p class="empty">No hay viaje preparado.</p>'
     const options = embarkable(army, fleet)
     return `<div class="battle"><h3>${regionName(request.region)} · por mar</h3>
-      <p>${fleet.name} lleva hasta ${fleetCarries(fleet)} soldados. Si vence, el ejército embarcado desembarca y guarnece la plaza; si pierde, sufre las mismas bajas.</p>
-      ${options.map(a => btn(`Embarcar «${a.name}» · ${countUnits(a.units)} efectivos`, 'sea-go', a.id, 'primary', 'army')).join('')}
+      <p>${esc(fleet.name)} lleva hasta ${num(fleetCarries(fleet))} soldados. Si vence, el ejército embarcado desembarca y guarnece la plaza; si pierde, el ejército embarcado sufre la proporción de bajas de la flota.</p>
+      ${options.map(a => btn(`Embarcar «${esc(a.name)}» · ${num(countUnits(a.units))} efectivos`, 'sea-go', a.id, 'primary', 'army')).join('')}
       ${btn('Navegar solo con la flota', 'sea-go', 'solo', 'quiet', 'ship')}</div>`
   },
   click: (action, value, state, ui): PageResult | undefined => {

@@ -1,7 +1,7 @@
 /* Informes (bandeja tipo Tribal Wars), botón flotante de informes y chip flotante de objetivos. */
 .reports { display: grid; gap: var(--s-3); }
 .reports-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--s-2); font-size: var(--fs-1); color: var(--muted); }
-.reports-bar button { min-height: 36px; font-size: var(--fs-1); }
+.reports-bar button { min-height: 44px; font-size: var(--fs-1); }
 .report-filters { padding: var(--s-1); }
 .report-filters > button { display: inline-flex; align-items: center; gap: .3rem; padding: .3rem .8rem; font-size: var(--fs-1); }
 .report-filters > button small { font-size: .6875rem; font-weight: 700; opacity: .75; }
@@ -27,7 +27,7 @@
 .report-count { flex: 0 0 auto; padding: .1rem .5rem; font-size: var(--fs-1); font-weight: 700; color: var(--ink); background: var(--subtle); border: 1px solid var(--line); border-radius: 999px; white-space: nowrap; }
 .report-dot { flex: 0 0 auto; width: .6rem; height: .6rem; border-radius: 50%; background: var(--red); }
 .report-go { flex: 0 0 auto; opacity: .55; display: grid; place-items: center; }
-.report-go svg { width: 1.1rem; height: 1.1rem; color: var(--muted); }
+.report-go svg { width: var(--ic-sm); height: var(--ic-sm); color: var(--muted); }
 .report-card { --tone: var(--gold); display: grid; gap: var(--s-3); padding: var(--s-4); background: var(--surface); border: 1px solid var(--line); border-top: 5px solid var(--tone); border-radius: var(--r-md); box-shadow: var(--shadow-1); }
 .report-head { display: flex; align-items: center; gap: var(--s-3); }
 .report-head h3 { margin: 0; line-height: 1.2; }
@@ -60,12 +60,12 @@
   display: flex; flex-direction: column-reverse; width: max-content; max-width: min(17.5rem, calc(100% - 5.5rem));
   background: var(--surface-hi); border: 1px solid var(--line-gold); border-radius: var(--r-md); box-shadow: var(--shadow-1); overflow: hidden;
 }
-.goal-chip-head { justify-content: flex-start; gap: .4rem; min-height: 36px; padding: .2rem .65rem .2rem .55rem; border: 0; border-radius: 0; background: none; box-shadow: none; font-size: var(--fs-1); font-weight: 650; color: var(--ink); }
+.goal-chip-head { justify-content: flex-start; gap: .4rem; min-height: 44px; padding: .2rem .65rem .2rem .55rem; border: 0; border-radius: 0; background: none; box-shadow: none; font-size: var(--fs-1); font-weight: 650; color: var(--ink); }
 .goal-chip-head svg { --ic: var(--ic-sm); color: var(--red-ink); }
 .goal-chip-head b { color: var(--red-ink); }
 .goal-chip-list { list-style: none; margin: 0; padding: .35rem .5rem .15rem; display: none; gap: .35rem; border-bottom: 1px solid var(--line); }
 .goal-chip.open .goal-chip-list { display: grid; }
-.goal-chip-item { display: grid; gap: .2rem; width: 100%; padding: .3rem .4rem; text-align: left; justify-content: stretch; font-weight: 400; color: var(--ink); background: none; border: 0; border-radius: var(--r-sm); box-shadow: none; min-height: 40px; }
+.goal-chip-item { display: grid; gap: .2rem; width: 100%; padding: .3rem .4rem; text-align: left; justify-content: stretch; font-weight: 400; color: var(--ink); background: none; border: 0; border-radius: var(--r-sm); box-shadow: none; min-height: 44px; }
 .goal-chip-item:enabled:active { background: var(--subtle); }
 .goal-chip-item > b { font-size: var(--fs-1); line-height: 1.25; }
 .goal-chip-item > small { font-size: .75rem; color: var(--muted); line-height: 1.25; }
@@ -85,7 +85,7 @@
 .honour-chip svg, .honour-chip img { --ic: var(--ic-md); flex: 0 0 auto; }
 .honour-chip > span { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.1; min-width: 0; }
 .honour-chip strong { font-size: .9375rem; font-weight: 700; line-height: 1.1; white-space: nowrap; }
-.honour-chip small { display: none; font-size: var(--fs-1); font-weight: 600; line-height: 1.1; }
+.honour-chip small { display: block; font-size: var(--fs-1); font-weight: 600; line-height: 1.1; }
 @media (min-width: 390px) { .honour-chip small { display: block; } .honour-chip { padding-right: .65rem; } }
 @media (max-width: 389px) { .honour-chip svg, .honour-chip img { --ic: var(--ic-sm); } }
 

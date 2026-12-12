@@ -9,13 +9,14 @@ import {
 import type { Stock } from '../data/rules'
 import { loyaltyText, regionLabel, statusText, subjectErrors, tributeText, tt } from '../data/text-trade'
 import { conquestUi as cu } from '../data/text-conquest'
-import { breakdown, btn, line, num, percent, res } from './format'
+import { breakdown, btn, delta, line, num, percent, res } from './format'
 
 export type Hero = { id: string; name: string }
 export type SubjectsView = {
   slice: SubjectsState
   facts: SubjectsFacts
   wallet: SubjectsWallet
+  mods?: Mods
   /** Héroes que pueden gobernar. */
   heroes?: Hero[]
   regionName?: (id: RegionId) => string
@@ -64,9 +65,13 @@ function cityCard(view: SubjectsView, city: Subject) {
   const cost = next && next !== 'ally' ? upgradeCost(view.slice, next) : undefined
   const passive = modsText(Object.fromEntries(Object.entries(facts.regions[city.region]?.mods ?? {}).map(([k, v]) => [k, v * subjectRules.status[city.status].passive])))
   const loyalty = Math.round(city.loyalty)
+  const admin = facts.regions[city.region]?.admin ?? 0
+  const tribute = tributeOf(city, facts, view.mods).net
+  const pacifying = Math.max(0, subjectRules.loyalty.pacifyYears - city.years)
   const governor = city.governor ? facts.governors?.[city.governor] : undefined
   return `<article class="card subject-card" data-tone="${tone(city.loyalty)}">
     <header><h4>${names(view)(city.region)}</h4><span class="tag">${statusText[city.status][0]}</span></header>
+    ${btn('Gobierno local', 'civic-open', city.region, 'quiet', 'town')}
     <p class="subjects-meta">${statusText[city.status][1]} · ${tt.yearsIn(city.years)}</p>
     <div class="subject-loyalty"><span>${tt.loyalty}</span>
       <div class="bar loyalty-${tone(city.loyalty)}" role="progressbar" aria-label="${tt.loyalty}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${loyalty}">
@@ -75,7 +80,10 @@ function cityCard(view: SubjectsView, city: Subject) {
     ${breakdown([
       line(tt.garrison, `<span class="${ratio < 1 ? 'loss' : ''}">${tt.garrisonNeed(g?.present ?? 0, g?.required ?? 0)}</span>`),
       line('Romanización', `${Math.round(romanizationOf(city))} %`),
-      line(tt.tribute, `+${num(tributeOf(city, facts).net)}`),
+      line('Tributo anual', delta(tribute)),
+      line('Administración anual', delta(-admin)),
+      line('Saldo anual en denarios', delta(tribute - admin)),
+      pacifying ? line('Pacificación', `${num(pacifying)} años con una penalización de guarnición reducida`) : '',
       passive ? line(tt.passive, passive) : '',
       risk > 0 ? line(tt.revoltRisk, `<span class="loss">${percent(Math.round(risk * 100))}</span>`) : '',
     ])}
@@ -104,7 +112,7 @@ export function subjectsPanel(view: SubjectsView) {
   return `<div class="subjects">${culturePanel(view)}
     ${slice.cities.length ? slice.cities.map(c => cityCard(view, c)).join('') : `<p class="subjects-meta">${tt.noSubjects}</p>`}
     ${slice.rebels.length ? `<h3>${tt.rebels}</h3>${slice.rebels.map(r =>
-      `<article class="card subject-card" data-tone="low"><header><h4>${names(view)(r.region)}</h4><span class="tag">${Math.abs(r.year)} · ${r.troops} ${tt.troops}</span></header></article>`).join('')}` : ''}
+      `<article class="card subject-card" data-tone="low"><header><h4>${names(view)(r.region)}</h4><span class="tag">${num(Math.abs(r.year))} · ${num(r.troops)} ${tt.troops}</span></header></article>`).join('')}` : ''}
   </div>`
 }
 

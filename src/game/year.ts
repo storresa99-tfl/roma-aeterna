@@ -1,3 +1,4 @@
+import { num } from '../data/numbers'
 import { buildings, levelUnits, type BuildingKind } from '../data/buildings'
 import { districts } from '../data/districts'
 import { eras, productivityBands, resources, rules, taxBands, zeroStock } from '../data/rules'
@@ -6,7 +7,7 @@ import { eraText } from '../data/text'
 import { sortNews, yearNews } from './news'
 import type { Building, Signal, State, Stop, YearReport } from './types'
 import { globalMods, resolveSystems, systemSoldiers } from '../systems/registry'
-import { sellOverflow, type TradeState } from './trade'
+import { sellOverflow, sellRoom, type TradeState } from './trade'
 import type { Chronicle } from './contracts'
 import { baseGoods } from '../data/goods'
 
@@ -54,6 +55,19 @@ export function economy(state: State) {
   const gross = zeroStock()
   for (const r of resources) gross[r] = Math.round(base[r] * cover * mood.productivity * Math.max(0, 1 + (mods[`production.${r}`] ?? 0)))
   const grain = Math.ceil(state.people * rules.grainPerPerson + soldiers * rules.grainPerSoldier)
+  const caps = storageCaps(state)
+  const wheatPotential = gross.wheat
+  const trade = state.systems.trade as TradeState | undefined
+  const wheatForMarket = trade?.autoSell && state.buildings.some(b => b.kind === 'market' && b.level >= 1)
+    ? Math.min(sellRoom(trade, 'wheat'), Math.max(0, state.stock.wheat + wheatPotential - grain - caps.wheat)) : 0
+  if ((era >= 1 || state.people >= 500) && wheatPotential > grain) {
+    // Se recoge lo que se consume, se puede almacenar o ya tiene salida en el mercado.
+    const margin = Math.max(0, wheatPotential - Math.ceil(grain * 1.25))
+    const buffer = Math.min(Math.floor(caps.wheat * 0.24), margin * 3)
+    // Con excedente se usa como máximo un tercio de la ración anual del granero.
+    const planned = grain + Math.max(-Math.floor(grain / 3), caps.wheat - buffer - state.stock.wheat)
+    gross.wheat = Math.min(wheatPotential, planned + wheatForMarket)
+  }
   const taxBase = rules.baseTaxPerPerson + (forumLevel(state) - 1) * rules.taxPerForumLevel
   const taxRate = taxBands[state.tax].rate
   const taxes = Math.round(state.people * taxBase * taxRate * Math.max(0, 1 + (mods.taxes ?? 0)))
@@ -61,19 +75,20 @@ export function economy(state: State) {
   const corruptionRate = (state.tax === taxBands.length - 1 ? rules.corruption : 0) + Math.min(rules.corruptionMax, state.people * rules.corruptionPerPerson)
   const corruption = Math.round(taxes * corruptionRate)
   return { housing: housing(state), base, gross, grain, workers, soldiers, jobs, cover, mood, taxBase, taxRate,
-    taxes, corruption, netTaxes: taxes - corruption, administration, upkeep: Math.round(upkeep * Math.max(0, 1 + (mods.upkeep ?? 0))), mods, caps: storageCaps(state) }
+    taxes, corruption, netTaxes: taxes - corruption, administration, upkeep: Math.round(upkeep * Math.max(0, 1 + (mods.upkeep ?? 0))), mods, caps, wheatPotential, wheatForMarket }
 }
 
-function populationFor(state: State, report: ReturnType<typeof economy>, producedWheat: number) {
+function populationFor(state: State, report: ReturnType<typeof economy>, producedWheat: number, canGrow: boolean) {
   const available = state.stock.wheat + producedWheat
   const deficit = available < report.grain
-  const factor = deficit ? (available - report.grain) / report.grain : producedWheat > report.grain ? 1 : 0
+  const factor = deficit ? (available - report.grain) / report.grain : canGrow ? 1 : 0
   const small = factor > 0 ? 1 + rules.earlyGrowthBoost * Math.max(0, 1 - state.people / rules.earlyGrowthUntil) : 1
   const raw = Math.round(state.people * rules.growth * small * (factor > 0 ? 1 + (report.mods.growth ?? 0) : 1) * factor * happinessFactor(report.mood.score))
   const growth = raw > 0 ? Math.min(raw, Math.max(0, report.housing - state.people)) : raw
   return { deficit, factor, people: Math.max(0, state.people + growth) }
 }
-export const populationForecast = (state: State, report = economy(state)) => populationFor(state, report, report.gross.wheat)
+export const populationForecast = (state: State, report = economy(state)) =>
+  populationFor(state, report, report.gross.wheat, report.wheatPotential > report.grain)
 
 export function nextRandom(seed: number) {
   const next = (Math.imul(seed, 1664525) + 1013904223) >>> 0
@@ -100,7 +115,7 @@ export function advanceYear(previous: State, signals: readonly Signal[] = []): S
   startWaitingWorks(state)
   const report = economy(state)
   const initialMood = morale(previous).score
-  let population = populationFor(state, report, report.gross.wheat)
+  let population = populationForecast(state, report)
   state.relief.years = Math.max(0, state.relief.years - 1)
   if (!state.relief.years) state.relief.value = 0
   const random = nextRandom(state.seed)
@@ -109,7 +124,8 @@ export function advanceYear(previous: State, signals: readonly Signal[] = []): S
     state.revolt = true
     stops.push({ kind: 'revolt' })
     report.gross = zeroStock()
-    population = populationFor(state, report, 0)
+    report.wheatPotential = 0
+    population = populationFor(state, report, 0, false)
   }
   const entry: YearReport = {
     year: state.year, gross: report.gross, delta: zeroStock(), wasted: zeroStock(), unmet: zeroStock(),
@@ -126,7 +142,9 @@ export function advanceYear(previous: State, signals: readonly Signal[] = []): S
   if (trade?.autoSell && market >= 1) {
     const over: Partial<Record<(typeof baseGoods)[number], number>> = {}
     for (const r of baseGoods) {
-      const surplus = state.stock[r] + report.gross[r] + (r === 'wheat' ? -report.grain : 0) - report.caps[r]
+      const surplus = r === 'wheat'
+        ? state.stock.wheat + report.wheatPotential - report.grain - report.caps.wheat
+        : state.stock[r] + report.gross[r] - report.caps[r]
       if (surplus >= 1) over[r] = surplus
     }
     const sale = sellOverflow(trade, over, report.mods, market)
@@ -134,7 +152,7 @@ export function advanceYear(previous: State, signals: readonly Signal[] = []): S
       state.systems.trade = { ...trade, ...sale.slice }
       sales = sale.coins
       Object.assign(autoSold, sale.sold)
-      chronicle.push({ text: `Venta automática del excedente: +${sale.coins.toLocaleString('es-ES')} denarios.`, tone: 'good' })
+      chronicle.push({ text: `Venta automática del excedente: +${num(sale.coins)} denarios.`, tone: 'good' })
     }
   }
   for (const r of resources) {

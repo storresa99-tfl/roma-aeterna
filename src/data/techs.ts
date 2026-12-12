@@ -1,3 +1,4 @@
+import { velitesFrom } from './units'
 // Tecnologías de la Academia (§13 del diseño). Todo el contenido de la investigación vive aquí:
 // los textos en castellano están en text-research.ts y la lógica en game/research.ts.
 import type { Era, Mods } from '../game/contracts'
@@ -46,7 +47,7 @@ const defs = {
     { units: ['hastatus', 'princeps', 'triarius'] }),
   pilum: tech('military', 1, 1, 3, ['manipularLegion'], { 'attack.infantry': 0.04, 'attack.ranged': 0.02 }),
   equites: tech('military', 1, 1, 3, ['celeres'], { 'attack.cavalry': 0.05 }, { units: ['eques'] }),
-  velites: tech('military', 1, 1, 2, [], { 'attack.ranged': 0.05 }, { units: ['velites'] }),
+  velites: tech('military', 2, 1, 2, [], { 'attack.ranged': 0.05 }, { units: ['velites'] }),
   ramMachines: tech('military', 1, 1, 2, ['serviusPhalanx'], { 'attack.siege': 0.06 }, { units: ['ram'] }),
   gladiusHispaniensis: tech('military', 2, 1.2, 3, ['pilum'], { 'attack.infantry': 0.05, recruitCost: -0.02 }),
   exploratores: tech('military', 2, 1, 3, [], { scouting: 0.1 }, { tactics: ['nightAssault'] }),
@@ -168,6 +169,7 @@ export const techFrom: Partial<Record<TechId, number>> = {
   stoneWall: -378, // muralla serviana en piedra [VALIDAR]
   roads: -312, aqueducts: -312, // vía Apia y acueducto Apia
   manipularLegion: -340, // reforma manipular atribuida al s. IV a. C. [VALIDAR]
+  velites: velitesFrom, // Livio 26.4 (Capua); hito de juego
   silverDenarius: -211, // primer denario
   gladiusHispaniensis: -218, // guerras púnicas [VALIDAR]
   cursusHonorum: -180, // ley Villia annalis [VALIDAR]

@@ -1,3 +1,4 @@
+import { detailedYears } from '../game/save'
 import { buildings, effectLevels, levelUnits, type BuildingKind } from '../data/buildings'
 import { districts } from '../data/districts'
 import { resources, rules, taxBands, type Resource } from '../data/rules'
@@ -23,7 +24,7 @@ export const buildingIcon: Record<BuildingKind, Icon> = {
   temple: 'temple', statue: 'statue', port: 'ship', baths: 'baths', aqueduct: 'aqueduct',
 }
 const w = {
-  toLevel: (n: number) => `${t.upgrade} a nivel ${n}`,
+  toLevel: (n: number) => `${t.upgrade} a nivel ${num(n)}`,
   noUpgrade: 'Este edificio ha alcanzado el nivel máximo.',
 } as const
 const up = {
@@ -67,11 +68,12 @@ export function buildingPanel(state: State, id: number, confirm: boolean) {
   const reqs = reqsFor(state, b.kind, next, b)
   // «Ahora → Nivel siguiente» de lo que da el edificio, en una sola lista.
   const change = (now: number | string, after: number | string, unit = '') => hasNext ? `${now} → ${after}${unit}` : `${now}${unit}`
-  const productive = e.cover * e.mood.productivity
+  const projected = hasNext ? economy({ ...state, buildings: state.buildings.map(building => building.id === id ? { ...building, level: next } : building) }) : e
+  const output = info.output?.resource
   const effects = [
-    info.output ? row(info.output.resource, t.production, change(num(info.output.amount * levelUnits(b.kind, b.level) * productive), num(info.output.amount * levelUnits(b.kind, next) * productive), ` ${resourceText[info.output.resource]}`)) : '',
-    info.output ? row('people', t.required, change(info.output.workers * levelUnits(b.kind, b.level), info.output.workers * levelUnits(b.kind, next))) : '',
-    info.housing ? row('people', t.housing, change(num(info.housing * levelUnits(b.kind, b.level)), num(info.housing * levelUnits(b.kind, next)), ` ${t.population.toLowerCase()}`)) : '',
+    output ? row(output, 'Producción anual de la ciudad', change(num(e.gross[output]), num(projected.gross[output]), ` ${resourceText[output]}`)) : '',
+    info.output ? row('people', t.required, change(num(Math.round(info.output.workers * levelUnits(b.kind, b.level))), num(Math.round(info.output.workers * levelUnits(b.kind, next))))) : '',
+    info.housing ? row('people', t.housing, change(num(e.housing), num(projected.housing), ` ${t.population.toLowerCase()}`)) : '',
     ...(info.storage ? resources.flatMap(r => info.storage?.[r] ? [row(r, `Almacén de ${resourceText[r].toLowerCase()}`,
       change(num(storageBonus(b.kind, info.storage[r] ?? 0, b.level)), num(storageBonus(b.kind, info.storage[r] ?? 0, next))))] : []) : []),
     info.defense ? row('wall', t.defense, change(num(info.defense * b.level), num(info.defense * next))) : '',
@@ -96,7 +98,7 @@ export function buildingPanel(state: State, id: number, confirm: boolean) {
     </section>`
   return `<div class="window building-window">
     <header class="hero">${buildingArt(b.kind, b.level, name)}
-      <span class="level-seal" role="img" aria-label="${t.level} ${b.level}"><b>${b.level || '·'}</b><small>${t.level}</small></span>
+      <span class="level-seal" role="img" aria-label="${t.level} ${num(b.level)}"><b>${b.level || '·'}</b><small>${t.level}</small></span>
       <div class="plaque"><span class="kicker">${b.kind === 'wall' ? t.wallRing : districtText[b.district]}</span><h3>${name}</h3></div></header>
     <p class="flavor">${buildingText[b.kind][1]}</p>
     <section class="effects"><p class="item-unlocks">${unlockText[b.kind]}</p><dl class="rows">${effects}</dl></section>
@@ -133,13 +135,13 @@ export function overview(state: State) {
     <p>${t.builders}</p>
     ${state.works.length ? state.works.map(w => {
       const b = state.buildings.find(b => b.id === w.building)!
-      return btn(`${buildingText[b.kind][0]} · ${t.level} ${w.target} <small>${t.turns(workEta(state, w))}</small>`, 'building', String(b.id), 'work-row', 'build')
+      return btn(`${buildingText[b.kind][0]} · ${t.level} ${num(w.target)} <small>${t.turns(workEta(state, w))}</small>`, 'building', String(b.id), 'work-row', 'build')
     }).join('') : `<div class="work-empty">${icon('build')}${t.ready}</div>`}
     </div>
     ${next ? `<div class="district-next"><span>${t.districts}</span><strong>${districtText[next.id]}</strong>
       <progress value="${state.people}" max="${next.population}"></progress>${btn(`${num(state.people)} / ${num(next.population)} ${t.population.toLowerCase()}`, 'metric', 'population', 'quiet', 'people')}</div>` : ''}
-    ${state.buildings.length ? `<details class="city-buildings"><summary>Edificios · ${state.buildings.length}</summary>
-      ${state.buildings.map(b => btn(`${buildingText[b.kind][0]} · ${b.level ? `${t.level} ${b.level}` : t.pending}`,
+    ${state.buildings.length ? `<details class="city-buildings"><summary>Edificios · ${num(state.buildings.length)}</summary>
+      ${state.buildings.map(b => btn(`${buildingText[b.kind][0]} · ${b.level ? `${t.level} ${num(b.level)}` : t.pending}`,
         'building', String(b.id), 'quiet', buildingIcon[b.kind])).join('')}</details>` : ''}
     ${report ? btn(`${t.lastYear} · ${t.monthless(report.year)}`, 'journal', '', 'quiet latest', 'journal') : ''}`
 }
@@ -170,19 +172,23 @@ export function metric(state: State, id: string) {
     }),
   ])
   if (id === 'year') return breakdown([line(t.currentYear, t.monthless(state.year)), line(t.era, eraText[eraOf(state.year)]),
-    line(t.elapsed, state.journal.length), line(t.fastLimit, state.fastLimit)])
+    line(t.elapsed, state.journal.length)])
   const r = id as Resource
   const split = upkeepSplit(state, e)
-  const forecastNet = e.gross[r] + (r === 'coins' ? e.netTaxes - split.coins : r === 'wheat' ? -(e.grain + split.units.wheat) : 0)
+  const forecastNet = e.gross[r] + (r === 'coins' ? e.netTaxes - split.coins : r === 'wheat' ? -e.grain - e.wheatForMarket : 0)
+  const afterStorage = Math.min(e.caps[r], Math.max(0, state.stock[r] + forecastNet))
+  const projectedStock = r === 'wheat' ? Math.max(0, afterStorage - split.units.wheat) : afterStorage
   return breakdown([
     line(resLabel(r), `${num(state.stock[r])} / ${num(e.caps[r])}`),
     line(t.lastChange, last ? delta(last.delta[r]) : t.none),
     line(t.basicProduction, e.base[r]), line(t.productivity, `×${num(e.mood.productivity)}`),
     line(t.coverage, percent(e.cover * 100)), line(t.effective, e.gross[r]),
+    r === 'wheat' && e.wheatPotential > e.gross.wheat ? line('Cosecha potencial', e.wheatPotential) : '',
+    r === 'wheat' && e.wheatForMarket ? line('Venta automática prevista', delta(-e.wheatForMarket)) : '',
     r === 'wheat' ? line(up.people, delta(-split.peopleGrain)) + line(up.troops, delta(-split.troopGrain)) + line(t.grainUse, delta(-(e.grain + split.units.wheat))) : '',
     r === 'coins' ? line(t.taxPreview, e.netTaxes) + line(up.buildings, delta(-split.buildingsCoins)) + line(up.admin, delta(-split.adminCoins)) + line(up.militia, delta(-split.militiaCoins))
       + line(up.army, delta(-split.armyCoins)) + line(up.total, delta(-split.coins)) : '',
-    line(t.forecast, delta(Math.max(0, Math.min(e.caps[r], state.stock[r] + forecastNet)) - state.stock[r])),
+    line(t.forecast, delta(projectedStock - state.stock[r])),
     last?.wasted[r] ? line(t.spoil, last.wasted[r]) : '',
     last?.unmet[r] ? line(t.shortage, last.unmet[r]) : '',
   ]) + (r === 'coins' ? `<p class="notice">${up.coinsNote(soldierUpkeep(state.year))}</p>` : r === 'wheat' ? `<p class="notice">${up.wheatNote}</p>` : '')
@@ -209,6 +215,7 @@ export function journal(state: State, advance: { count: number; stops: Stop[] } 
       line(t.population, delta(state.journal.slice(-advance.count).reduce((n, entry) => n + entry.population, 0)))])}</div>` : ''}
     <h3>${t.monthless(last.year)}</h3>${yearEntry(last)}${chronicle(last)}
     ${state.journal.length > 1 && !all ? btn(t.readAll, 'all-years', '', 'quiet', 'journal') : ''}
+    ${all && state.journal.length > detailedYears ? `<p class="notice">Los últimos ${num(detailedYears)} años conservan las noticias completas en el guardado. Para los anteriores se guarda el balance anual.</p>` : ''}
     ${all ? state.journal.slice(0, -1).reverse().map(entry =>
       `<details><summary>${t.monthless(entry.year)}</summary>${yearEntry(entry)}${chronicle(entry)}</details>`).join('') : ''}`
 }

@@ -1,0 +1,36 @@
+/* La lámina ampliada no hereda los filtros ni los recortes de las miniaturas. */
+.game :is(.hq-thumb,.hx-portrait,.art-frame,.war-art,.campaign-banner,.event-art,.pframe).art-preview { position:relative }
+.game .art-preview > button.inspect-art {
+  position:absolute; inset:0; z-index:2; margin:0; padding:0; min-height:44px;
+  width:100%; height:100%; max-height:none; border:0; border-radius:inherit;
+  box-shadow:none; background:none; display:block; cursor:zoom-in; transform:none;
+}
+.game .art-preview > button.inspect-art:focus-visible { outline:3px solid var(--focus); outline-offset:-4px }
+.game .art-preview > button.inspect-art svg {
+  display:block; position:absolute; bottom:.28rem; right:.28rem; width:20px; height:20px;
+  padding:2px; color:#fff9ed; border:1px solid #fff9edb3; border-radius:50%;
+  background:#25180fc9; box-shadow:0 1px 3px #24170940; opacity:.9;
+}
+.game :is(.war-hero-img,.hero,.campaign-banner,.event-art,.unit-row .art-frame) > button.inspect-art svg {
+  width:24px; height:24px; top:8px; left:8px; padding:4px;
+}
+.game .hx-portrait > button.inspect-art svg { left:.25rem; right:auto }
+.game .art-preview > button.inspect-art:hover svg { opacity:1; background:var(--red) }
+.game dialog.folio {
+  background:#211b19; color:#fff5da; margin:auto; padding:0;
+  width:min(94vw,60rem); height:min(90dvh,60rem); max-width:100%; max-height:100%;
+  border:1px solid #b49b69; border-radius:16px; overflow:hidden; box-shadow:0 15px 60px #08050199;
+}
+.folio[open] { display:grid; grid-template-rows:auto minmax(0,1fr) auto }
+.folio::backdrop { background:#120d0bec }
+.folio header,.folio footer { display:flex; align-items:center; justify-content:space-between; gap:.75rem; padding:.55rem .8rem }
+.folio header h2 { font:600 1.05rem/1.2 var(--font-title); color:inherit; margin:0; overflow-wrap:anywhere }
+.game .folio button { min-height:44px; min-width:44px; color:#fff7e2; background:#3d322d; border:1px solid #a68a59 }
+.game .folio-close { padding:0; border-radius:50%; flex:none }
+.game .folio .folio-close svg { width:20px; height:20px; color:inherit }
+.folio footer { justify-content:center }
+.folio-scroll { overflow:auto; overscroll-behavior:contain; background:#120e0c; touch-action:pan-x pan-y pinch-zoom }
+.folio-scroll > div { width:100%; height:100%; grid-template:minmax(0,1fr) / minmax(0,1fr); display:grid; place-items:center }
+.folio-scroll.zoom > div { width:200%; height:200% }
+.folio-scroll :is(img,svg) { display:block; width:100%; height:100%; min-width:0; min-height:0; object-fit:contain; object-position:center }
+

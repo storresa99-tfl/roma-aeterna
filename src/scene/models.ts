@@ -92,11 +92,20 @@ function entry(b: Building, era: EraId) {
  * copies; each call returns a fresh Group positioned at the plot centre.
  * `userData.smoke` holds the local chimney position (if any) for smoke effects.
  */
+export function modelGrowth(level: number): readonly [footprint: number, height: number] {
+  if (level <= 1) return [1, 1]
+  const band = Math.floor((level - 1) / 5)
+  const within = (level - 1) % 5
+  return [1 + band * 0.016 + within * 0.003, 1 + band * 0.075 + within * 0.018]
+}
+
 export function model(b: Building, era: EraId = currentEra) {
   const item = entry(b, era)
   const group = new T.Group()
   for (const child of item.group.children) group.add((child as T.Mesh).clone())
   if (b.level && b.kind === 'house') group.rotation.y = spin[b.variant]
+  const [footprint, height] = modelGrowth(b.level)
+  group.scale.set(footprint, height, footprint)
   if (item.smoke) group.userData.smoke = new T.Vector3(...item.smoke)
   return group
 }

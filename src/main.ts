@@ -1,5 +1,8 @@
+import { notices, unlocks } from './ui/unlocks'
 import './style.css'
 import './ui/audit.css'
+import { protectPictures } from './ui/art/recovery'
+import { installArtViewer, prepareArt } from './ui/art/viewer'
 import './systems'
 import { eraIndex, pageById, pageForAction, pendingDecisions, type PageResult, type UiContext } from './systems/registry'
 import type { BuildingKind } from './data/buildings'
@@ -7,17 +10,18 @@ import { rules } from './data/rules'
 import { eraText, errors, resourceText, t } from './data/text'
 import { dispatch, GameError, startGame } from './game/city'
 import { decode, encodePretty, Saves } from './game/save'
-import type { Action, Plot, Slot, State, Stop } from './game/types'
-import { advanceYear, defaultFastReasons, eraOf, fastStop } from './game/year'
+import type { Action, Plot, Slot, State } from './game/types'
+import { advanceYear, eraOf } from './game/year'
 import type { cityView } from './scene/city-view'
-import { btn, delta, num, yearSlug } from './ui/format'
+import { btn, num, yearSlug } from './ui/format'
+import { dockInfo } from './ui/dock'
 import { queueBar, queuesPanel } from './ui/queues'
 import { icon, type Icon } from './ui/icons'
 import { buildingPanel, catalog, journal, metric, overview, revolt, slotPanel, taxes } from './ui/panels'
 import { handbook, handbookSystems } from './data/text-audit'
 import { goalText } from './data/text-politics'
 import type { SenateState } from './game/senate'
-import { eventsOf, gameEnded, endFacts, pendingCampaign, timedPolicyNews } from './systems/world'
+import { gameEnded, endFacts, pendingCampaign, timedPolicyNews } from './systems/world'
 import { atTheGates, gameOverDock, threatChipHtml } from './ui/ending-ui'
 import { endState } from './game/ending'
 import { endingUi } from './data/text-ending'
@@ -53,7 +57,8 @@ const sections: Record<string, { label: string; icon: Icon; page?: string; note:
   settings: { label: t.settings, icon: 'settings', page: 'settings', note: '' },
 }
 const moreOrder = ['howto', 'campaign', 'reports', 'academy', 'senate', 'diplomacy', 'trade', 'provinces', 'heroes', 'journal', 'slots', 'settings']
-const moreGrid = () => `<div class="more-grid">${moreOrder.map(id => {
+const councilButton = () => btn('Consejo de Roma', 'council-open', '', 'quiet council-link', 'council')
+const moreGrid = () => councilButton() + `<div class="more-grid">${moreOrder.map(id => {
   const s = sections[id]
   const live = !!(s.page || pageById(id) || id === 'howto')
   return `<button type="button" class="tile${live ? '' : ' soon'}" data-action="${id}">
@@ -76,6 +81,7 @@ const navOf = (page: string, value: string) => {
 
 
 const app = document.querySelector<HTMLElement>('#app')!
+protectPictures(app)
 app.innerHTML = `<div class="game">
   <header class="masthead">
     <div class="brand"><span class="brand-mark">${icon('laurel')}</span><h1>${t.name}</h1></div>
@@ -86,7 +92,6 @@ app.innerHTML = `<div class="game">
   <div class="workspace">
     <section class="stage" aria-label="${t.ariaCity}">
       <div id="scene"></div>
-      <div class="fast-status" role="status" hidden></div>
       <div class="floaters"></div>
       <div class="photo-controls" hidden>${btn('Guardar captura', 'photo-capture', '', 'primary', 'download')}${btn('Salir del modo foto', 'photo-exit', '', 'quiet', 'close')}</div>
     </section>
@@ -99,7 +104,7 @@ app.innerHTML = `<div class="game">
     ${btn(sectionText.army, 'army', '', 'nav-button', 'army')}
     ${btn(sectionText.more, 'more', '', 'nav-button', 'more')}
     </nav></footer>
-  <dialog class="sheet"><header class="sheet-header"><h2 id="sheet-title"></h2>
+  <dialog class="sheet"><header class="sheet-header"><h2 id="sheet-title" tabindex="-1"></h2>
     ${btn(t.close, 'close', '', 'icon-button close-button', 'close')}</header><div class="sheet-scroll"><div class="sheet-tip" hidden></div><div class="sheet-content"></div></div></dialog>
   <div class="toast" role="status" hidden></div>
 </div>`
@@ -115,11 +120,9 @@ const seed = () => crypto.getRandomValues(new Uint32Array(1))[0]
 let slot = saves.selected
 let state: State
 let sheet: { page: string; value: string } | undefined
-let advance: { count: number; stops: Stop[] } | undefined
 let newGameArmed = false
 let running = false
 let ready = false
-let cancelFast = false
 let allYears = false
 let confirm = false
 let storageWarned = false
@@ -136,6 +139,7 @@ let unmount: (() => void) | void
 try { dark = (localStorage.getItem('roma-aeterna:tema') ?? 'light') === 'dark' } catch { /* Optional preference. */ }
 const game = get('.game')
 game.dataset.theme = dark ? 'dark' : 'light'
+installArtViewer(game, dialog)
 const tipStore = browserStore()
 const tipBox = get('.sheet-tip')
 let tipPage: string | undefined
@@ -218,7 +222,12 @@ function save() {
   })
 }
 
+let prior: ReturnType<typeof unlocks> | undefined
+const announced = new Set<string>()
 function render(paintSheet = true) {
+  const next = unlocks(state)
+  if (prior) for (const name of notices(prior,next)) announced.add(name)
+  prior = next
   const mission = (state.systems.senate as SenateState | undefined)?.mission
   const quarry = state.buildings.find(b => b.kind === 'quarry')
   const forum = state.buildings.find(b => b.kind === 'forum')!
@@ -235,11 +244,12 @@ function render(paintSheet = true) {
   get('.honours').innerHTML = honoursHtml(state)
   get('.floaters').innerHTML = floatHtml(state, !!uiView.chipOpen) + threatChipHtml(state)
   get('.inspector').innerHTML = overview(state)
-  get('.queue-bar').innerHTML = queueBar(state)
+  const info = dockInfo(state)
+  get('.queue-bar').innerHTML = info.showQueue ? queueBar(state) : ''
   const over = gameEnded(state)
   get('.dock-turns').innerHTML = over ? gameOverDock(endState(endFacts(state)) === 'defeat') : state.revolt ?
     btn(t.revolt, 'revolt', '', 'primary', 'alert') :
-    `${btn(`${t.fast}<small>${t.fastNote(state.fastLimit)}</small>`, 'fast', '', 'fast-turn', 'fast')}${btn(t.end, 'end', '', 'primary end-turn', 'nextYear')}`
+    `${info.html}${btn(t.end, 'end', '', 'primary end-turn', 'nextYear')}`
   for (const button of get('.dock-turns').querySelectorAll('button')) button.disabled = running
   scene?.update(state)
   if (paintSheet && sheet && dialog.open) renderSheet()
@@ -248,16 +258,21 @@ function render(paintSheet = true) {
 
 function open(page: string, value = '') {
   if (playbackActive()) return
+  scene?.selectBuilding(page === 'building' ? Number(value) : undefined)
+  if (page === 'ending') hideToast()
+  newGameArmed = false
   dialog.dataset.page = page
   sheet = { page, value }
   confirm = false
   if (page === 'journal') allYears = false
   if (!dialog.open) { dialog.showModal(); scene?.setObscured(true) }
-  showTip(page)
+  if (page !== 'ending') showTip(page)
+  else { tipPage = undefined; paintTip() }
   renderSheet()
   const notice = get('.toast')
   if (!notice.hidden) dialog.append(notice)
   sheetScroll.scrollTop = 0
+  get('#sheet-title').focus({ preventScroll: true })
   updateNav()
 }
 const playbackActive = () => sheet?.page === 'battle' && (uiView.battle as { playbackUntil?: number } | undefined)?.playbackUntil !== undefined &&
@@ -265,6 +280,7 @@ const playbackActive = () => sheet?.page === 'battle' && (uiView.battle as { pla
 function close() {
   if (playbackActive()) return
   sheet = undefined
+  scene?.selectBuilding()
   tipPage = undefined
   paintTip()
   if (unmount) { unmount(); unmount = undefined }
@@ -291,7 +307,7 @@ function renderSheet() {
     taxes: [t.taxation, () => taxes(state)],
     journal: [t.journal, () => {
       const current = [...pendingCampaign(state), ...timedPolicyNews(state)]
-      return journal(state, advance, allYears, current.length ? `<section><h3>Efectos activos y novedades de este año</h3>${newsList(current)}</section>` : '')
+      return journal(state, undefined, allYears, current.length ? `<section><h3>Efectos activos y novedades de este año</h3>${newsList(current)}</section>` : '')
     }],
     slots: [t.slots, () => slotPanel(slots, slot)],
     metric: [`${t.why} · ${value === 'year' ? t.calendar : value === 'population' ? t.population : value === 'happiness' ? t.happiness : value === 'builders' ? t.builders : resourceText[value as keyof typeof resourceText]}`, () => metric(state, value)],
@@ -301,7 +317,7 @@ function renderSheet() {
     import: [`${t.import} · ${t.slot} ${value}`, () =>
       `<p>${t.importWarn}</p><textarea aria-label="${t.paste}" placeholder="${t.paste}" spellcheck="false"></textarea>
        ${btn(t.confirmImport, 'confirm-import', value, 'primary')}`],
-    settings: [t.settings, () => settingsPanel({ dark, saver: powerSaver.get(), fastLimit: state.fastLimit, fastMax: rules.fastYears, photo: !!scene })],
+    settings: [t.settings, () => councilButton() + settingsPanel({ dark, saver: powerSaver.get(), photo: !!scene })],
     resume: [t.resumed, () => `<div class="notice"><strong>${t.monthless(state.year)} · ${eraText[eraOf(state.year)]}</strong>
       <p>${num(state.people)} ${t.population.toLowerCase()} · ${state.works.length ? t.work : t.ready}</p></div>
       ${btn(t.journal, 'journal', '', 'quiet', 'journal')}`],
@@ -312,9 +328,31 @@ function renderSheet() {
   const scroll = sheetScroll.scrollTop
   get('#sheet-title').textContent = title
   if (unmount) { unmount(); unmount = undefined }
+  const expanded = dialogBody.dataset.sheet === page ? [...dialogBody.querySelectorAll('details[open]')].map(d => d.querySelector('summary')?.textContent?.split(' · ')[0]) : []
+  const active = document.activeElement as HTMLElement | null
+  const key = active && dialogBody.contains(active) && dialogBody.dataset.sheet === page ? active.dataset : undefined
+  dialogBody.dataset.sheet = page
   dialogBody.innerHTML = body()
+  prepareArt(dialogBody)
+  if (announced.size && ['news','council','resume'].includes(page)) {
+    const note = document.createElement('p')
+    note.className = 'notice'
+    note.setAttribute('role','status')
+    note.textContent = 'Consejo de Roma · Disponible ahora · '+[...announced].join(' · ')
+    dialogBody.prepend(note)
+    announced.clear()
+  }
+  if (page === 'council' || page === 'heroes' || page === 'senate') {
+    dialogBody.querySelectorAll('details').forEach(d => { if (expanded.includes(d.querySelector('summary')?.textContent?.split(' · ')[0])) d.open = true })
+  }
   if (registered?.mount) unmount = registered.mount(dialogBody, state, value, ui(), applyPage)
   if (page === 'export') dialogBody.querySelector('textarea')!.value = encodePretty(slots.get(Number(value) as Slot)!)
+  if (key) {
+    const target = [...dialogBody.querySelectorAll<HTMLElement>('[data-action],[data-change]')].find(el =>
+      el.dataset.action === key.action && el.dataset.change === key.change && el.dataset.value === key.value &&
+      el.dataset.direction === key.direction && !el.matches(':disabled'))
+    ;(target ?? get('#sheet-title')).focus({ preventScroll: true })
+  }
   sheetScroll.scrollTop = scroll
   get<HTMLButtonElement>('.close-button').disabled = !!playbackActive()
 }
@@ -357,70 +395,50 @@ function selectPlot(plot: Plot) {
   if (b) open('building', String(b.id))
 }
 
-async function turn(fast: boolean, confirmed = false) {
+async function turn(confirmed = false) {
   if (!ready || running) return
   if (gameEnded(state)) { open('ending'); return }
   if (state.revolt) { open('revolt'); return }
-  const unresolvedEvent = pendingDecisions(state).find(decision => decision.page === 'event' || decision.page === 'campaign-step')
+  const unresolvedEvent = pendingDecisions(state).find(decision => decision.page === 'settle' || decision.page === 'event' || decision.page === 'campaign-step')
   if (unresolvedEvent) { open(unresolvedEvent.page, unresolvedEvent.value); return }
-  if (!confirmed && atTheGates(state).length) { open('year-confirm', fast ? 'fast' : 'end'); return }
-  advance = undefined
+  if (!confirmed && atTheGates(state).length) { open('year-confirm', 'end'); return }
   close()
   running = true
-  cancelFast = false
-  const progress = get('.fast-status')
-  const before = { people: state.people, coins: state.stock.coins }
   let count = 0
   try {
-    do {
-      const previous = state
-      state = syncReports(advanceYear(state))
-      count++
-      const pending = save()
-      render()
-      if (fast) {
-        progress.hidden = false
-        progress.innerHTML = `<span><strong>${t.progress}</strong> ${t.monthless(state.year)} · ${count}/${state.fastLimit}<br>${t.population} ${delta(state.people - before.people)} · ${resourceText.coins} ${delta(state.stock.coins - before.coins)}</span>${btn(t.stop, 'stop', '', 'quiet')}`
-      }
-      await pending
-      if (!fast) break
-      if (gameEnded(state)) { advance = { count, stops: [{ kind: 'end' }] }; break }
-      const report = state.journal.at(-1)!
-      const decisions = pendingDecisions(state).filter(d => d.page !== 'heroes')
-      const stops = fastStop(report, count, state.fastLimit, { reasons: defaultFastReasons, before: previous, after: state })
-      if (!stops.length && decisions.length) { advance = { count, stops: [{ kind: 'choice' }] }; break }
-      if (stops.length) { advance = { count, stops }; break }
-      await new Promise(resolve => setTimeout(resolve, 210))
-      if (cancelFast) advance = { count, stops: [{ kind: 'manual' }] }
-    } while (!cancelFast)
+    state = syncReports(advanceYear(state))
+    count = 1
+    const pending = save()
+    render()
+    await pending
   } catch (error) { showError(error) }
   finally {
-    progress.hidden = true
     running = false
     render()
   }
   // Novedades del año: la hoja de avisos sustituye al diario; las decisiones pendientes salen arriba (src/ui/news.ts).
-  if (gameEnded(state) && !eventsOf(state).ended) open('ending')
-  else if (count) { uiView.news = { stops: advance?.stops ?? [] }; open('news', String(count)) }
+  if (gameEnded(state)) open('ending')
+  else if (count) { uiView.news = { stops: [] }; open('news', String(count)) }
   else if (state.revolt) open('revolt')
   else { const decision = pendingDecisions(state)[0]; if (decision) open(decision.page, decision.value ?? '') }
 }
 
 function useSlot(target: Slot, next: State, saveNow: boolean) {
+  prior = undefined
+  announced.clear()
   slot = target
   state = next
   slots.set(slot, state)
   saves.select(slot)
-  delete uiView.battle
-  delete uiView.battleRequest
-  delete uiView.mapViewport
-  advance = undefined
+  for (const id of Object.keys(uiView)) delete uiView[id]
+  newGameArmed = false
+  hideToast()
   storageWarned = false
   close()
   scene?.center()
   if (saveNow) void save()
   render()
-  if (gameEnded(state) && !eventsOf(state).ended) open('ending')
+  if (gameEnded(state)) open('ending')
   else if (state.revolt) open('revolt')
   else if (!saveNow && state.journal.length) open('resume')
   offerTutorial()
@@ -441,8 +459,8 @@ app.addEventListener('click', async event => {
   const node = (event.target as HTMLElement).closest<HTMLElement>('[data-action]')
   if (!node || !ready) return
   const { action, value = '' } = node.dataset
-  if (action === 'stop') { cancelFast = true; return }
   if (running || (playbackActive() && action !== 'battle-skip')) return
+  if (action !== 'ending-new') newGameArmed = false
   switch (action) {
     case 'queues': case 'overview': case 'catalog': case 'journal': case 'slots': case 'taxes': case 'settings':
     case 'metric': case 'building': case 'revolt': case 'export': case 'import':
@@ -479,10 +497,10 @@ app.addEventListener('click', async event => {
     case 'install-app': void promptInstall().then(() => { if (sheet?.page === 'settings') renderSheet() }); break
     case 'update-app': applyUpdate(); break
     case 'tip-dismiss': tipPage = undefined; paintTip(); break
-    case 'end': void turn(false); break
-    case 'yearc-pass': void turn(value === 'fast', true); break
+    case 'end': void turn(); break
+    case 'yearc-pass': void turn(true); break
     case 'alert-threat': open('threat', value); break
-    case 'alert-map': open('map'); break
+    case 'alert-map': open('map', value); break
     case 'ending-load': open('slots'); break
     case 'ending-view': open('ending'); break
     case 'ending-chronicle': open('journal'); break
@@ -494,7 +512,6 @@ app.addEventListener('click', async event => {
       toast(endingUi.freshArmed)
       break
     }
-    case 'fast': void turn(true); break
     case 'work-cancel': apply({ kind: 'cancel-work', id: Number(value) }); break
     case 'work-reorder': {
       const [id, direction] = value.split('/').map(Number)
@@ -543,7 +560,6 @@ app.addEventListener('change', event => {
   if (running || !ready) return
   switch (node.dataset.change) {
     case 'tax': apply({ kind: 'tax', value: Number(node.value) }); break
-    case 'limit': apply({ kind: 'limit', value: Number(node.value) }); break
     case 'saver': powerSaver.set(node.checked); break
     case 'theme':
       dark = node.checked

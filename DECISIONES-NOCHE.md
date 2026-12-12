@@ -52,18 +52,18 @@ Els anys es donen com a dates de referència de cada cadena sense retard. Les de
 
 | Pas | Any de referència del codi | Nota de revisió |
 | --- | --- | --- |
-| Porsena | 508 aC | Cronologia tradicional [VALIDAR]. |
-| Lliga Llatina | 496–493 aC | La cadena situa el primer pas el 496 aC i agrupa l’episodi [VALIDAR]. |
-| Sul·la | 88 aC | Inici de la cadena de guerres civils [VALIDAR]. |
-| Primer triumvirat | 60 aC | És el resultat del desplaçament de 28 anys del pas anterior [VALIDAR]. |
-| Proscripcions | 43 aC | El text descriu la segona onada de proscripcions, 17 anys després del triumvirat [VALIDAR]. |
-| Pax Augusta | 13 aC | L’esdeveniment és una decisió del principat a partir del 27 aC. La fita `pax-romana` és un repte de durada, amb nomenclatura i data inicial [VALIDAR]. |
-| Crisi del segle III | 235 dC | Punt d’entrada de la cadena [VALIDAR]. |
+| Porsena | 508 aC | Cronologia tradicional [Rome](https://www.worldhistory.org/timeline/Rome/). |
+| Lliga Llatina | 496–493 aC | La cadena situa el primer pas el 496 aC i agrupa l’episodi [moodle2.units.it](https://moodle2.units.it/pluginfile.php/750641/mod_resource/content/1/1.%20Roma%20e%20i%20Latini%20%28500-493%29_2024_25.pdf#page=17). |
+| Sul·la | 88 aC | Inici de la cadena de guerres civils [worldhistory.org](https://www.worldhistory.org/article/2146/sullas-march-on-rome/). |
+| Primer triumvirat | 60 aC | És el resultat del desplaçament de 28 anys del pas anterior [Roman Republic](https://www.worldhistory.org/timeline/Roman_Republic/). |
+| Proscripcions | 43 aC | El text descriu la segona onada de proscripcions, 17 anys després del triumvirat [agathonlibrary.com](https://www.agathonlibrary.com/wp-content/uploads/2022/01/Cicero-Six-orations-of-Cicero.pdf#page=54). |
+| Pax Augusta | 13 aC | L’esdeveniment és una decisió del principat a partir del 27 aC. La fita `pax-romana` és un repte de durada, amb nomenclatura i data inicial [arapacis.it](https://www.arapacis.it/en/infopage/corporate-events-2). |
+| Crisi del segle III | 235 dC | Punt d’entrada de la cadena [worldhistory.org](https://www.worldhistory.org/trans/es/1-16450/la-crisis-del-siglo-iii/). |
 | Degradació del denari | 249 dC | Pas de campanya, 14 anys després de l’entrada [VALIDAR]. |
-| Claudi i Naís | 268 dC | Opció del pas que entra 19 anys més tard, datació precisa de la batalla [VALIDAR]. |
-| Dioclecià | 284 dC | Inici de la darrera transició [VALIDAR]. |
+| Claudi i Naís | 268–269 dC | Pas de campanya el 268. Oxford situa la victòria el 269 [academic.oup.com](https://academic.oup.com/edited-volume/61673/chapter-abstract/548731249?login=false) |
+| Dioclecià | 284 dC | Inici de la darrera transició [worldhistory.org](https://www.worldhistory.org/trans/es/1-16450/la-crisis-del-siglo-iii/). |
 | Províncies | 297 dC | Pas de cens i govern local [VALIDAR]. |
-| Constantí | 324 dC | Reunificació com a opció de campanya [VALIDAR]. |
+| Constantí | 324 dC | Reunificació com a opció de campanya [crcnh.org](https://www.crcnh.org/downloads/history-reference/rome/A-History-of-Rome.pdf#page=405). |
 
 Els avisos avançats són una decisió de disseny i avancen un any l’episodi corresponent. Les noves escenes històriques sobre el Capitoli, la via Àpia, Cató, l’àguila legionària, l’erari militar, la ciutadania, l’emissió d’Aurelià i l’organització tardana estan marcades [VALIDAR] als fitxers de dades. Els successos de collita, foc, comerç i vida quotidiana són ficció del joc.
 
@@ -84,3 +84,7 @@ Els avisos avançats són una decisió de disseny i avancen un any l’episodi c
 | Marxa i calçades | La marxa forçada només s’ofereix quan estalvia almenys un any. El proveïment arriba per una cadena de regions de Roma o des d’un port sota control de Roma. L’opció de la via Àpia activa el traçat a partir del 312 aC i accelera el pas terrestre Roma–Laci–Campània [VALIDAR]. Els assentaments i passos afegits tenen posicions i finestres aproximades [VALIDAR]. |
 | Clima i ciutat | Les inundacions activen pluja i l’episodi «Invierno del Danubio» activa neu com a indicació atmosfèrica de la campanya. L’efecte té un màxim de dues resolucions. El recorregut d’època és una volta de sis segons de temps d’animació que es pausa amb una fitxa oberta i respon al botó de salt o als gestos. |
 | Preparació del lliurament | La continuació es basa en el ZIP de la ronda nocturna del commit `08c64cb`. Els nous camps són opcionals i el format segueix sent v5. El ZIP s’ha preparat per integrar-lo des del repositori que ja gestiona GitHub Pages. |
+
+## Contrast de polit
+
+Per a la degradació monetària del 249 i les reformes he consultat les cronologies de la crisi i la moneda romana de World History Encyclopedia. No he pogut establir un moment únic. El cens d’Egipte del 297 [bazhum.muzhp.pl](https://bazhum.muzhp.pl/media/texts/the-journal-of-juristic-papyrology/1965-tom-15/the_journal_of_juristic_papyrology-r1965-t15-s405-415.pdf#page=3) no confirma totes les províncies. Per als comandants he contrastat les cronologies de Roma, Àtila i el registre d’Alèsia [musee-archeologienationale.fr](https://musee-archeologienationale.fr/en/node/1592). No confirmen la composició, les postures ni els factors de marxa de les unitats. Per a la via Àpia he consultat la fitxa patrimonial [whc.unesco.org](https://whc.unesco.org/document/206976#page=205). Els efectes i avisos continuen sent de disseny. Vegeu els enllaços per escena a la revisió històrica.

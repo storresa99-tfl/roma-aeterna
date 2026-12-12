@@ -147,10 +147,15 @@ const banner = (era: Era): string => {
       s.add(`<rect width="${W}" height="${H}" fill="${s.lin([[0, '#2c2448'], [0.6, '#8a6a8a'], [1, '#e0a890']])}"/>`)
       s.add(stars(W, 50, 26, 7), sun(s, 60, 78, 12, '#ffe0c0', '#e8907a'))
       s.add(ridge(W, 80, 22, 71, '#5a5272', H), ridge(W, 88, 12, 19, '#3e3856', H, 30))
+      // Arrabales a contraluz y ventanas encendidas detrás de la basílica.
+      const distant = s.id('roof')
+      s.def(`<g id="${distant}"><path d="M0 0V-13L8-18 17-13V0Z" fill="#4a405b"/><path d="M0-13 8-18 17-13" stroke="#bc8880" fill="none"/><path d="M4-10h2v3H4zm7 0h2v3h-2Z" fill="#ffd491"/></g>`)
+      for (let n=0;n<19;n++) s.add(`<use href="#${distant}" transform="translate(${n*20} ${85 - n*7%10}) scale(${n%3===0 ? 1.24 : 1})"/>`)
       // basílica cristiana con ábside y cruz; murallas
       s.add(`<path d="M120 106V62L180 48L240 62V106Z" fill="${s.lin([[0, '#c8b898'], [1, '#8a7a62']])}"/><path d="M180 48L240 62V106H180Z" fill="#000" opacity=".16"/>`)
       s.add(`<path d="M108 106V80A24 24 0 0 1 132 70L132 106Z" fill="#b8a888"/><path d="M240 106V70A24 24 0 0 1 264 80V106Z" fill="#9a8a72"/>`)
       for (let i = 0; i < 4; i++) s.add(`<path d="M${138 + i * 24} 98V78a5 5 0 0 1 10 0v20z" fill="${P.ink}" opacity=".85"/><path d="M${140 + i * 24} 80h6" stroke="#e8c890" stroke-width="1.4"/>`)
+      s.add(`<path d="M116 62 180 46 244 62M118 66 180 51 242 66M122 69h116M126 102h108" fill="none" stroke="#865d4c" stroke-width="2"/><path d="M125 71v28m28-28v28m24-28v28m24-28v28m29-28v28" stroke="#f3d9aa" stroke-width="2"/><circle cx="180" cy="61" r="5" fill="#503d4c" stroke="#fbd282"/>`)
       s.add(`<path d="M180 20V46M172 28H188" stroke="${P.goldHi}" stroke-width="3.4" stroke-linecap="round"/>`)
       s.add(wall(0, 106, 96, 22, '#8a7e90', '#4e4660'), wall(272, 106, 88, 22, '#8a7e90', '#4e4660'), tower(70, 106, 22, 36, '#8a7e90', '#4e4660'), tower(274, 106, 22, 36, '#8a7e90', '#4e4660'))
       s.add(`<rect x="20" y="86" width="6" height="22" fill="#6a6078"/><rect x="34" y="94" width="6" height="14" fill="#6a6078"/><rect x="318" y="90" width="6" height="18" fill="#6a6078"/>`)
@@ -161,6 +166,8 @@ const banner = (era: Era): string => {
       break
     }
   }
+  // Friso continuo, filete de oro y esquinas de mosaico de la misma paleta que el estandarte.
+  s.add(`<path d="M5 22V6H26M334 6H355V22M5 98V114H26M334 114H355V98" fill="none" stroke="#ffe0a2" stroke-opacity=".8" stroke-width="1.25"/><path d="M9 10h5v5H9zm337 0h5v5h-5zM9 105h5v5H9zm337 0h5v5h-5z" fill="#ffdf92"/>`)
   const lite = s.rad([[0, '#fff', 0.12], [1, '#fff', 0]], 0.7, 0.2, 0.7)
   s.add(`<rect width="${W}" height="${H}" fill="${lite}"/>`, vignette(s, 0.5))
   // marco inferior fino con el acento de la época

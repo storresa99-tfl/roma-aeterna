@@ -100,7 +100,7 @@ export const nightEntries: readonly Entry[] = [
   entry('legion-eagle', 3, 'army', 'El estandarte de la legión', 'Los mandos proponen concentrar los estandartes bajo un águila común.', [
     ['eagle', 'Adoptar el águila', 'Mejora la moral durante una generación de soldados.', { stock: { iron: -32, coins: -45 }, unlock: ['aquila-legionis'], ...timed({ morale: 4 }, 22) }],
     ['standards', 'Conservar los estandartes', 'Las unidades conservan su autonomía; Roma gana influencia.', { influence: 2 }],
-  ], -107),
+  ], -104), // Plinio, Historia natural X.16, segundo consulado de Mario
   entry('tenement-fire', 3, 'fire', 'Fuego en una ínsula', 'Un brasero vuelca y el humo bloquea la escalera de una vivienda.', [
     ['rebuild', 'Reconstruir en piedra', 'Reparar cuesta piedra y reduce el mantenimiento futuro.', { stock: { stone: -33 }, ...timed({ upkeep: -0.07 }, 10) }],
     ['rents', 'Alojar a las familias', 'Paga alojamiento y evita que las familias se marchen.', { stock: { coins: -28 }, happiness: 2 }],

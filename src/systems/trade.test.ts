@@ -1,3 +1,4 @@
+import { dipAction, type DiplomacyState } from '../game/diplomacy'
 import { describe, expect, it } from 'vitest'
 import '../systems'
 import { startGame } from '../game/city'
@@ -94,6 +95,14 @@ describe('comercio y ciudades sometidas: sistemas registrados', () => {
     expect(trade(a).caravans).toBe(1)
     a = click(a, 'trade-draft', 'to:latium').state
     const view = { trade: { draft: { to: 'latium', kind: 'land', export: 'wheat', import: 'stone', capacity: 10 } } }
+    const blocked = click(a, 'trade-route-create', '', view)
+    expect(blocked.toast?.message).toContain('derechos comerciales')
+    const diplomacy = a.systems.diplomacy as DiplomacyState
+    const signed = dipAction(diplomacy, 'latins', 'exchange', {
+      year: a.year, era: 0, coins: a.stock.coins, world: { ourPower: 120 }, roll: () => 0,
+    }, 'none', { round: 0, trade: true })
+    expect(signed.accepted).toBe(true)
+    a = withSlice(a, 'diplomacy', signed.slice)
     a = click(a, 'trade-route-create', '', view).state
     expect(trade(a).routes).toHaveLength(1)
     let b = withSlice(a, 'trade', { ...trade(a), routes: [] })

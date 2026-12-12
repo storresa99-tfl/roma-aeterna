@@ -2,7 +2,7 @@ import { applyLosses, armyPower, countUnits, orderForce, type ArmyState, type Fo
 import type { Chronicle, RegionId, YearContext } from './contracts'
 import { campaignUnit, distance, worldRules, type WorldState } from './world'
 import { units } from '../data/units'
-import { regions } from '../data/regions'
+import { regions, seaLinks } from '../data/regions'
 import { regionName } from '../data/text-world'
 import { regionIds } from './contracts'
 
@@ -49,6 +49,13 @@ export function siegePace(power: number, regionStrength: number, target: RegionI
   return Math.min(siegeRules.pace.max, Math.max(siegeRules.pace.min, power / rival))
 }
 
+export function portClosed(army: ArmyState, target: RegionId) {
+  return regions[target].coast && army.fleets.some(f => f.orders === 'patrol' && countUnits(f.units) > 0 &&
+    (f.location === target || seaLinks[target].includes(f.location)))
+}
+export const surrenderPrice = (siege: Siege) => siege.elapsed > 0 && siege.supplies > 0 && siege.supplies <= 50
+  ? 30 + siege.supplies * 3 : undefined
+
 export function advanceSieges(ctx: YearContext, slice: SiegeState, army: ArmyState, world: WorldState) {
   const stock = { ...ctx.state.stock }
   const lines: Chronicle[] = []
@@ -71,7 +78,12 @@ export function advanceSieges(ctx: YearContext, slice: SiegeState, army: ArmySta
     const support = engines(force)
     const power = armyPower(force.units, ctx.mods)
     const pace = siegePace(power, world.regions[siege.target].strength, siege.target, ctx.year)
-    const supplies = Math.max(0, siege.supplies - Math.round(siegeRules.drain[siege.method] * pace))
+    const closed = portClosed(army, siege.target)
+    const relief = !closed && siege.supplies > 0 && siege.elapsed % 3 === 2 &&
+      regions[siege.target].land.some(id => world.regions[id].owner !== 'free' && world.regions[id].owner === world.regions[siege.target].owner)
+    const drain = Math.round(siegeRules.drain[siege.method] * pace * (closed ? 1.4 : 1))
+    const supplies = Math.max(0, Math.min(100, siege.supplies - drain + (relief ? 12 : 0)))
+    if (relief) lines.push({ text: `Llegan refuerzos a ${regionName(siege.target)} con víveres.`, tone: 'bad' })
     const breach = Math.min(100, siege.breach + Math.round((siegeRules.breach[siege.method] + (siege.method === 'mine' ? Math.min(16, 2 * support) : 0)) * pace))
     if (supplies > 0 && ctx.roll() < 0.22) {
       const losses = Object.fromEntries(Object.entries(force.units).map(([id, n]) => [id, Math.min(n, Math.ceil(n * 0.035))]))

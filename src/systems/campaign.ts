@@ -11,7 +11,7 @@ import { eras, rules } from '../data/rules'
 import { campaignUi as ui, chainText } from '../data/text-campaign'
 import { t } from '../data/text'
 import {
-  allFlags, campaignOf, chainStarts, claimGoals, eraAt, expiredChains, initCampaign, LOG_SIZE, liveStats, stepAllowed, validateCampaign,
+  activePendingSteps, allFlags, campaignOf, chainStarts, claimGoals, eraAt, expiredChains, initCampaign, LOG_SIZE, liveStats, stepAllowed, validateCampaign,
   type CampaignState,
 } from '../game/campaign'
 import { chronicleNews } from '../game/news'
@@ -37,7 +37,8 @@ export function describeStep(state: State, chainId: string, stepId: string): Ste
   const chain = chainById(chainId)
   const step = chain && stepOf(chain, stepId)
   const copy = stepCopy(chainId, stepId)
-  const pending = campaignOf(state).pending.find(p => p.chain === chainId && p.step === stepId)
+  const slice = campaignOf(state)
+  const pending = activePendingSteps(slice, allFlags(state, slice)).find(p => p.chain === chainId && p.step === stepId)
   if (!chain || !step || !copy || !pending) return undefined
   const era = eraAtYear(pending.year)
   const options = step.options.map(o => {
@@ -107,8 +108,8 @@ export function chooseStep(state: State, chainId: string, stepId: string, option
 /** Pasos con espera: arranca las cadenas que toquen y deja pendiente el paso que haya vencido. */
 function runChains(state: State, year: number, slice: CampaignState): { slice: CampaignState; lines: Chronicle[]; ask: boolean } {
   const lines: Chronicle[] = []
-  let next = slice
   const flags = allFlags(state, slice)
+  let next = { ...slice, pending: activePendingSteps(slice, flags) }
   for (const chain of expiredChains(next, year)) next = { ...next, chains: { ...next.chains, [chain.id]: { state: 'skipped', due: ord(year) } } }
   for (const { chain, step } of chainStarts(next, year, flags))
     next = { ...next, chains: { ...next.chains, [chain.id]: { state: 'running', step: step.id, due: Math.max(ord(chain.year), ord(year)) + step.after } } }
@@ -153,7 +154,7 @@ registerSystem({
   },
   pending: state => {
     const slice = campaignOf(state)
-    const out: { page: string; value?: string; label: string }[] = (gameEnded(state) ? [] : slice.pending).map(p => ({
+    const out: { page: string; value?: string; label: string }[] = (gameEnded(state) ? [] : activePendingSteps(slice, allFlags(state, slice))).map(p => ({
       page: 'campaign-step', value: `${p.chain}/${p.step}`, label: chainText[p.chain]?.steps[p.step]?.title ?? p.step,
     }))
     if (eventsOf(state).ended && gameEnded(state) && !slice.scoreSeen) out.push({ page: 'campaign', value: 'score', label: ui.scoreTitle })

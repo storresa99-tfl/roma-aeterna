@@ -108,15 +108,15 @@
 .rm-cand { cursor: pointer; } .rm-cand .hit { fill: transparent; } .rm-cand .dot { fill: #fffdf8; stroke: #5a3a1a; stroke-width: 1.2; opacity: .8; transition: transform .2s; transform-box: fill-box; transform-origin: center; }
 .rm-cand:hover .dot, .rm-cand:focus-visible .dot { transform: scale(1.7); opacity: 1; fill: var(--gold); }
 .rt-map-total { position: absolute; right: .5rem; bottom: .5rem; display: inline-flex; align-items: center; gap: .25rem; padding: .2rem .65rem; border-radius: 99px; background: #fffdf8ee; border: 1px solid var(--gold); font-variant-numeric: tabular-nums; }
-.rt-map-total svg, .rt-map-total img { width: 1.2rem; height: 1.2rem; }
+.rt-map-total svg, .rt-map-total img { width: var(--ic-md); height: var(--ic-md); }
 .rt-map-total b { font-size: 1.1rem; } .rt-map-total small { color: var(--muted); }
 
 /* Capacidad de mercaderes */
 .cap-pair { display: grid; gap: .5rem; }
-.cap-card { display: grid; grid-template-columns: 3.2rem minmax(0, 1fr) auto; gap: .6rem; align-items: center; padding: .6rem; border-radius: var(--r-md); background: var(--surface-hi); border: 1px solid var(--line); box-shadow: var(--shadow-1); }
+.cap-card { display: grid; grid-template-columns: 3rem minmax(0, 1fr) auto; gap: .6rem; align-items: center; padding: .6rem; border-radius: var(--r-md); background: var(--surface-hi); border: 1px solid var(--line); box-shadow: var(--shadow-1); }
 .cap-card.sea { background: linear-gradient(100deg, color-mix(in srgb, #2f6f9f 10%, var(--surface-hi)), var(--surface-hi) 70%); }
 .cap-card.land { background: linear-gradient(100deg, color-mix(in srgb, #8b5a2b 10%, var(--surface-hi)), var(--surface-hi) 70%); }
-.glyph { width: 1.5rem; height: 1.5rem; } .glyph.sm { width: 1.5rem; height: 1.5rem; } .glyph.lg { width: var(--ic-xl); height: var(--ic-xl); } .glyph.xl { width: 3.2rem; height: 3.2rem; }
+.glyph { width: 1.5rem; height: 1.5rem; } .glyph.sm { width: 1.5rem; height: 1.5rem; } .glyph.lg { width: var(--ic-xl); height: var(--ic-xl); } .glyph.xl { width: 3rem; height: 3rem; }
 .cap-info { display: grid; gap: .25rem; min-width: 0; }
 .cap-head { display: flex; justify-content: space-between; gap: .5rem; font-variant-numeric: tabular-nums; }
 .cap-head span { color: var(--muted); font-weight: 600; }
@@ -139,7 +139,7 @@
 .rt-flow { display: flex; align-items: center; justify-content: center; gap: .6rem; }
 .rt-good { display: inline-flex; align-items: center; gap: .3rem; font-variant-numeric: tabular-nums; font-size: 1.1rem; }
 .rt-good svg, .rt-good img { width: 2rem; height: 2rem; }
-.rt-arrow svg { width: 1.6rem; height: 1.6rem; color: var(--gold-deep); animation: tr-nudge 1.4s ease-in-out infinite; }
+.rt-arrow svg { width: var(--ic-lg); height: var(--ic-lg); color: var(--gold-deep); animation: tr-nudge 1.4s ease-in-out infinite; }
 .rt-card footer { display: flex; flex-wrap: wrap; gap: .35rem; align-items: center; }
 .rt-card footer .tr-chip { background: var(--subtle); backdrop-filter: none; }
 .rt-remove { margin-left: auto; min-height: 44px; min-width: 44px; padding: 0; flex: 0 0 auto; }
@@ -158,7 +158,7 @@
 .gp-label { font-size: .85rem; color: var(--muted); }
 .gp { display: grid; grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); gap: .3rem; }
 .gp-item { --tint: var(--line); min-height: 46px; min-width: 46px; padding: .2rem; border-radius: var(--r-sm); background: var(--surface-hi); border: 2px solid transparent; box-shadow: inset 0 0 0 1px var(--line); transition: transform .15s var(--ease); }
-.gp-item svg, .gp-item img { width: 1.9rem; height: 1.9rem; }
+.gp-item svg, .gp-item img { width: var(--ic-xl); height: var(--ic-xl); }
 .gp-item.on { border-color: var(--tint); background: color-mix(in srgb, var(--tint) 16%, var(--surface-hi)); transform: translateY(-2px); box-shadow: 0 3px 8px -3px var(--tint); }
 .cap-step { display: flex; align-items: center; justify-content: space-between; gap: .6rem; }
 .stepper { display: inline-flex; align-items: center; gap: .3rem; }

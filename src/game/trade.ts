@@ -55,12 +55,15 @@ export const initialTrade = (): TradeState => ({
 export type RegionTrade = {
   produces?: readonly MarketId[]; demands?: readonly MarketId[]
   /** Peligrosidad 0–1 (bandidos / piratas). */
+  scarcity?: Partial<Record<MarketId, number>>
   danger?: number
   port?: boolean
   /** Ciudad sometida o aliada: aranceles mínimos. */
   subject?: boolean
+  embargo?: boolean
+  needsRights?: boolean
 }
-export type TradeAgreements = { free?: readonly RegionId[]; protected?: readonly RegionId[]; monopoly?: readonly MarketId[] }
+export type TradeAgreements = { free?: readonly RegionId[]; protected?: readonly RegionId[]; commercial?: readonly RegionId[]; monopoly?: readonly MarketId[] }
 export type TradeFacts = {
   regions: Partial<Record<RegionId, RegionTrade>>
   marketLevel: number
@@ -203,11 +206,12 @@ const isProduced = (id: MarketId, to: RegionId, region?: RegionTrade) =>
 /** Multiplicador del precio base en el mercado de destino. */
 export function destFactor(id: MarketId, to: RegionId, region: RegionTrade | undefined, monopoly = false) {
   const f = isProduced(id, to, region) ? rules.produced : region?.demands?.includes(id) ? rules.demanded : rules.plain
-  return f * (monopoly ? rules.monopoly : 1)
+  return f * (region?.scarcity?.[id] ?? 1) * (monopoly ? rules.monopoly : 1)
 }
 export function routeCustoms(route: Pick<Route, 'to'>, facts: TradeFacts) {
   if (facts.agreements?.free?.includes(route.to)) return 0
-  return facts.regions[route.to]?.subject ? rules.subjectCustoms : rules.customs
+  const standard = facts.regions[route.to]?.subject ? rules.subjectCustoms : rules.customs
+  return facts.agreements?.commercial?.includes(route.to) ? standard * 0.5 : standard
 }
 /** Probabilidad anual de perder el cargamento. `tradeRisk` positivo = menos riesgo (tecnologías). */
 export function routeRisk(route: Pick<Route, 'to' | 'kind' | 'escort'>, facts: TradeFacts, mods: Mods = {}) {
@@ -217,7 +221,7 @@ export function routeRisk(route: Pick<Route, 'to' | 'kind' | 'escort'>, facts: T
   const fleet = route.kind === 'sea' ? Math.min(r.patrolMax, facts.patrol * r.patrol) : (facts.roads ?? 0) * r.roads
   const escort = route.kind === 'sea' && route.escort ? Math.min(0.20, (facts.escorts?.[route.escort] ?? 0) * 0.035) : 0
   let risk = r.base[route.kind] + danger - guard - fleet - escort
-  if (facts.agreements?.protected?.includes(route.to)) risk *= r.protectedFactor
+  if (facts.agreements?.protected?.includes(route.to) || facts.agreements?.commercial?.includes(route.to)) risk *= r.protectedFactor
   const roads = route.kind === 'land' ? mod(mods, 'landTradeBonus') : 0
   risk *= clamp(1 - mod(mods, 'tradeRisk') - (facts.hero ?? 0) - roads, 0.1, 2)
   return clamp(risk, r.min, r.max)
@@ -235,7 +239,7 @@ export function quoteRoute(slice: TradeState, route: RouteInput & Pick<Route, 'e
   const idx = priceIndex(slice)
   const region = facts.regions[route.to]
   const monopoly = facts.agreements?.monopoly
-  const units = Math.max(0, Math.min(route.capacity, Math.floor(available)))
+  const units = region?.embargo ? 0 : Math.max(0, Math.min(route.capacity, Math.floor(available)))
   const customs = routeCustoms(route, facts)
   const dOut = goods[route.export].price * destFactor(route.export, route.to, region, monopoly?.includes(route.export)) * idx
   const dIn = goods[route.import].price * destFactor(route.import, route.to, region) * idx
@@ -256,6 +260,8 @@ export function validateRoute(slice: TradeState, input: RouteInput, facts: Trade
   if (input.export === input.import) return 'sameGood'
   const region = facts.regions[input.to]
   if (input.to === 'roma' || !region) return 'unreachable'
+  if (region.embargo) return 'embargo'
+  if (region.needsRights && ignore === undefined) return 'tradeRights'
   const level = levelFor(input.kind, facts)
   if (level < 1) return input.kind === 'land' ? 'noMarket' : 'noPort'
   if (input.kind === 'sea' && !region.port) return 'noCoast'
@@ -330,7 +336,10 @@ export function dissolveCollegium(slice: TradeState, id: CollegiumId): TradeStat
 
 export function contractOffer(slice: TradeState, facts: TradeFacts, year: number, era: Era): Contract | undefined {
   if (facts.marketLevel < 1 || slice.contract || slice.lastContract === year) return
-  const offers = regionIds.flatMap(to => (facts.regions[to]?.demands ?? []).map(good => ({ to, good })))
+  const offers = regionIds.flatMap(to => {
+    const region = facts.regions[to]
+    return region?.embargo ? [] : (region?.demands ?? []).map(good => ({ to, good }))
+  })
   if (!offers.length) return
   const choice = offers[Math.abs(year * 17) % offers.length]
   const amount = 12 + era * 6

@@ -24,7 +24,7 @@
 /* Sello de la Fides */
 .diplo .fides-seal { display: inline-flex; align-items: center; gap: .5rem; padding: .2rem .8rem .2rem .25rem; min-height: 56px; border-radius: 99px; background: #fffdf8f2; border: 1px solid var(--line-gold); box-shadow: var(--shadow-1); text-align: left; flex: 0 0 auto; }
 .fides-word { display: grid; line-height: 1.15; } .fides-word small { font-size: .7rem; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; } .fides-word b { font-size: .95rem; }
-.fides-seal.high .fides-word b { color: var(--red); } .fides-seal.low .fides-word b { color: #6a7480; }
+.fides-seal.high .fides-word b { color: var(--red-ink); } .fides-seal.low .fides-word b { color: #6a7480; }
 .wax { --sz: 44px; position: relative; display: inline-grid; place-items: center; width: var(--sz); height: var(--sz); flex: 0 0 auto; filter: drop-shadow(0 1px 1px #3a24104d); }
 .wax.big { --sz: 48px; }
 .wax svg { position: absolute; inset: 0; width: 100%; height: 100%; }
@@ -127,7 +127,7 @@
 .diplo .tile.chance-ok { border-color: color-mix(in srgb, var(--good) 65%, transparent); } .tile.chance-ok .chance { background: var(--good-bg); color: var(--good); }
 .diplo .tile.chance-mid { border-color: #d9b44a; } .tile.chance-mid .chance { background: var(--warn-bg); color: var(--warn); }
 .diplo .tile.chance-low { border-color: color-mix(in srgb, var(--bad) 65%, transparent); } .tile.chance-low .chance { background: var(--bad-bg); color: var(--bad); }
-.tile .di svg { color: var(--red); } .tile.a-peace .di svg, .tile.a-embassy .di svg { color: var(--good); }
+.tile .di svg { color: var(--red-ink); } .tile.a-peace .di svg, .tile.a-embassy .di svg { color: var(--good); }
 .diplo .big-primary, .diplo .big-quiet, .diplo .big-war { flex: none; min-height: 52px; padding: 0 1rem; border-radius: var(--r-md); font-weight: 700; display: inline-flex; align-items: center; justify-content: center; gap: .5rem; }
 .diplo .big-primary { background: linear-gradient(180deg, #c23b38, var(--red)); color: #fff; border: 1px solid var(--red-deep); box-shadow: 0 2px 0 var(--red-deep); } .big-primary .di svg { color: #fff; }
 .diplo .big-quiet { background: var(--surface-hi); border: 1px solid var(--line); } .big-quiet.danger { color: var(--bad); border-color: color-mix(in srgb, var(--bad) 40%, transparent); }
@@ -188,3 +188,13 @@
 .diplo .tile.off { opacity: 1; background: var(--subtle); border-style: dashed; border-color: var(--line); }
 .diplo .tile.off .tl, .diplo .tile.off .di svg { opacity: .55; }
 .diplo .tile .why-off { display: block; font-size: .72rem; line-height: 1.2; font-weight: 600; color: var(--muted); padding: 0 .2rem; overflow-wrap: anywhere; }
+
+.negotiation .two > button, .dip-history > summary { min-height: 44px; }
+.dip-history .button-row { gap: var(--s-2); }
+
+.territorial-choice { display: grid; gap: .25rem; min-width: 0; font-weight: 600; }
+.territorial-choice select { width: 100%; min-width: 0; min-height: 44px; }
+.diplo .dip-chance { position:sticky; top:0; z-index:2; margin:0; padding:.55rem; background:var(--paper,#fff); color:var(--ink); font-weight:bold; box-shadow:0 2px 6px #0002 }
+[data-theme=dark] .diplo .dip-chance { background:#252120 }
+.negotiation .presets { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,7.3rem),1fr)); gap:.4rem }
+.negotiation .two > button { min-width:0; white-space:normal; overflow-wrap:anywhere }

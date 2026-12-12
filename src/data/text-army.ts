@@ -200,10 +200,10 @@ const opening: Record<TacticId, [string, string, string]> = {
   ],
 }
 const closing: Record<OutcomeId, [string, string]> = {
-  crushing: ['El enemigo se deshizo en una huida desordenada y el campo quedó cubierto de armas abandonadas.', 'Apenas quedó resistencia: el enemigo ya no podrá reunir fuerzas durante años.'],
-  victory: ['Tras un duro choque, el enemigo cedió el campo y se retiró.', 'La victoria costó sangre, pero el enemigo abandonó la posición.'],
-  defeat: ['La línea se quebró y hubo que retirarse en orden, dejando atrás muertos y heridos.', 'No se pudo mantener el campo: el ejército se retira a reorganizarse.'],
-  disaster: ['La retirada se convirtió en desbandada y el ejército quedó casi destruido.', 'Fue un día negro: pocos volverán a casa.'],
+  crushing: ['El enemigo se deshizo en una huida desordenada y el campo quedó cubierto de armas abandonadas.', 'La defensa rival se deshizo ante el avance de Roma.'],
+  victory: ['Tras un duro choque, el enemigo cedió el campo y se retiró.', 'Roma sostuvo la posición y el enemigo retrocedió.'],
+  defeat: ['La línea se quebró y hubo que retirarse en orden.', 'No se pudo mantener el campo: el ejército se retira a reorganizarse.'],
+  disaster: ['La retirada se convirtió en desbandada.', 'El enemigo dominó el campo al final del combate.'],
 }
 const terrainNote: Partial<Record<Terrain, string>> = {
   forest: 'El bosque estrechó el combate.', mountain: 'La montaña dificultó cada maniobra.', river: 'El río condicionó el avance.',

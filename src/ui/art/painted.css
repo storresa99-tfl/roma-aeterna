@@ -6,3 +6,94 @@ img.art.painted {
   object-fit: cover;
   object-position: center;
 }
+
+/* El foco corresponde al tema del cuadro. Reservar la zona inferior para leyendas. */
+.game :is(.hq-thumb,.window .hero) img.art { object-position:50% 49% }
+.game :is(.hq-thumb,.window .hero) :is(.art-statue,.art-temple,.art-aqueduct,.art-baths,.art-academy,.art-library) { object-position:50% 36% }
+.game .hq-head { grid-template-columns:clamp(5.3rem,29vw,7.6rem) minmax(0,1fr) }
+.game .hq-thumb { aspect-ratio: 1.28; border-radius:10px; box-shadow:0 2px 6px #40281124 }
+.game .hq-thumb:has(.art-forum) { aspect-ratio:1.55 }
+.game .hq-row.locked .hq-thumb .art { filter:grayscale(.55) saturate(.8) }
+.game .building-window .hero {
+  height:auto; display:grid; grid-template-rows:clamp(10rem,28dvh,17rem) auto;
+  border-radius:14px; background:var(--surface-hi)
+}
+.game .building-window .hero:has(.art-forum) { grid-template-rows:clamp(9rem,24dvh,15rem) auto }
+.game .building-window .hero > .art { position:relative; grid-row:1; min-height:0; min-width:0 }
+.game .building-window .hero .plaque {
+  grid-row:2; width:auto; left:auto; bottom:auto; position:relative; transform:none;
+  background:var(--surface-hi); box-shadow:none; border:none; border-radius:0;
+  border-top:2px solid var(--line-gold); padding:.55rem .6rem; backdrop-filter:none
+}
+.game .building-window .hero .plaque h3 { font-size:1.24rem; letter-spacing:.075em }
+.game .window .level-seal { filter:drop-shadow(0 1px 5px #3a211b4d) }
+.game .window .level-seal small { background:var(--surface-hi) }
+.game .hq-row.busy .hq-thumb .art { filter:none }
+/* Las pinturas de unidades son panorámicas. No estirar las líneas de formación. */
+.game .army .unit-row .art-frame > img { height:auto }
+.game .army .militia-row .art-frame { aspect-ratio:1.57; min-height:50px }
+.game .army .militia-row .art-frame > :is(img,svg) { height:100%; width:100% }
+.game :is(.art-frame,.hq-thumb,.campaign-banner,.event-art,.war-art,.hx-portrait,.pframe).art-preview::after {
+  content:""; position:absolute; inset:0; border-radius:inherit; pointer-events:none;
+  box-shadow:inset 0 0 0 1px #ffefbf91,inset 0 -7px 12px -9px #241510a8
+}
+.game .hx-banner { isolation:isolate; background:var(--surface-hi); padding:var(--s-4); gap:.8rem }
+.game .hx-banner::after { display:none }
+.game .hx-seal { position:absolute; top:0; right:0; width:45%; height:9.5rem; pointer-events:none; z-index:-1;
+  mask-image:linear-gradient(to right,transparent,#000 43%),linear-gradient(to top,transparent,#000 38%); mask-composite:intersect }
+.game .hx-seal :is(img,svg) { width:100%; height:100%; object-fit:cover; object-position:50% 29% }
+.game .hx-seal + div { max-width:63% }
+.game .hx-banner .hx-stats > span { background:var(--surface) }
+.game .hx-portrait img, .game .pframe img { object-position:50% 32% }
+.game .hx-portrait { box-shadow:0 0 0 2px var(--surface-hi),0 0 0 3px var(--line-gold),0 5px 12px #25141032 }
+.game .tut-portrait { object-position:50% 22% }
+.game .tip-card .tip-bust { width:2.5rem; height:2.5rem; grid-row:span 2; border-radius:50%; overflow:hidden }
+.game .dp-art > img, .game .tr-hero-art > img { object-position:50% 42% }
+.game .dp-hero::after, .game .tr-hero::after {
+  background:linear-gradient(100deg,#331a0bb5,transparent 65%),linear-gradient(transparent 35%,#24150b80)
+}
+.game .tr-hero::before { display:none }
+.game .tr-hero h2, .game .diplo .dp-top h2 { background:transparent; padding:0; text-shadow:0 1px 3px #241206,0 1px 9px #241206 }
+.game .dp-body, .game .tr-hero-body { min-height:8.25rem }
+.game .tr-hero-body { align-content:end; padding-top:1rem }
+.game .pol-art > img { height:100%; object-fit:cover; object-position:50% 55% }
+.game .war-stage::after { background:linear-gradient(#21140f2b 0%,#22140955 32%,#231309e6 63%,#1d100afa) }
+.game .war-face { align-items:start; gap:.3rem }
+.game .war-vs { align-self:center }
+.game .war-army { width:100% }
+.game .war-art { aspect-ratio:1.67; background:#604a38 }
+.game .war-art > img.war-emblem {
+  position:absolute; left:4px; bottom:4px; width:24%; max-width:52px; height:auto; aspect-ratio:1;
+  border-radius:50%; border:1.5px solid #ffebba; box-shadow:0 1px 5px #201304aa;
+  object-fit:cover; object-position:50% 20%; pointer-events:none;
+}
+.game .war-army strong { min-height:2.4em; display:grid; align-items:center; text-wrap:balance }
+.game .war-army :is(.war-count,.war-num,.war-num small) { color:#fff9e9; opacity:1 }
+.game .war-tactic-art { aspect-ratio: 1.95 }
+.game .war-hero-img .art-frame > img { object-position:center 34% }
+.game .war-hero-img figcaption { left:0; right:0; bottom:0; padding:2.1rem var(--pad) .9rem; background:linear-gradient(transparent,#24150fe8 34%,#20140ff7) }
+.game .war-hero-img figcaption :is(p,h2) { color:white }
+.game .war-hero-img { min-height:14rem }
+.game .war-hero-img:has(.war-stamp) { min-height:17rem }
+.game .event-art img { height:auto }
+.game .resource > .pict { --ic:var(--ic-md) }
+.game .honour-chip .pict { --ic:var(--ic-md) }
+.game .chip .pict, .game .res.pict, .game .year-info .pict { --ic:var(--ic-sm) }
+.game img.pict { filter:saturate(1.13) contrast(1.09) drop-shadow(0 1px 1px #44250024) }
+.game[data-theme=dark] img.pict { filter:brightness(1.18) saturate(1.1) drop-shadow(0 0 2px #f7dca544) }
+.game .more-grid .tile svg { --ic:var(--ic-lg); stroke-width:1.85 }
+.game .nav-button svg { stroke-width:1.9 }
+.game .nav-button.active svg { filter:drop-shadow(0 1px 1px #9a202024) }
+.game .brand-mark { filter:drop-shadow(0 1px 1px #8f64192e) }
+@media (max-width:389px) {
+  .game .honour-chip .pict { --ic:var(--ic-sm) }
+  .game .hq-head { grid-template-columns:clamp(4.75rem,28vw,6.7rem) minmax(0,1fr) }
+}
+@media (min-width:500px) and (max-width:1050px) {
+  .game .resource > .pict { --ic:var(--ic-sm) }
+}
+@media (prefers-contrast:more) {
+  .game .war-stage::after { background:#21130dcc }
+  .game .dp-hero::after, .game .tr-hero::after { background:#281611c9 }
+}
+

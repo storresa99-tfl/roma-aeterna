@@ -139,6 +139,19 @@ function fieldAt(x: number, z: number) {
   }
 }
 
+const grainGLSL = /* glsl */ `
+  float speck(vec2 p) {
+    vec3 q = fract(p.xyx * vec3(.1031,.1211,.0973));
+    q += dot(q,q.yzx+33.33);
+    return fract((q.x+q.y)*q.z);
+  }
+  float dab(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f*f*(3.-2.*f);
+    return mix(mix(speck(i),speck(i+vec2(1,0)),f.x),
+               mix(speck(i+vec2(0,1)),speck(i+1.),f.x),f.y);
+  }
+`
 const roadMid = new T.Color(0xe0c48f)
 const roadEdge = new T.Color(0xb7a572)
 /** Painted dirt path: lighter centre, a darker worn edge and a feathered rim that fades into the grass. */
@@ -146,20 +159,22 @@ function footpath(curve: T.SplineCurve, width: number, taper: [boolean, boolean]
   const positions: number[] = []
   const colors: number[] = []
   const triangles: number[] = []
+  const uv: number[] = []
   const intervals = Math.max(2, Math.ceil(curve.getLength() * 2))
   const across = [[-1.45, 0], [-1, 1], [0, 1], [1, 1], [1.45, 0]] as const
   for (let i = 0; i <= intervals; i++) {
     const c = curve.getPointAt(i / intervals)
     const tangent = curve.getTangentAt(i / intervals)
-    const wobble = 1 + 0.12 * Math.sin(i * 0.37 + width * 5)
+    const wobble = 1 + 0.046 * Math.sin(i * 0.37 + width * 5)
     const ends = Math.min(taper[0] ? Math.min(1, i / 4) : 1, taper[1] ? Math.min(1, (intervals - i) / 4) : 1)
-    const radius = width * ends * wobble / 2
+    const radius = width * (.72 + .28*ends) * wobble / 2
     across.forEach(([side, alpha], n) => {
       const x = c.x - side * tangent.y * radius
       const z = c.y + side * tangent.x * radius
       positions.push(x, surface(x, z) + 0.1 + (Math.abs(side) < 0.5 ? 0.012 : 0), z)
+      uv.push(side, i * .5)
       const col = Math.abs(side) < 0.5 ? roadMid : roadEdge
-      colors.push(col.r, col.g, col.b, alpha * 0.95)
+      colors.push(col.r, col.g, col.b, alpha * .95 * (.12 + .88*ends))
       if (i && n < across.length - 1) {
         const index = i * across.length + n
         const prev = index - across.length
@@ -170,6 +185,7 @@ function footpath(curve: T.SplineCurve, width: number, taper: [boolean, boolean]
   const geometry = new T.BufferGeometry()
   geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
   geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 4))
+  geometry.setAttribute('uv', new T.Float32BufferAttribute(uv, 2))
   geometry.setIndex(triangles)
   geometry.computeVertexNormals()
   return geometry
@@ -184,7 +200,25 @@ export function makeDriveways(paths: readonly (readonly [number, number][])[]) {
   mesh.renderOrder = 1
   return mesh
 }
-const laneMaterial = paint(new T.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), { strength: 0.5, key: 'lane' })
+const laneMaterial = paint(new T.MeshLambertMaterial({ vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2 }), { strength: 0.5, key: 'lane',
+  extend(shader) {
+    shader.vertexShader = 'varying vec2 vRoad;\n' + shader.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvRoad=uv;')
+    shader.fragmentShader = grainGLSL + 'varying vec2 vRoad;\n' + shader.fragmentShader.replace('#include <opaque_fragment>', `
+      vec2 p = vRoad;
+      float wear = dab(p*vec2(21.,10.));
+      float rut = 1.-smoothstep(.025,.11,abs(abs(p.x)-.51+.035*wear));
+      vec2 blocks = vec2(p.x*2.5,p.y*2.9);
+      vec2 aa = fwidth(blocks);
+      blocks.x += mod(floor(blocks.y),2.)*.5;
+      float slab = speck(floor(blocks));
+      vec2 bevel = smoothstep(vec2(.01),.05+aa*.39,abs(fract(blocks+.5)-.5));
+      float mortar = (1.-bevel.x*bevel.y)*(1.-smoothstep(.35,1.1,aa.y));
+      float edge = smoothstep(.77,.83,abs(p.x))*(1.-smoothstep(.96,1.,abs(p.x)));
+      vec3 paving = vec3(.89,.99,1.23)*(.92 + slab*.21 - .38*mortar + .18*edge);
+      outgoingLight *= mix(vec3(1.-rut*.17),paving,uPaved)*(.89+.22*wear);
+      #include <opaque_fragment>`)
+  },
+})
 /** Painted lanes of the unlocked districts (a lane shows when every district it needs is open). */
 export function makeLanes(unlocked: readonly District[]) {
   const group = new T.Group()
@@ -205,9 +239,9 @@ export function makeLanes(unlocked: readonly District[]) {
 
 const sand = new T.Color(0xe2cf9a)
 const mud = new T.Color(0x9a8559)
-const grassDark = new T.Color(0x86a04a)
-const grassLight = new T.Color(0xc2c25c)
-const dryGrass = new T.Color(0xdcc068)
+const grassDark = new T.Color(0x54855c)
+const grassLight = new T.Color(0xb6c973)
+const dryGrass = new T.Color(0xd3ab67)
 const rockColor = new T.Color(0xa89a80)
 const hilltop = new T.Color(0xc4af6c)
 const skirtColor = 0xa0a766
@@ -249,7 +283,7 @@ export function makeTerrain() {
   const uniforms = { uTime: { value: 0 } }
   group.userData.uniforms = uniforms
 
-  // Ground: flat-shaded facets with per-facet colour (grass, dry, rock, sand, fields).
+  // Ground: interpolated colour (grass, dry, rock, sand, fields).
   const ground = new T.PlaneGeometry(groundSize.width, groundSize.depth, groundSize.columns, groundSize.rows)
   ground.rotateX(-Math.PI / 2)
   ground.translate(groundSize.x, 0, groundSize.z)
@@ -265,19 +299,18 @@ export function makeTerrain() {
     const edge = edgeFade(x, z)
     points.setY(i, elevation(x, z) * edge + 0.1 * (1 - edge))
   }
-  // Smooth normals (computed on the indexed grid) keep the hills round; colours stay per facet, like brush dabs.
+  // Smooth normals (computed on the indexed grid) keep the hills round.
   ground.computeVertexNormals()
-  const facets = ground.toNonIndexed()
   const colors: number[] = []
-  const vertices = facets.attributes.position
-  const normals = facets.attributes.normal
+  const vertices = ground.attributes.position
+  const normals = ground.attributes.normal
   const color = new T.Color()
   const skirt = new T.Color(skirtColor)
-  for (let i = 0; i < vertices.count; i += 3) {
-    const x = (vertices.getX(i) + vertices.getX(i + 1) + vertices.getX(i + 2)) / 3
-    const z = (vertices.getZ(i) + vertices.getZ(i + 1) + vertices.getZ(i + 2)) / 3
-    const y = (vertices.getY(i) + vertices.getY(i + 1) + vertices.getY(i + 2)) / 3
-    const slope = 1 - (normals.getY(i) + normals.getY(i + 1) + normals.getY(i + 2)) / 3
+  for (let i = 0; i < vertices.count; i++) {
+    const x = vertices.getX(i)
+    const z = vertices.getZ(i)
+    const y = vertices.getY(i)
+    const slope = 1 - normals.getY(i)
     const d = Math.abs(x - riverZ(z))
     color.copy(grassDark).lerp(grassLight, noise(x / 6, z / 6) * 0.7 + noise(x / 2.3 + 11, z / 2.3) * 0.3)
     color.lerp(dryGrass, smooth(0.5, 0.85, noise(x / 17 + 3, z / 17)) * 0.6)
@@ -287,11 +320,11 @@ export function makeTerrain() {
     if (field && slope < 0.15) color.lerp(field, 0.9)
     color.lerp(sand, smooth(9.4, 6.6, d) * 0.9)
     color.lerp(mud, smooth(-0.1, -0.7, y) * 0.9)
-    color.multiplyScalar(0.94 + noise(x / 1.7, z / 1.7) * 0.1 + random() * 0.04)
+    color.multiplyScalar(0.91 + noise(x / 1.7, z / 1.7) * 0.17)
     color.lerp(skirt, 1 - edgeFade(x, z))
-    for (let j = 0; j < 3; j++) colors.push(color.r, color.g, color.b)
+    colors.push(color.r, color.g, color.b)
   }
-  facets.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
+  ground.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
   const groundMaterial = paint(new T.MeshLambertMaterial({ vertexColors: true }), {
     strength: 0.55,
     key: 'ground',
@@ -301,18 +334,23 @@ export function makeTerrain() {
         .replace('#include <common>', '#include <common>\nvarying vec2 vCloudPos;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCloudPos = (modelMatrix * vec4(transformed, 1.0)).xz;')
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying vec2 vCloudPos;\nuniform float uTime;')
+        .replace('#include <common>', grainGLSL + '#include <common>\nvarying vec2 vCloudPos;\nuniform float uTime;')
         .replace('#include <opaque_fragment>', `
+          vec2 uvLand = mat2(.8,.6,-.6,.8) * vCloudPos;
+          float patchTone = dab(uvLand*.63) + .58*dab(uvLand*vec2(1.7,3.8));
+          float leaf = dab(uvLand*vec2(7.,13.));
+          outgoingLight *= .76 + .25*patchTone + .16*(leaf-.28);
+          outgoingLight *= mix(vec3(.78,.93,.91),vec3(1.13,1.03,.96),smoothstep(.32,1.21,patchTone));
           float cloudN = sin(vCloudPos.x * 0.045 + uTime * 0.05) * sin(vCloudPos.y * 0.05 + vCloudPos.x * 0.01 - uTime * 0.03)
             + 0.5 * sin(vCloudPos.x * 0.11 - uTime * 0.04 + vCloudPos.y * 0.07);
           outgoingLight *= 1.0 - 0.14 * smoothstep(0.35, 0.95, cloudN);
           #include <opaque_fragment>`)
     },
   })
-  const terrain = new T.Mesh(facets, groundMaterial)
+  const terrain = new T.Mesh(ground, groundMaterial)
   terrain.receiveShadow = true
   group.add(terrain)
-  ground.dispose()
+
 
   // Vegetation and props, all instanced.
   const free = (x: number, z: number, margin = 0) => elevation(x, z) > -0.25 && Math.abs(x - riverZ(z)) > 7 &&
@@ -331,8 +369,8 @@ export function makeTerrain() {
   trunkGeo.translate(0, 0.5, 0)
   const trunk = instances(trunkGeo, material(0xffffff), 520, true)
   const crownGeo = new T.IcosahedronGeometry(1, 1)
-  const crowns = instances(crownGeo, material(0xffffff, false), 520, true)
-  const pines = instances(crownGeo, material(0xffffff, false), 200, true)
+  const crowns = instances(crownGeo, material(0xffffff), 520, true)
+  const pines = instances(crownGeo, material(0xffffff), 330, true)
   const bushes = instances(crownGeo, material(0xffffff, false), 320, true)
   const rocks = instances(new T.DodecahedronGeometry(0.4, 0), material(0xffffff), 260, true)
   const tufts = instances(new T.ConeGeometry(0.1, 0.5, 4), material(0xffffff), 1300)
@@ -341,13 +379,15 @@ export function makeTerrain() {
     if (fieldAt(x, z)) return
     const r = random()
     const s = 0.7 + random() * 0.8
-    if (r < 0.42) cypress.add(x, y - 0.05, z, s * 0.85, s * (0.9 + random() * 0.6), s * 0.85, random() * 3, tint(0x55703f, random, 0.3))
+    if (r < 0.42) cypress.add(x, y - 0.05, z, s * 0.85, s * (0.9 + random() * 0.6), s * 0.85, random() * 3, tint(0x356344, random, 0.3))
     else if (r < 0.7) { // olive: short trunk and grey-green crown
       trunk.add(x, y, z, s * 0.9, s * 0.9, s * 0.9, 0, 0x6b5238)
       crowns.add(x, y + s * 1.05, z, s * 1.05, s * 0.75, s * 1.05, random() * 3, tint(0x8c9c62, random, 0.25))
     } else if (r < 0.82) { // umbrella pine
       trunk.add(x, y, z, s * 0.85, s * 2.6, s * 0.85, 0, 0x6b5238)
-      pines.add(x, y + s * 2.7, z, s * 1.7, s * 0.55, s * 1.7, random() * 3, tint(0x6a8644, random, 0.2))
+      pines.add(x, y + s * 2.7, z, s * 1.7, s * 0.55, s * 1.7, random() * 3, tint(0x3e713e, random, 0.2))
+      pines.add(x+.38*s, y+3.06*s, z-.12*s, s*1.11, s*.6, s*1.24, x, 0x72933e)
+      pines.add(x-.84*s, y+2.86*s, z+.32*s, s*.78, s*.5, s*.88, z, 0x65893b)
     } else bushes.add(x, y + 0.12, z, s * 0.55, s * 0.4, s * 0.55, random() * 3, tint(0x80964f, random, 0.3))
   })
   spread(1500, (x, y, z) => {
@@ -402,9 +442,14 @@ export function makeTerrain() {
         const h = 0.7 + random() * 0.9
         reeds.add(rx, by - 0.05, rz, 1, h, 1, random() * 3, tint(random() < 0.6 ? 0x97a653 : 0xc0b268, random, 0.25))
       }
-      if (random() < 0.12) rocks.add(bx + side * 0.4, by + 0.05, z, 1.2, 0.8, 1.2, random() * 3, tint(0xa59d8c, random, 0.3))
+      if (random() < 0.32 && !nearRoute(bx,z,2)) {
+        const rx = bx+side*.65
+        bushes.add(rx,surface(rx,z),z,.54,.35,.47,z,0x688948)
+      }
+      if (random() < 0.24) rocks.add(bx + side * 0.4, by + 0.05, z, 1.2, 0.8, 1.2, random() * 3, tint(0xa59d8c, random, 0.3))
     }
   }
+  for (const set of [tufts, petals]) set.mesh.userData.fine = true
   for (const set of [cypress, trunk, crowns, pines, bushes, rocks, tufts, petals, reeds]) group.add(set.done())
   // Ink line around the trees (same instances, welded smooth hull, shared instance matrices).
   const treeInk = makeOutline(0x4a4a2c, 0.7)

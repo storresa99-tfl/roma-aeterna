@@ -91,8 +91,10 @@ function sample(sim: Sim, actions: number): YearRow {
 }
 
 export type CampaignOptions = {
+  classic?: boolean
   cadence?: Cadence
   /** Último año a jugar (por omisión 476). */
+  keepHistory?: boolean
   until?: number
   /** Años por avance rápido (por omisión el del juego). */
   fastLimit?: number
@@ -117,14 +119,14 @@ export function playCampaign(policyId: PolicyId, seed: number, options: Campaign
       let acted = 0
       if (cadence === 'turn' || needAct) {
         sim.turnActions = 0
-        playTurn(sim, policy)
+        playTurn(sim, policy, options.classic)
         acted = sim.turnActions
         needAct = false
         pressStart = sim.state.year
         pressYears = 0
       }
       const before = sim.state
-      sim.step()
+      sim.step(options.keepHistory)
       pressYears++
       rows.push(sample(sim, acted))
       const era = eras.findLastIndex(e => pressStart >= e)

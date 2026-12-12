@@ -13,16 +13,16 @@ import { icon } from './icons'
 
 const hq = {
   title: 'Obras en marcha', free: 'Constructores libres', none: 'No hay obras en marcha.', waiting: 'En espera',
-  level: (n: number) => `Nivel ${n}`, unbuilt: 'Sin construir',
-  build: 'Construir', toLevel: (n: number) => `Mejorar a nivel ${n}`,
-  max: 'Nivel máximo', working: (n: number) => `En obra · nivel ${n}`, missing: 'Falta', have: 'tienes', need: 'Requisitos',
+  level: (n: number) => `Nivel ${num(n)}`, unbuilt: 'Sin construir',
+  build: 'Construir', toLevel: (n: number) => `Mejorar a nivel ${num(n)}`,
+  max: 'Nivel máximo', working: (n: number) => `En obra · nivel ${num(n)}`, missing: 'Falta', have: 'tienes', need: 'Requisitos',
   short: 'Falta', held: 'Tienes', time: 'Duración',
 } as const
 
 /** Etiqueta corta de un requisito, tal como va en el chip («Foro 3»). */
 export function reqLabel(r: Req): string {
   switch (r.type) {
-    case 'building': return `${buildingText[r.building][0]} ${r.level}`
+    case 'building': return `${buildingText[r.building][0]} ${num(r.level)}`
     case 'era': return `Época: ${eraText[r.era]}`
     case 'people': return `${num(r.have)} / ${num(r.need)} hab.`
     case 'district': return `Barrio ${districtText[r.district]}`
@@ -31,7 +31,7 @@ export function reqLabel(r: Req): string {
 /** Lo que falta, con exactitud («Cuartel, nivel 2 (tienes 1)»). */
 export function reqMissing(r: Req): string {
   switch (r.type) {
-    case 'building': return `${buildingText[r.building][0]}, nivel ${r.level} (${hq.have} ${r.have})`
+    case 'building': return `${buildingText[r.building][0]}, nivel ${num(r.level)} (${hq.have} ${r.have})`
     case 'era': return `la época «${eraText[r.era]}»`
     case 'people': return `${num(r.need)} habitantes (hay ${num(r.have)})`
     case 'district': return `el barrio ${districtText[r.district]}, con ${num(r.population)} habitantes (hay ${num(r.have)})`
@@ -42,9 +42,18 @@ export function reqMissing(r: Req): string {
 export const reqChips = (reqs: readonly Req[]) => reqs.length ? `<ul class="reqs" aria-label="${hq.need}">${reqs.map(r =>
   `<li class="req ${r.met ? 'ok' : 'no'}" title="${r.met ? '' : `${hq.missing}: ${reqMissing(r)}`}"><span class="req-name">${reqLabel(r)}</span>`
   + `<b class="req-mark" aria-label="${r.met ? 'cumplido' : 'falta'}">${r.met ? '✓' : '✗'}</b></li>`).join('')}</ul>` : ''
+const nextAction = (req: Req) => {
+  switch (req.type) {
+    case 'building': return req.have === 0 && req.level === 1 ? `Construye ${buildingText[req.building][0]}`
+      : `Sube ${buildingText[req.building][0]} a nivel ${num(req.level)}`
+    case 'era': return `Avanza hasta ${eraText[req.era]}`
+    case 'people': return `Alcanza ${num(req.need)} habitantes`
+    case 'district': return `Alcanza ${num(req.population)} habitantes para abrir ${districtText[req.district]}`
+  }
+}
 export const reqMissingLine = (reqs: readonly Req[]) => {
   const missing = reqs.filter(r => !r.met)
-  return missing.length ? `<p class="req-missing">${icon('lock')}<span>${hq.missing}: ${missing.map(reqMissing).join(' · ')}.</span></p>` : ''
+  return missing.length ? `<p class="req-missing">${icon('lock')}<span>${missing.map(nextAction).join(' · ')}.</span></p>` : ''
 }
 
 export const costChips = (cost: Partial<Record<Resource, number>>, stock?: Record<Resource, number>) => `<div class="chips">${resources.filter(r => cost[r]).map(r => {
@@ -79,7 +88,7 @@ function row(state: State, e: HqEntry) {
 function queue(state: State) {
   const total = builderCount(state)
   const freeCount = Math.max(0, total - activeWorkCount(state))
-  return `<section class="hq-queue"><header><h3>${icon('builders')}${hq.title}</h3><span class="hq-free">${hq.free} ${freeCount} / ${total}</span></header>
+  return `<section class="hq-queue"><header><h3>${icon('builders')}${hq.title}</h3><span class="hq-free">${hq.free} ${num(freeCount)} / ${num(total)}</span></header>
     ${state.works.length ? state.works.map(w => {
       const b = state.buildings.find(b => b.id === w.building)!
       return btn(`${buildingText[b.kind][0]} · ${hq.level(w.target)} <small>${w.waiting ? `${hq.waiting} · ` : ''}${t.turns(workEta(state, w))}</small>`, 'building', String(b.id), 'work-row', 'build')
@@ -89,7 +98,9 @@ function queue(state: State) {
 /** Hoja «Construir». `focus` sube a la cabeza un edificio concreto (enlaces «Construye X» de otras hojas). */
 export function headquarters(state: State, focus = '') {
   const entries = hqEntries(state)
-  const rows = [...entries.filter(e => e.kind === focus), ...entries.filter(e => e.kind !== focus)]
-  return `<div class="hq">${queue(state)}<div class="hq-list">${rows.map(e => row(state, e)).join('')}</div>
+  const groups = ['ready', 'busy', 'poor', 'locked', 'max'] as const
+  const rows = [...entries.filter(e => e.kind === focus), ...groups.flatMap(status => entries.filter(e => e.kind !== focus && e.status === status))]
+  const ready = entries.filter(entry => entry.status === 'ready').length
+  return `<div class="hq">${queue(state)}<p class="hq-available">${ready ? `${num(ready)} ${ready === 1 ? 'obra disponible' : 'obras disponibles'} este año` : 'Sin obras disponibles este año'}</p><div class="hq-list">${rows.map(e => row(state, e)).join('')}</div>
     <p class="hq-note">Ningún edificio puede superar el nivel del Foro (máximo ${rules.buildingLevelLimit}).</p></div>`
 }

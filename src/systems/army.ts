@@ -1,3 +1,6 @@
+import { num } from '../data/numbers'
+import { strategyOf } from '../game/strategy'
+import { landLinks } from '../data/regions'
 import { enemyCommander } from '../data/enemy-commanders'
 import { mergeExperience } from '../game/experience'
 import '../ui/army.css'
@@ -7,12 +10,13 @@ import { factions } from '../data/factions'
 import { heroById } from '../data/heroes'
 import { regionName } from '../data/text-world'
 import { resourceText } from '../data/text'
+import { appianRoadBuilt } from '../data/map-sites'
 import { regions } from '../data/regions'
 import { resources, type Stock } from '../data/rules'
 import { requiredIds } from '../data/units'
 import { outcomeText, systemUi } from '../data/text-army'
 import {
-  addUnits, applyLosses, detachment, maxSize, recordBattleExperience, countUnits, relocateForce, emptyArmy, legacyTroops, population, resolveArmyYear, validateArmy,
+  addUnits, applyLosses, detachment, maxSize, recordBattleExperience, countUnits, relocateForce, emptyArmy, legacyTroops, marchItinerary, militaryPassage, population, resolveArmyYear, validateArmy,
   type ArmyState, type Caps, type Force, type GeneralInfo, type Generals, type Units,
 } from '../game/army'
 import { applyBattleResult, enemyUnitsFor, scaleLosses, intelligenceSeed, navalEnemyStrength, type BattleResult, type BattleSetup, type Side, type StanceWeights } from '../game/combat'
@@ -78,7 +82,7 @@ function capsOf(state: State, era: Era): Caps {
   }
   const militia = state.warriors + state.cavalry + state.garrison
   const freePeople = Math.max(0, state.people - militia - population(army(state)))
-  return { era, buildings, techs: unitTechs(state), freePeople }
+  return { era, year: state.year, buildings, techs: unitTechs(state), freePeople }
 }
 const armory = (state: State, era: Era) => ({
   era, stock: state.stock, smithy: buildingLevel(state, 'smithy'),
@@ -86,6 +90,10 @@ const armory = (state: State, era: Era) => ({
 })
 const armyEnv = (state: State, ui: UiContext): ArmyEnv => ({
   armory: armory(state, ui.era),
+  arrival: (force, fleet) => {
+    const world = state.systems.world as WorldState | undefined
+    return world && marchItinerary(force, world, state.year, fleet, !fleet && appianRoadBuilt(state), militaryPassage(state)).arrival
+  },
   era: ui.era, caps: capsOf(state, ui.era), stock: state.stock, mods: globalMods(state), generals: generalsOf(state),
   militia: { warriors: state.warriors, cavalry: state.cavalry, garrison: state.garrison },
 })
@@ -223,7 +231,8 @@ function buildSession(state: State, ui: UiContext, request: BattleRequest): Batt
   const shownStrength = naval && request.kind === 'attack' ? navalEnemyStrength(request.enemy.strength) : request.enemy.strength
   const enemyStrength = shownStrength * (1 - edges.enemyWeaken)
   const enemyUnits = enemyUnitsFor(enemyStrength, request.enemy.faction, ui.era, naval)
-  const estimateError = estimateErrorFor(globalMods(state).scouting ?? 0)
+  const fresh = request.kind === 'attack' && strategyOf(state).surveys[request.region]?.year === state.year
+  const estimateError = fresh ? 0.05 : estimateErrorFor(globalMods(state).scouting ?? 0)
   const player: Side = { units: own, morale: force?.morale ?? 60, general, mods, equipment: slice.equipment,
     experience: force ? force.experience : mergeExperience(slice.garrison, militia, own, slice.garrisonExperience), name: force?.name ?? systemUi.garrisonName }
   const stanceWeights: StanceWeights = faction ? { ...faction.stance } : { charge: 1, ambush: 1, phalanx: 1 }
@@ -231,7 +240,7 @@ function buildSession(state: State, ui: UiContext, request: BattleRequest): Batt
   if (commander && !naval) stanceWeights[commander.posture] += 0.8
   const defends = request.kind === 'defend'
   const setup: BattleSetup = {
-    estimate: strengthEstimate(shownStrength, estimateError),
+    estimateError, estimate: strengthEstimate(shownStrength, estimateError),
     armyId: force?.id ?? 'garrison',
     enemyName: request.enemy.name ?? faction?.name ?? (naval ? systemUi.enemyFleet : systemUi.enemyDefault),
     enemy: { units: enemyUnits, morale: 60 } satisfies Side,
@@ -320,6 +329,13 @@ function finishBattle(state: State, ui: UiContext, session: BattleSession): Page
     next = withSlice(next, 'heroes', { ...heroesBefore, recruited: heroesBefore.recruited.map(record =>
       record.id === heroId ? { ...record, cooldown: move.cooldown } : record) })
   next = applyBattle(next, outcome)
+  if (!won && !outcome.naval && typeof outcome.force === 'string') {
+    const world = next.systems.world as WorldState
+    const unit = army(next).armies.find(f => f.id === outcome.force)
+    const retreat = unit && world.regions[unit.location].owner !== 'rome' &&
+      landLinks[unit.location].find(id => world.regions[id].owner === 'rome' && !world.armies.some(a => a.at === id))
+    if (retreat) next = withSlice(next, 'army', relocateForce(army(next), outcome.force, retreat))
+  }
   // El general cae o es capturado: sale del mando y el mejor héroe en reserva lo releva.
   const lines: Chronicle[] = []
   let gain: HeroGain | undefined
@@ -350,23 +366,27 @@ function finishBattle(state: State, ui: UiContext, session: BattleSession): Page
   }
   // Transporte por mar: el ejército embarcado desembarca con la victoria o comparte las bajas de la flota.
   const carried = session.request.embark ? army(next).armies.find(a => a.id === session.request.embark) : undefined
+  let transport: string | undefined
   if (carried && session.request.naval) {
     if (conquered) {
       next = withSlice(next, 'army', relocateForce(army(next), carried.id, outcome.region))
-      lines.push({ text: `«${carried.name}» desembarca en ${regionName(outcome.region)} y guarnece la plaza.`, tone: 'good' })
+      transport = `«${carried.name}» desembarca en ${regionName(outcome.region)} y guarnece la plaza.`
+      lines.push({ text: transport, tone: 'good' })
     } else if (!won) {
-      next = withSlice(next, 'army', applyLosses(army(next), carried.id, scaleLosses(carried.units, result.ownLossPct), result.moraleDelta))
-      lines.push({ text: `«${carried.name}» sufre ${Math.round(result.ownLossPct * 100)} % de bajas en la travesía.`, tone: 'bad' })
+      const losses = scaleLosses(carried.units, result.ownLossPct)
+      transport = `«${carried.name}» regresa al puerto. Bajas a bordo: ${num(countUnits(losses))}.`
+      next = withSlice(next, 'army', applyLosses(army(next), carried.id, losses, result.moraleDelta))
+      lines.push({ text: transport, tone: 'bad' })
     }
   }
   if (won) next = { ...next, glory: next.glory + (result.outcome === 'crushing' ? 8 : 5) }
   const b = next.systems.world as WorldState | undefined
   if (b) {
-    const loot = resources.flatMap(r => credited[r] ? [`${credited[r]} ${resourceText[r].toLowerCase()}`] : []).join(' · ')
+    const loot = resources.flatMap(r => credited[r] ? [`${num(credited[r]!)} ${resourceText[r].toLowerCase()}`] : []).join(' · ')
     const line = `${outcomeText[result.outcome][0]} en ${regionName(outcome.region)}${loot ? `. Botín ingresado: ${loot}` : ''}.`
     next = withSlice(next, 'world', { ...b, campaignNews: [...(b.campaignNews ?? []), { text: line, tone: won ? 'good' : 'bad' }, ...lines] })
   }
-  ui.view.battle = { ...session, flow: { ...session.flow, credited, gain, conquered: conquered ? regionName(outcome.region) : undefined },
+  ui.view.battle = { ...session, flow: { ...session.flow, transport, credited, gain, conquered: conquered ? regionName(outcome.region) : undefined },
     playbackUntil: typeof matchMedia !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : Date.now() + CLASH_MS + 150 }
   return { state: next }
 }

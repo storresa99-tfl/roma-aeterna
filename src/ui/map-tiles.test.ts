@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { detailRatio, maxZoom, parseTiles, tileRects, tileVisible, wantsTiles } from './map-tiles'
+import { insetRects, detailRatio, maxZoom, parseTiles, tileRects, tileVisible, wantsTiles } from './map-tiles'
 
 const hi = { w: 4096, h: 2876, cols: 4, rows: 4, ext: 'webp' }
 
@@ -54,4 +54,15 @@ describe('tileVisible', () => {
     expect(tileVisible(t, 0, 400, 1000, 700)).toBe(false)
     expect(tileVisible(t, 300, 200, 310, 210)).toBe(true)
   })
+})
+
+it('sitúa la lámina de Roma y descarta rutas o coordenadas inválidas', () => {
+  const item = { file:'roma.webp',box:[608,592,992,880],w:1152,h:864,minScale:1.55 }
+  const m = parseTiles({...hi,baseOnly:true,insets:[item,{...item,file:'../x.png'},{...item,box:[-1,2,3,4]}]})!
+  expect(tileRects(m,1000,702)).toEqual([])
+  const layers = insetRects(m,1000,702)
+  expect(layers).toHaveLength(1)
+  expect(layers[0].resolution).toBe(6144)
+  expect(layers[0].x0).toBe(608000/2048)
+  expect(maxZoom(2048,1000,1,3)).toBeLessThan(maxZoom(2048,1000,1,1))
 })

@@ -1,17 +1,21 @@
 import '../ui/politics.css'
+import { initiatives, commandPanel, politicalPanel } from './council'
 // Integración del sistema «politics»: diplomacia (30), Senado (40) y héroes (50) más sus tres páginas.
 // Fuente única de la influencia: `state.influence` (SenateState.influence se sincroniza al entrar y al salir).
 // La gloria vive en `state.glory`: reclutar héroes la gasta y las misiones del Senado la dan.
-import { factions } from '../data/factions'
+import { strategyOf, recordStrategy } from '../game/strategy'
+import type { TradeState } from '../game/trade'
+import { num } from '../data/numbers'
+import { factions, isActive } from '../data/factions'
 import { heroById, succession, type Named } from '../data/heroes'
 import { senateRules, type MissionGoal } from '../data/politics'
 import { curveAt, regions } from '../data/regions'
 import { dipText, uiText } from '../data/text-politics'
 import { allUnits, armyPower, countUnits, legacyTroops, type ArmyState, type Force } from '../game/army'
 import { buildingLevel, hasBuilding, heroCap, storageCaps } from '../game/city'
-import { factionIds, type Era, type FactionId, type Mods, type RegionId } from '../game/contracts'
+import { factionIds, regionIds, type Era, type FactionId, type Mods, type RegionId } from '../game/contracts'
 import {
-  actorsOf, atWar, dipAction, diplomacyMods, ensureActors, isNegotiable, normalizeDiplomacy, peaceConditions, pactKinds, registerBattle, relationOf, renewTreaty, resolveDiplomacyYear, sendEmbassy, startDiplomacy, treatyKinds, validateDiplomacy, warMandate,
+  actorsOf, atWar, dipAction, foreignOptions, negotiationTerms, diplomacyMods, ensureActors, hasMilitaryAccess, hasTradeRights, isNegotiable, normalizeDiplomacy, peaceConditions, pactKinds, paymentStep, registerBattle, relationOf, renewTreaty, resolveDiplomacyYear, sendEmbassy, startDiplomacy, treatyKinds, validateDiplomacy, warMandate,
   type DiplomacyState, type World,
 } from '../game/diplomacy'
 import {
@@ -29,8 +33,10 @@ import { diplomacyPanel, handleDiploAction, type DipEnv, type DipView } from '..
 import { handleHeroAction, heroesPanel, type HeroEnv } from '../ui/heroes-panel'
 import { reconcileGenerals } from '../game/generals'
 import { handleSenateAction, senatePanel, type SenateEnv } from '../ui/senate-panel'
-import { applyEventEffects, attackRequest, campaignStrength, worldOf } from './world'
+import { applyEventEffects, attackRequest, campaignStrength, nominalFaction, unknownFactionRegions, visibility, worldOf } from './world'
 import { rebuildCity, restoreProvince } from '../game/hero-city'
+import { applyTerritoryExchange, territorialDealText, territoryOptions } from './territory-deals'
+import { addReport } from './reports'
 import { syncSubjects } from './trade'
 import {
   eraIndex, globalMods, registerPage, registerSystem, seededRoll, sliceOf, withSlice,
@@ -105,7 +111,24 @@ export function senateFacts(state: State): Facts {
     owned: ownedRegions(state), buildingLevels: buildingLevels(state), troopsSent: troopsSent(state),
     treaties: treatiesOf(state), stability: stability || undefined,
     canDo: goal => missionIsRealistic(state, goal),
+    canContinue: (goal, deadline) => missionPossible(state, goal, deadline),
   }
+}
+
+// Una falta de recursos o tropas es reversible. La retirada exige un impedimento objetivo.
+export function missionPossible(state: State, goal: MissionGoal, deadline: number) {
+  if (goal.kind === 'treaty') {
+    const [start, end] = factions[goal.faction].active
+    return state.year <= end && start <= deadline
+  }
+  if (goal.kind === 'conquer' && has(state,'diplomacy') && has(state,'world')) {
+    const target = attackRequest(state,goal.region)?.enemy.faction
+    if (target) {
+      const rel = relationOf(sliceOf<DiplomacyState>(state, 'diplomacy'),target)
+      return !rel.treaties.some(t => t.kind === 'client' || t.kind === 'alliance' && t.until !== undefined && t.until >= deadline)
+    }
+  }
+  return true
 }
 
 /** ¿Tiene sentido encargar esta misión ahora? Evita conquistas sin ejército, contra un aliado o fuera de alcance. */
@@ -306,7 +329,7 @@ registerPage({
   title: () => uiText.heroes.title,
   render: (state, _value, ui) => {
     // La pantalla de héroes muestra por sí misma el aviso de la Estatua y deshabilita reclutar/resucitar sin ella o con el cupo lleno.
-    return heroesPanel(sliceOf<HeroesState>(state, 'heroes') ?? emptyHeroes(), heroEnv(state, view<HeroView>(ui, 'heroes', {})))
+    return commandPanel(state) + heroesPanel(sliceOf<HeroesState>(state, 'heroes') ?? emptyHeroes(), heroEnv(state, view<HeroView>(ui, 'heroes', {})))
   },
   click: (action, value, state, ui) => {
     if (!has(state, 'heroes')) return undefined
@@ -347,7 +370,7 @@ registerPage({
     const v = view<SenateView>(ui, 'senate', {})
     const s = { ...sliceOf<SenateState>(state, 'senate'), influence: state.influence }
     const lock = hasBuilding(state, 'curia') ? '' : buildNotice('curia', gateText.noCurie, 'Construir la Curia')
-    return lock + senatePanel(s, senateEnv(state, ui, tabOf(v, value, 'state')))
+    return lock + politicalPanel(state) + senatePanel(s, senateEnv(state, ui, tabOf(v, value, 'state')))
   },
   click: (action, value, state, ui) => {
     if (!has(state, 'senate')) return undefined
@@ -368,7 +391,20 @@ const envoys = (state: State) => {
 }
 const dipEnv = (state: State, ui: UiContext, v: DipView): DipEnv => {
   const mods = globalMods(state)
-  return { ...v, era: eraIndex(state.year) as Era, year: state.year, coins: state.stock.coins, influence: state.influence, world: dipWorld(state, mods), roll: ui.roll, mods, envoys: envoys(state) }
+  const known = worldOf(state) ? visibility(state) : new Set<RegionId>()
+  const mapRegions = v.open ? { [v.open]: unknownFactionRegions(state, v.open, known).length } : {}
+  const campaign = worldOf(state)
+  const places = v.open && campaign ? regionIds.filter(id => known.has(id) && (campaign.regions[id].owner === v.open ||
+    (campaign.regions[id].owner === 'free' && nominalFaction(id, state.year) === v.open)))
+    .map(id => ({ id, name: regions[id].name, port: regions[id].coast })) : []
+  const affected = (state.systems.trade as TradeState | undefined)?.routes.filter(r => v.open && campaign?.regions[r.to].owner === v.open) ?? []
+  const wheat = affected.filter(r => r.import === 'wheat').length
+  const commerceRisk = affected.length ? `Rutas suspendidas si hay guerra: ${num(affected.length)}. Rutas de trigo afectadas: ${num(wheat)}.` : ''
+  const world = { ...dipWorld(state, mods), mapRegions, active: actorsOf(eraIndex(state.year)).filter(f => isActive(f, state.year)),
+    embargo: !!v.open && (strategyOf(state).embargo[v.open] ?? -Infinity) > state.year,
+    closed: !!v.open && strategyOf(state).signed[v.open] === state.year,
+    invaders: campaign?.armies.filter(a => !a.event && campaign.regions[a.at].owner === 'rome').map(a => a.faction), territories: v.open ? territoryOptions(state, v.open, known) : undefined }
+  return { ...v, era: eraIndex(state.year) as Era, year: state.year, coins: state.stock.coins, influence: state.influence, world, roll: ui.roll, mods, envoys: envoys(state), commerceRisk, places }
 }
 
 registerPage({
@@ -377,14 +413,44 @@ registerPage({
   render: (state, value, ui) => {
     const v = view<DipView>(ui, 'diplomacy', {})
     // Una noticia abre la ficha del pueblo (el valor con el que se abre la página se aplica una vez).
-    if (value !== (v.seen ?? '')) { v.seen = value; if (value) { v.open = value as FactionId; v.why = v.more = false } }
+    if (value !== (v.seen ?? '')) { v.seen = value; if (value) { v.open = factionIds.find(id => id === value); v.why = v.more = false } }
     const slice = ensureActors(sliceOf<DiplomacyState>(state, 'diplomacy'), eraIndex(state.year))
-    return diplomacyPanel(slice, dipEnv(state, ui, v))
+    return (v.negotiation ? '' : initiatives(state, v.open)) + diplomacyPanel(slice, dipEnv(state, ui, v))
+  },
+  change: (action, node, _state, ui) => {
+    const v = view<DipView>(ui, 'diplomacy', {})
+    const draft = v.negotiation
+    if (!draft) return
+    v.counter = undefined
+    if (action === 'diplo-foreign') {
+      const options = foreignOptions(_state.systems.diplomacy as DiplomacyState, draft.faction, dipEnv(_state, ui, v).world)
+      const selected = options.find(o => o.action + '/' + o.target === node.value)
+      draft.clause = selected?.action
+      draft.target = selected?.target
+      return {}
+    }
+    const direction = node.dataset.direction
+    if (action !== 'diplo-territory' || (direction !== 'give' && direction !== 'receive' && direction !== 'giveMore' && direction !== 'receiveMore')) return undefined
+    draft[direction] = regionIds.find(id => id === node.value)
+    if (direction === 'give') draft.giveMore = undefined
+    if (direction === 'receive') draft.receiveMore = undefined
+    return {}
   },
   click: (action, value, state, ui) => {
     if (!has(state, 'diplomacy')) return undefined
     const v = view<DipView>(ui, 'diplomacy', {})
-    if (action === 'diplo-open') { v.open = (value || undefined) as FactionId | undefined; v.why = v.more = false; v.confirmWar = v.confirmBreak = v.embassy = undefined; v.negotiation = undefined; return {} }
+    if (action === 'diplo-counter' && v.counter?.year === state.year && v.negotiation?.faction === value && v.negotiation) {
+      v.negotiation.payment = v.counter.payment
+      if (v.counter.removeAccess) v.negotiation.access = false
+      v.counter = undefined
+      return {}
+    }
+    v.counter = undefined
+    if (action === 'diplo-open') { v.open = factionIds.find(id => id === value); v.why = v.more = false; v.confirmWar = v.confirmBreak = v.embassy = undefined; v.negotiation = undefined; return {} }
+    if (action === 'diplo-route') {
+      const region = regionIds.find(id => id === value)
+      return region ? { open: { page: 'trade', value: `routes/${region}` } } : {}
+    }
     if (action === 'diplo-why') { v.why = !v.why; return {} }
     if (action === 'diplo-more') { v.more = !v.more; return {} }
     if (action === 'diplo-fides') { v.fides = !v.fides; return {} }
@@ -402,8 +468,38 @@ registerPage({
       v.embassy = undefined
       return { state: addCoins(withSlice(state, 'diplomacy', out.slice), -(out.cost?.coins ?? 0)), ...toast(out.message, true) }
     }
+    if (action === 'diplo-preset' && faction && v.negotiation?.faction === faction) {
+      const round = v.negotiation.round
+      const dip = sliceOf<DiplomacyState>(state, 'diplomacy')
+      const base = { faction, round, condition: 'none' as const }
+      if (step === 'peace') v.negotiation = { ...base, action: 'peace', condition: 'weTribute' }
+      if (step === 'alliance') v.negotiation = { ...base, action: 'alliance' }
+      if (step === 'trade') v.negotiation = { ...base, action: 'exchange',
+        trade: !hasTradeRights(dip, faction, state.year), access: !hasMilitaryAccess(dip, faction, state.year) }
+      if (step === 'give') {
+        const give = territoryOptions(state, faction, visibility(state)).give[0]?.id
+        if (give) v.negotiation = { ...base, action: 'exchange', give }
+      }
+      return {}
+    }
     if (action === 'diplo-negotiate' && faction && isNegotiable(step)) {
-      v.negotiation = { faction, action: step, condition: peaceConditions.find(condition => condition === third) ?? 'none', round: 0 }
+      v.open = faction
+      const dip = sliceOf<DiplomacyState>(state, 'diplomacy')
+      const trade = step === 'exchange' && (strategyOf(state).embargo[faction] ?? -Infinity) <= state.year && !hasTradeRights(dip, faction, state.year)
+      const maps = step === 'exchange' && !trade && unknownFactionRegions(state, faction).length > 0
+      const access = step === 'exchange' && !trade && !maps && !hasMilitaryAccess(dip, faction, state.year)
+      v.negotiation = { faction, action: step, condition: peaceConditions.find(condition => condition === third) ?? 'none', round: 0, trade, maps, access }
+      return { open: { page: 'diplomacy', value: faction } }
+    }
+    if (action === 'diplo-clause' && v.negotiation?.faction === faction && v.negotiation) {
+      const draft = v.negotiation
+      if (step === 'pressure') draft.pressure = !draft.pressure
+      if (step === 'raise' || step === 'lower') draft.tributeStep = Math.min(2, Math.max(-2, (draft.tributeStep ?? 0) + (step === 'raise' ? 1 : -1)))
+      if (step === 'trade' || step === 'maps' || step === 'access') draft[step] = !draft[step]
+      if (step === 'pay' || step === 'ask') {
+        const unit = paymentStep(eraIndex(state.year))
+        draft.payment = Math.max(-4 * unit, Math.min(4 * unit, (draft.payment ?? 0) + (step === 'pay' ? unit : -unit)))
+      }
       return {}
     }
     if (action === 'diplo-negotiate-cancel') { v.negotiation = undefined; return {} }
@@ -437,8 +533,24 @@ registerPage({
     if (command === 'diplo-negotiate-send' && draft && draft.faction === faction) {
       const salt = factionIds.indexOf(draft.faction) * 34133 + draft.action.charCodeAt(0) * 71
       r = dipAction(slice, draft.faction, draft.action, { ...env, roll: seededRoll(salt ^ state.year ^ state.seed).roll },
-        draft.condition, { round: draft.round })
-      if (r.ok) v.negotiation = undefined
+        draft.condition, draft)
+      if (r.accepted) v.negotiation = undefined
+      else if (r.ok && !draft.pressure) {
+        const unit = paymentStep(env.era)
+        const threshold = seededRoll(salt ^ state.year ^ state.seed).roll()
+        for (const removeAccess of draft.access ? [false, true] : [false]) {
+          for (let payment = Math.max(0, draft.payment ?? 0); payment <= 4 * unit; payment += unit) {
+            if (payment === (draft.payment ?? 0) && !removeAccess) continue
+            const alternative = { ...draft, payment, access: draft.access && !removeAccess }
+            const terms = negotiationTerms(r.slice, draft.faction, draft.action, draft.condition, env, draft.round, alternative)
+            if (!terms.reason && terms.chance > threshold && terms.cost <= env.coins) {
+              v.counter = { payment, removeAccess, year: state.year }
+              break
+            }
+          }
+          if (v.counter) break
+        }
+      }
     } else if (command === 'diplo-renew' && faction && kind) {
       r = renewTreaty(slice, faction, kind, env)
     } else {
@@ -447,6 +559,11 @@ registerPage({
     if (!r.ok) return toast(r.message, false)
     const diplomacy = mandate ? { ...r.slice, fides: Math.max(0, r.slice.fides - mandate.loss) } : r.slice
     let next = addCoins(withSlice(state, 'diplomacy', diplomacy), (r.gain?.coins ?? 0) - (r.cost?.coins ?? 0))
+    if (r.maps) {
+      const world = worldOf(next)
+      const discoveries = unknownFactionRegions(state, r.maps)
+      next = withSlice(next, 'world', { ...world, scouted: [...new Set([...(world.scouted ?? []), ...discoveries])] })
+    }
     if (mandate) next = { ...next, influence: intInfluence(next.influence - mandate.influence) }
     // Anexionar un cliente: sus regiones pasan a ser provincias romanas.
     if (r.annexed) {
@@ -454,6 +571,27 @@ registerPage({
         .filter(([, st]) => st.owner === r.annexed).map(([id]) => id as RegionId)
       if (owned.length) next = applyEventEffects(next, { conquer: owned })
     }
-    return { state: next, ...toast(r.message, r.accepted ? true : 'info') }
+    let message = v.counter ? 'Propuesta rechazada. Revisa la contraoferta.' : r.message
+    if (command === 'diplo-negotiate-send' && r.accepted && draft && faction) {
+      const s = structuredClone(strategyOf(next))
+      s.signed[faction] = state.year
+      s.offers = s.offers.filter(o => o.from !== faction)
+      recordStrategy(s, state.year, factions[faction].name + ' · ' + message)
+      if (draft.clause === 'withdraw') {
+        const world = worldOf(next)
+        next = withSlice(next, 'world', { ...world, armies: world.armies.filter(a =>
+          a.event || a.faction !== faction || world.regions[a.at].owner !== 'rome') })
+      }
+      if (draft.clause === 'mediate') s.plans = s.plans.filter(p => !([p.leader,p.defender].includes(faction) && draft.target && [p.leader,p.defender].includes(draft.target)))
+      next = withSlice(next, 'strategy', s)
+    }
+    if (r.territory && faction) {
+      next = applyTerritoryExchange(next, faction, r.territory)
+      const detail = territorialDealText(r.territory)
+      message += ` ${detail}`
+      next = addReport(next, { kind: 'diplomacy', tone: 'good', icon: 'reportTreaty', title: 'Acuerdo territorial', detail,
+        action: { page: 'map', value: r.territory.receive ?? r.territory.give } })
+    }
+    return { state: next, ...toast(message, r.accepted ? true : 'info') }
   },
 })

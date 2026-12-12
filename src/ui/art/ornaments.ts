@@ -43,7 +43,11 @@ export class Svg {
   private defs: string[] = []
   private body: string[] = []
   private n = 0
-  constructor(prefix: string, readonly w: number, readonly h: number, readonly title: string) { this.p = uid(prefix) }
+  private readonly scene: boolean
+  constructor(prefix: string, readonly w: number, readonly h: number, readonly title: string) {
+    this.p = uid(prefix)
+    this.scene = ['ev','era','un','oc','tc','pt','pp','bt'].includes(prefix)
+  }
   id(name?: string) { return `${this.p}${name ?? 'x'}${++this.n}` }
   lin(s: Stop[], x1 = 0, y1 = 0, x2 = 0, y2 = 1) {
     const id = this.id('g'); this.defs.push(`<linearGradient id="${id}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}">${stops(s)}</linearGradient>`); return `url(#${id})`
@@ -60,8 +64,11 @@ export class Svg {
   add(...s: string[]) { this.body.push(...s); return this }
   out(extra = '') {
     const t = `${this.p}t`
+    // Trama de pincel en coordenadas de la escena, sin filtros de ruido por fotograma.
+    const texture = this.scene ? `<pattern id="${t}ink" width="13" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(-12)"><path d="M1 1h5m5 4h2M4 7h3" stroke="#432818" stroke-opacity=".11" stroke-width=".58"/><path d="M6 3h4M1 5h2m5 3h4" stroke="#fff4cc" stroke-opacity=".16" stroke-width=".7"/></pattern>` : ''
     return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${this.w} ${this.h}" role="img" aria-labelledby="${t}"${extra}><title id="${t}">${esc(this.title)}</title>` +
-      (this.defs.length ? `<defs>${this.defs.join('')}</defs>` : '') + this.body.join('') + '</svg>'
+      (this.defs.length || texture ? `<defs>${this.defs.join('')}${texture}</defs>` : '') + this.body.join('') +
+      (texture ? `<rect width="${this.w}" height="${this.h}" fill="url(#${t}ink)" pointer-events="none"/>` : '') + '</svg>'
   }
 }
 

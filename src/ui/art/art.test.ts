@@ -10,7 +10,7 @@ const eras: Era[] = [0, 1, 2, 3, 4, 5, 6]
 /** Comprobaciones estructurales de un SVG en línea. */
 const check = (name: string, svg: string, maxBytes = 24000) => {
   if (svg.startsWith('<img')) { // ilustración pintada: img con alt y sin red externa
-    expect(svg, `${name}: img pintada`).toMatch(/^<img class="art painted" src="[^"]+\.webp" alt="[^"]+" loading="lazy" decoding="async">$/)
+    expect(svg, `${name}: img pintada`).toMatch(/^<img class="art painted" src="[^"]+\.webp" alt="[^"]+" (?:width="\d+" height="\d+" )?loading="(?:lazy|eager)" decoding="async" draggable="false">$/)
     return
   }
   expect(svg.startsWith('<svg'), `${name}: empieza por <svg`).toBe(true)

@@ -240,10 +240,12 @@ export function createLife(scene: T.Scene) {
       sources = list.slice(0, maxSources).map(s => ({ x: s.x, y: s.y, z: s.z, phase: random() }))
       smokeMesh.count = sources.length * puffsPerSource
     },
-    update(time: number) {
+    update(time: number, far = false) {
       if (!on) return
+      birdMesh.count = far ? Math.ceil(birds.length / 2) : birds.length
       birdTime.value = time
       birds.forEach((b, i) => {
+        if (i >= birdMesh.count) return
         const a = b.angle + time * b.speed
         const x = b.flock.x + Math.cos(a) * b.flock.r * b.radius
         const z = b.flock.z + Math.sin(a) * b.flock.r * b.radius
@@ -257,7 +259,7 @@ export function createLife(scene: T.Scene) {
 
       let n = 0
       for (const s of sources) {
-        for (let k = 0; k < puffsPerSource; k++) {
+        for (let k = 0; k < puffsPerSource; k += far ? 2 : 1) {
           const t = (time * 0.16 + k / puffsPerSource + s.phase) % 1
           dummy.position.set(s.x + t * 1.8 + Math.sin(t * 6 + s.phase * 9) * 0.1, s.y + t * 3.4, s.z - t * 0.6)
           dummy.rotation.set(0, 0, 0)
@@ -266,6 +268,7 @@ export function createLife(scene: T.Scene) {
           smokeMesh.setMatrixAt(n++, dummy.matrix)
         }
       }
+      smokeMesh.count = n
       smokeMesh.instanceMatrix.needsUpdate = true
 
       const t = time

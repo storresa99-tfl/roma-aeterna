@@ -1,8 +1,10 @@
+import { hasMilitaryAccess, type DiplomacyState } from './diplomacy'
+import type { State } from './types'
 import { appianRoadBuilt, viaAppia } from '../data/map-sites'
 import { isEquipment, type EquipmentId } from '../data/armory'
 import { regionName } from '../data/text-world'
 import { regions } from '../data/regions'
-import { route, type WorldState } from './world'
+import { nominalFaction, route, type WorldState } from './world'
 // Ejército, flota y reclutamiento (§7). Lógica pura: nada de Three.js ni acceso al estado global.
 import { armyUi, unitText } from '../data/text-army'
 import { isUnit, retrainCost, trainingYears, units, type UnitData } from '../data/units'
@@ -56,7 +58,7 @@ export type ArmyState = {
   nextId: number
 }
 /** Lo que el motor sabe de otros sistemas: época, edificios (id → nivel), tecnologías y población libre. */
-export type Caps = { era: Era; buildings: Record<string, number>; techs: readonly string[]; freePeople?: number }
+export type Caps = { era: Era; year?: number; buildings: Record<string, number>; techs: readonly string[]; freePeople?: number }
 /** Datos del héroe que manda; los aporta el sistema de héroes. */
 export type GeneralInfo = { id: string; name?: string; level: number; bonus?: number; charisma?: number; scouting?: number }
 export type Generals = Record<string, GeneralInfo>
@@ -125,7 +127,7 @@ export const allUnits = (slice: ArmyState): Units => [slice.garrison, ...slice.a
 // ---------- Disponibilidad ----------
 export type UnitLock = 'era' | 'building' | 'tech'
 export const unitLock = (u: UnitData, caps: Caps): UnitLock | undefined =>
-  u.era > caps.era ? 'era' : (caps.buildings[u.building.id] ?? 0) < u.building.level ? 'building' : u.tech && !caps.techs.includes(u.tech) ? 'tech' : undefined
+  u.era > caps.era || (u.from !== undefined && caps.year !== undefined && caps.year < u.from) ? 'era' : (caps.buildings[u.building.id] ?? 0) < u.building.level ? 'building' : u.tech && !caps.techs.includes(u.tech) ? 'tech' : undefined
 /** Unidades reclutables: cumplen requisitos y no han sido sustituidas por su mejora (que también está disponible). */
 export const availableUnits = (caps: Caps): UnitData[] => Object.values(units).filter(u => {
   if (u.enemyOnly || unitLock(u, caps)) return false
@@ -296,9 +298,21 @@ export function marchingSpeed(force: Force): number {
   return Math.min(...Object.keys(force.units).map(id => units[id]?.speed ?? 1), 2)
 }
 
-export function marchPath(force: Force, to: RegionId, world: WorldState, fleet: boolean): RegionId[] | null {
-  if (world.regions[to].owner !== 'rome' || (fleet && !regions[to].coast)) return null
-  return route(force.location, to, fleet, id => fleet || world.regions[id].owner === 'rome')
+type Access = (id: RegionId) => boolean
+export const militaryPassage = (state: Pick<State, 'systems' | 'year'>): Access => {
+  const world = state.systems.world as WorldState | undefined
+  const diplomacy = state.systems.diplomacy as DiplomacyState | undefined
+  return id => {
+    const owner = world?.regions[id]?.owner
+    const faction = owner === 'free' ? nominalFaction(id, state.year) : owner
+    return !!(faction && faction !== 'rome' && diplomacy?.relations && hasMilitaryAccess(diplomacy, faction, state.year))
+  }
+}
+
+export function marchPath(force: Force, to: RegionId, world: WorldState, fleet: boolean, passage?: Access): RegionId[] | null {
+  const friendly = (id: RegionId) => world.regions[id].owner === 'rome' || (!fleet && !!passage?.(id))
+  if (!friendly(to) || (fleet && !regions[to].coast)) return null
+  return route(force.location, to, fleet, id => fleet || friendly(id))
 }
 
 function marchStep(path: readonly RegionId[], speed: number, from: RegionId, paved: boolean) {
@@ -323,12 +337,19 @@ export function marchEta(force: Force, path: RegionId[], forced = false, paved =
   return years
 }
 
+export function marchItinerary(force: Force, world: WorldState, year: number, fleet = false, paved = false, passage?: Access) {
+  const path = force.orders === 'march' && force.target ? marchPath(force, force.target, world, fleet, passage) ?? [] : []
+  const years = marchEta(force, path, force.forced, paved)
+  return { path, arrival: years ? year + years + Number(year < 0 && year + years >= 0) : undefined }
+}
+
 /** A supply corridor ends at Rome or a held port. Enemy field armies block the corridor. */
-export function hasSupply(world: WorldState, location: RegionId, fleet = false): boolean {
+export function hasSupply(world: WorldState, location: RegionId, fleet = false, passage?: Access): boolean {
   const blockaded = new Set(world.armies.filter(army => army.target !== null || army.siege > 0).map(army => army.at))
-  const friendly = (id: RegionId) => world.regions[id].owner === 'rome' && !blockaded.has(id)
-  if (location === 'roma' || (friendly(location) && regions[location].coast)) return true
-  const depots = ['roma' as const, ...regionIds.filter(id => id !== 'roma' && regions[id].coast && friendly(id))]
+  const held = (id: RegionId) => world.regions[id].owner === 'rome' && !blockaded.has(id)
+  const friendly = (id: RegionId) => held(id) || (!fleet && !!passage?.(id) && !blockaded.has(id))
+  if (location === 'roma' || (held(location) && regions[location].coast)) return true
+  const depots = ['roma' as const, ...regionIds.filter(id => id !== 'roma' && regions[id].coast && held(id))]
   return depots.some(depot => !!route(location, depot, fleet, friendly))
 }
 
@@ -351,6 +372,14 @@ export function applyLosses(slice: ArmyState, id: string, losses: Units, moraleD
 }
 
 // ---------- Mantenimiento y fuerza ----------
+const marchSurcharge = { wheat: 0.35, coins: 0.2 } as const
+export function marchSupply(force: Force, mods: Mods = {}) {
+  const wheat = Object.entries(force.units).reduce((sum, [id, n]) => sum + units[id].upkeep.wheat * n, 0)
+  const coins = Object.entries(force.units).reduce((sum, [id, n]) => sum + units[id].upkeep.coins * n, 0)
+  const factor = Math.max(0, 1 + (mods.upkeep ?? 0))
+  return { wheat: Math.ceil(wheat * marchSurcharge.wheat * factor), coins: Math.ceil(coins * marchSurcharge.coins * factor) }
+}
+
 /** Mantenimiento anual (trigo y denarios) de todo: guarnición, ejércitos, flotas y reclutas en entrenamiento. */
 export function upkeep(slice: ArmyState, mods: Mods = {}): Stock {
   const out = { wheat: 0, coins: 0, wood: 0, stone: 0, iron: 0 }
@@ -360,8 +389,8 @@ export function upkeep(slice: ArmyState, mods: Mods = {}): Stock {
   for (const f of [...slice.armies, ...slice.fleets]) {
     if (f.orders !== 'march' || !f.target) continue
     for (const [id, n] of Object.entries(f.units)) {
-      out.wheat += units[id].upkeep.wheat * n * 0.35
-      out.coins += units[id].upkeep.coins * n * 0.2
+      out.wheat += units[id].upkeep.wheat * n * marchSurcharge.wheat
+      out.coins += units[id].upkeep.coins * n * marchSurcharge.coins
     }
   }
   const k = 1 + (mods.upkeep ?? 0)
@@ -400,11 +429,12 @@ export function resolveArmyYear(ctx: YearContext, slice: ArmyState, generals: Ge
   }
 
   const world = ctx.state.systems.world as WorldState | undefined
+  const passage = militaryPassage(ctx.state)
   const step = (kind: 'army' | 'fleet') => (f: Force): Force | undefined => {
     const general = f.general ? generals[f.general] : undefined
     let pushed = false
     if (f.orders === 'march' && f.target && world) {
-      const path = marchPath(f, f.target, world, kind === 'fleet')
+      const path = marchPath(f, f.target, world, kind === 'fleet', passage)
       const blocked = path?.findIndex(id => world.armies.some(enemy => enemy.at === id && enemy.target !== null)) ?? -1
       const reachable = blocked >= 0 ? path!.slice(0, blocked) : path
       if (!reachable?.length) {
@@ -420,7 +450,9 @@ export function resolveArmyYear(ctx: YearContext, slice: ArmyState, generals: Ge
       }
     }
     const away = f.location !== 'roma'
-    const campaignYears = away || pushed ? f.campaignYears + (pushed ? 2 : 1) : 0
+    const resting = !pushed && f.orders === 'stay' && world?.regions[f.location].owner === 'rome' && paid === 1 &&
+      hasSupply(world, f.location, kind === 'fleet', passage)
+    const campaignYears = !away && !pushed ? 0 : resting ? Math.max(0, f.campaignYears - 2) : f.campaignYears + (pushed ? 2 : 1)
     const target = clamp((general ? armyRules.targetMorale : armyRules.noGeneralTarget) + (ctx.mods.morale ?? 0) + (general?.charisma ?? 0))
     let morale = f.morale
     morale = paid >= 1 ? morale + clamp(target - morale, -armyRules.drift.down, armyRules.drift.up) : morale - Math.round((1 - paid) * armyRules.unpaidLoss)
@@ -432,7 +464,7 @@ export function resolveArmyYear(ctx: YearContext, slice: ArmyState, generals: Ge
     }
     morale = clamp(Math.round(morale))
     let current = f.units
-    const cutOff = !!world && away && !hasSupply(world, f.location, kind === 'fleet')
+    const cutOff = !!world && away && !hasSupply(world, f.location, kind === 'fleet', passage)
     if (pushed || cutOff) {
       const rate = (pushed ? 0.045 : 0) + (cutOff ? 0.07 : 0)
       const lost = Object.fromEntries(Object.entries(current).map(([id, n]) => [id, Math.min(n, Math.floor(n * rate))]))

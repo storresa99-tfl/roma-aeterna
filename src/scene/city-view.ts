@@ -1,4 +1,6 @@
 import * as T from 'three'
+import { photoRatio } from './photo'
+import { adaptiveResolution } from './resolution'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { BuildingKind } from '../data/buildings'
 import { districtOf, districts, type District } from '../data/districts'
@@ -14,6 +16,7 @@ import { createAtmosphere } from './atmosphere'
 import { bridgeLane, makeBridge } from './bridge'
 import { CameraRig } from './camera-rig'
 import { createIndicators, type Anchor } from './indicators'
+import { doorLights, gardens } from './gardens'
 import { createLife } from './life'
 import { monumentModel, visibleMonuments } from './monuments'
 import { cityWeather, finishedWorks, upgradeHighlights } from './signals'
@@ -24,13 +27,15 @@ import { makeWater } from './water'
 import { wallRing } from './wall-ring'
 
 // Ambient life (birds, boats, smoke, walkers, animated water and clouds) can be switched off to save battery.
-let ambientPreference = typeof window === 'undefined' || !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+const motion = typeof window !== 'undefined' ? window.matchMedia?.('(prefers-reduced-motion: reduce)') : undefined
+let ambientPreference = true
 const ambientListeners = new Set<() => void>()
 export function setAmbientLife(on: boolean) {
   ambientPreference = on
   for (const listener of ambientListeners) listener()
 }
-export const ambientLifeOn = () => ambientPreference
+export const ambientLifeOn = () => ambientPreference && !motion?.matches
+motion?.addEventListener?.('change', () => { for (const listener of ambientListeners) listener() })
 
 // Modo ahorro de batería (Ajustes): sin vida ambiental, resolución ≤ 1× y 30 fps como máximo también al mover la cámara.
 let lowPower = false
@@ -67,6 +72,16 @@ function patchTexture(seed: number, feather: number, rim: boolean) {
     const alpha = k * k * (3 - 2 * k)
     const m = noise(x / 6, y / 6) * 0.6 + noise(x / 2, y / 2) * 0.4
     let r = 214 + m * 26, g = 188 + m * 24, b = 132 + m * 22
+    if (seed === 21) {
+      const row = Math.floor(y / 8)
+      const col = x + (row % 2) * 6
+      const tile = hash(Math.floor(col / 12), row) * 21 - (y % 8 === 0 || col % 12 === 0 ? 44 : 0)
+      r = 212 + tile; g = 191 + tile; b = 159 + tile
+      const frame = Math.min(x, y, size - x, size - y)
+      if (frame === 12 || frame === 16 || (frame < 16 && frame > 12 && (x + y) % 6 < 3)) {
+        r -= 48; g -= 89; b -= 75
+      }
+    }
     if (rim) { // a thin darker, hand-pressed edge
       const line = Math.max(0, 1 - Math.abs(edge - 0.06) / 0.018)
       r -= line * 70; g -= line * 78; b -= line * 62
@@ -91,7 +106,7 @@ const padMaterial = decal(patchTexture(11, 0.1, true), 0.6)
 const plazaMaterial = decal(patchTexture(21, 0.12, true), 0.97)
 const pegMaterial = paint(new T.MeshLambertMaterial({ color: 0xc09a60, flatShading: true }), { strength: 0.6, key: 'peg' })
 const terraceMaterial = paint(new T.MeshLambertMaterial({ vertexColors: true, flatShading: true }), { strength: 0.6, key: 'terrace' })
-const padGeometry = new T.PlaneGeometry(1, 1)
+const padGeometry = new T.PlaneGeometry(1, 1, 8, 8)
 padGeometry.rotateX(-Math.PI / 2)
 const hash = (x: number, z: number, salt = 0) => {
   let h = Math.imul(Math.round(x * 10) + salt * 977, 374761393) + Math.imul(Math.round(z * 10), 668265263)
@@ -109,7 +124,7 @@ function groundUnder(x: number, z: number, r: number) {
   }
   return { top, low }
 }
-const cityInk = makeOutline(0x4a3524, 0.92)
+const cityInk = makeOutline(0x392735, 0.62)
 
 type BuildingHit = { id: number; bounds: T.Box3; tall: T.Box3; plot: Plot }
 type Decal = { x: number; y: number; z: number; w: number; d: number; ry: number }
@@ -164,7 +179,8 @@ function batchCity(group: T.Group) {
 /** Tapping a building reports its plot through `onPlot`; empty ground is not tappable. */
 export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
   const renderer = new T.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' })
-  const pixelRatio = () => Math.min(window.devicePixelRatio || 1, lowPower ? 1 : 1.65)
+  const resolution = adaptiveResolution()
+  const pixelRatio = () => lowPower ? 1 : T.MathUtils.clamp(window.devicePixelRatio || 1, 1, 1.85)
   renderer.setPixelRatio(pixelRatio())
   const canvas = Object.assign(renderer.domElement, { frameCount: 0 })
   renderer.info.autoReset = false
@@ -190,7 +206,24 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
   const indicators = createIndicators(scene)
   const anchors = new Map<number, Anchor>()
   let city = new T.Group()
+  let finePlants: T.Object3D[] = []
+  let lamps: T.Group | undefined
+  let night = false
   let buildingHits: BuildingHit[] = []
+  const selectedPlot = new T.Mesh(new T.RingGeometry(0.82, 1, 36).rotateX(-Math.PI / 2),
+    new T.MeshBasicMaterial({ color: 0xc79538, transparent: true, opacity: 0.9, depthWrite: false }))
+  selectedPlot.visible = false
+  selectedPlot.renderOrder = 8
+  scene.add(selectedPlot)
+  let selectedId: number | undefined
+  function selectAnchor() {
+    const spot = selectedId === undefined ? undefined : anchors.get(selectedId)
+    selectedPlot.visible = !!spot
+    if (spot) {
+      selectedPlot.position.set(spot.x, spot.y + 0.10, spot.z)
+      selectedPlot.scale.setScalar(spot.r * 1.24)
+    }
+  }
   let markerIds = new Set<number>()
   let currentState: State | undefined
   let pending = 0
@@ -204,24 +237,27 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
   function viewOfDistrict(id: District) {
     const d = districtOf(id)
     const tall = narrow()
+    if (id === 'ostia') return { x: -45.6, z: 50, y: .1, yaw: .45, pitch: .68, distance: 33 }
+    if (id === 'forum') return { x: 10.4, z: -26.6, y: .55, yaw: .35, pitch: .74, distance: 38 }
+    if (id === 'capitoline') return { x: -19, z: -28, y: 2.9, yaw: 1.14, pitch: .65, distance: 31 }
     // Keep the steep hillside and the river behind the plots in tall viewports.
     const offsetX = id === 'palatine' ? (tall ? -0.6 : 0.4) : 0
     const offsetZ = id === 'palatine' ? (tall ? 2.6 : 3.2) : 0
-    return { x: d.x + offsetX, z: d.z + offsetZ, y: d.height - 1.25, yaw: tall ? 1.02 : 0.58, pitch: tall ? 0.77 : 0.91, distance: tall ? 38 : 34 }
+    return { x: d.x + offsetX, z: d.z + offsetZ, y: d.height - 1.25, yaw: tall ? 0.76 : 0.58, pitch: tall ? 0.69 : 0.84, distance: tall ? 38 : 34 }
   }
   /** The bridge over the Tiber (Pons Sublicius): its midpoint, seen from the Aventine side. */
   function viewOfBridge() {
     const mid = bridgeLane.points[Math.floor(bridgeLane.points.length / 2)]
     return { x: mid[0] + 1, z: mid[1] - 1.5, distance: narrow() ? 40 : 32 }
   }
-  const smooth = () => ambientPreference
+  const smooth = ambientLifeOn
   const toTarget = (view: Partial<ReturnType<CameraRig['view']>>, seconds = 0.75) => {
     if (smooth()) rig.flyTo(view, seconds)
     else rig.set({ ...view, y: view.y ?? (view.x !== undefined && view.z !== undefined ? surface(view.x, view.z) - rig.sink : undefined) })
     request()
   }
   rig.set(viewOfDistrict('palatine'))
-  // Render on demand; while ambient life is on and the view is visible, loop at up to 60 fps. Low-power mode caps input draws at about 30 fps.
+  // Render on demand; while ambient life is on and the view is visible, loop at up to 24 fps when stationary. Low-power mode caps input draws at about 30 fps.
   let animating = false
   let dirty = true
   let lastFrame = 0
@@ -270,9 +306,13 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
       if (tour.elapsed === 6) { rig.yaw = tour.yaw; stopTour(); scheduleFocus() }
     }
     const moving = rig.step(dt) || activeTour
-    const idle = animating && !dirty && !moving && now - lastFrame < 15
+    const idle = animating && !dirty && !moving && now - lastFrame < 1000 / 24
     if (!idle) {
-      if (animating) animTime += Math.min(0.1, (now - lastFrame) / 1000)
+      if (animating) {
+        const ratio = resolution.sample(now - lastFrame, pixelRatio())
+        if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio)
+        animTime += Math.min(0.1, (now - lastFrame) / 1000)
+      }
       lastFrame = now
       dirty = false
       draw()
@@ -285,13 +325,17 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
     if (!pending) pending = requestAnimationFrame(frame)
   }
   const sync = () => {
-    const ambient = ambientPreference && !lowPower
+    const ambient = ambientLifeOn() && !lowPower
     const next = ambient && onScreen && !obscured && document.visibilityState === 'visible'
     if (!ambient) stopTour()
     life.setEnabled(ambient)
     atmosphere.setAmbient(ambient)
     if (next === animating) { request(); return }
     animating = next
+    if (!ambient) {
+      resolution.reset()
+      if (renderer.getPixelRatio() !== pixelRatio()) renderer.setPixelRatio(pixelRatio())
+    }
     lastFrame = performance.now()
     request()
   }
@@ -310,7 +354,7 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
     const framedDistance = rig.framed(camera.aspect)
     const horizontal = framedDistance * Math.cos(rig.pitch)
     // Ink line: a little thinner when zoomed out, a little bolder when close.
-    outlineUniforms.uWidth.value = T.MathUtils.clamp(2.1 * Math.sqrt(40 / rig.distance), 1.2, 3.0)
+    outlineUniforms.uWidth.value = T.MathUtils.clamp(0.69 * Math.sqrt(40 / rig.distance), 0.4, 1.28)
     camera.position.set(target.x + Math.sin(rig.yaw) * horizontal, target.y + framedDistance * Math.sin(rig.pitch), target.z + Math.cos(rig.yaw) * horizontal)
     camera.lookAt(target)
     camera.updateMatrixWorld()
@@ -319,7 +363,9 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
     atmosphere.update(animTime, target, T.MathUtils.clamp(framedDistance * 0.8, 26, 66), camera.position)
     atmosphere.followCamera(camera)
     precipitation.update(animTime, camera, animating)
-    life.update(animTime)
+    const far = framedDistance > 62
+    for (const plant of finePlants) plant.visible = !far
+    life.update(animTime, far)
     indicators.update(animTime, camera, uiTime)
     canvas.frameCount++
     renderer.info.reset()
@@ -331,9 +377,9 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
   new IntersectionObserver(entries => { onScreen = entries[entries.length - 1].isIntersecting; sync() }).observe(parent)
   document.addEventListener('visibilitychange', sync)
   ambientListeners.add(sync)
-  powerListeners.add(() => { renderer.setPixelRatio(pixelRatio()); viewportWidth = 0; sync() })
+  powerListeners.add(() => { resolution.reset(); renderer.setPixelRatio(pixelRatio()); viewportWidth = 0; sync() })
   canvas.addEventListener('webglcontextlost', e => e.preventDefault())
-  canvas.addEventListener('webglcontextrestored', request)
+  canvas.addEventListener('webglcontextrestored', () => { atmosphere.invalidateShadows(); request() })
   sync()
 
   const intersection = new T.Vector3()
@@ -480,7 +526,10 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
     life.setEra(era)
     life.setDistricts(state.districts)
     scene.remove(city)
-    city.traverse(object => { if (object instanceof T.Mesh && object.geometry !== padGeometry) object.geometry.dispose() })
+    city.traverse(object => {
+      if (object instanceof T.InstancedMesh) object.dispose()
+      if (object instanceof T.Mesh && object.geometry !== padGeometry) object.geometry.dispose()
+    })
     buildingHits = []
     const open = districts.filter(d => state.districts.includes(d.id))
     // Camera limits follow the open districts and the roads (and the bridge) that join them.
@@ -542,7 +591,7 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
       const side = Math.floor(hash(slot.x, slot.z, 5) * 3)
       yardDecals[side].push({ x: slot.x, y: top + 0.05, z: slot.z, w: r * (2.7 + luck * 0.5), d: r * (2.5 + hash(slot.x, slot.z, 7) * 0.6), ry: hash(slot.x, slot.z, 9) * Math.PI })
       if (top - low > 0.16) terraces.push(terraceFor(slot.x, slot.z, r, top, low))
-      if (b.kind === 'forum') plazas.push({ x: slot.x + Math.sin(slot.rot) * 3.4, y: top + 0.055, z: slot.z + Math.cos(slot.rot) * 3.4, w: era >= 6 ? 19 : 15.5, d: era >= 6 ? 16.5 : 14, ry: slot.rot })
+      if (b.kind === 'forum' && era > 0) plazas.push({ x: slot.x + Math.sin(slot.rot) * 3.4, y: top + 0.055, z: slot.z + Math.cos(slot.rot) * 3.4, w: era >= 6 ? 19 : 15.5, d: era >= 6 ? 16.5 : 14, ry: slot.rot })
       if (b.kind !== 'wall') {
         const door: [number, number] = [slot.x + Math.sin(slot.rot) * r * 0.85, slot.z + Math.cos(slot.rot) * r * 0.85]
         const lane = nearestLanePoint(door[0], door[1], shownLanes)
@@ -592,16 +641,28 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
       if (wall) for (const bounds of ring.hits) buildingHits.push({ id: wall.id, bounds, tall: bounds, plot: { district: wall.district, x: wall.x, z: wall.z } })
     }
     city = batchCity(objects)
+    lamps = doorLights(state)
+    lamps.visible = night
+    const planting = gardens(state,era)
+    finePlants = [...terrain.children, ...planting.children].filter(m => m.userData.fine)
+    city.add(planting, lamps)
     const flat = new T.Group()
     const decals = (list: Decal[], material: T.Material) => {
       if (!list.length) return
       const planes = list.map(p => {
         const g = padGeometry.clone()
-        g.rotateY(p.ry)
         g.scale(p.w, 1, p.d)
-        return g.translate(p.x, p.y, p.z)
+        g.rotateY(p.ry)
+        g.translate(p.x, p.y, p.z)
+        const pos = g.getAttribute('position')
+        for (let i=0; i<pos.count; i++) {
+          const ground = surface(pos.getX(i),pos.getZ(i))
+          pos.setY(i, Math.min(ground+.18, Math.max(ground+.052,p.y)))
+        }
+        return g
       })
       const mesh = new T.Mesh(mergeGeometries(planes)!, material)
+      for (const plane of planes) plane.dispose()
       mesh.receiveShadow = true
       flat.add(mesh)
     }
@@ -620,6 +681,10 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
     if (ring) flat.add(ring.ditch)
     city.add(flat)
     scene.add(city)
+    terraces.forEach(geo => geo.dispose())
+    pegs.forEach(geo => geo.dispose())
+    selectAnchor()
+    atmosphere.invalidateShadows()
     life.setSources(sources)
   }
 
@@ -630,7 +695,7 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
     const a = anchors.get(id)
     if (!a) return
     indicators.ping(a, uiTime)
-    if (ambientPreference && !lowPower) rig.peek({ x: a.x, z: a.z, distance: Math.min(rig.distance, narrow() ? 24 : 22) }, 0.85, 1.5)
+    if (ambientLifeOn() && !lowPower) rig.peek({ x: a.x, z: a.z, distance: Math.min(rig.distance, narrow() ? 24 : 22) }, 0.85, 1.5)
     request()
   }
   function scheduleFocus() {
@@ -646,9 +711,20 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
 
   return {
     pick,
+    selectBuilding(id?: number) { selectedId = id; selectAnchor(); request() },
     capture() {
-      draw()
-      return new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'))
+      const initial = renderer.getPixelRatio()
+      const ratio = photoRatio(parent.clientWidth, parent.clientHeight, initial, renderer.capabilities.maxTextureSize, lowPower)
+      try {
+        if (ratio > initial) renderer.setPixelRatio(ratio)
+        draw()
+        // toBlob copia el fotograma al invocarse, antes de resolver el callback.
+        return new Promise<Blob | null>(resolve => {
+          try { canvas.toBlob(resolve, 'image/png') } catch { resolve(null) }
+        })
+      } finally {
+        if (ratio > initial) { renderer.setPixelRatio(initial); draw() }
+      }
     },
     setAmbientLife,
     setObscured(hidden: boolean) {
@@ -656,7 +732,7 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
       sync()
       if (!hidden) scheduleFocus()
     },
-    setNight(on: boolean) { atmosphere.setNight(on); request() },
+    setNight(on: boolean) { night = on; if (lamps) lamps.visible = on; atmosphere.setNight(on); request() },
     /** Brings the camera to a district (smoothly, unless the player asked for less motion). */
     center(id: District = 'palatine') {
       if (!hasView) { rig.set(viewOfDistrict(id)); request(); return }
@@ -698,6 +774,7 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
         indicatorKey = nextKey
         markerIds = new Set(up.filter(b => anchors.has(b.id)).map(b => b.id))
         indicators.set(state, anchors)
+        atmosphere.invalidateShadows()
       }
       if (!hasView) {
         hasView = true

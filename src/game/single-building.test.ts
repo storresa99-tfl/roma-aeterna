@@ -190,3 +190,28 @@ describe('migración: varias copias de una partida antigua se funden en una', ()
     expect(workError(after, 'house', 1)).toBe('built')
   })
 })
+
+it('restaura el nivel del Foro en una v5 ya fusionada y reembolsa su obra sustituida', () => {
+  const state = startGame(7)
+  const forum = state.buildings.find(b => b.kind === 'forum')!
+  state.buildings.find(b => b.kind === 'house')!.level = 4
+  const paid = cost('forum', 2)
+  state.works.push({ building: forum.id, target: 2, paid, years: 1 })
+  const restored = decode(encode(state))
+  expect(forumLevel(restored)).toBe(4)
+  expect(restored.stock.coins).toBe(state.stock.coins + paid.coins)
+  expect(restored.works).toEqual([])
+  expect(decode(encode(restored)).buildings).toEqual(restored.buildings)
+})
+
+it('una casa fusionada por encima del Foro conserva su capacidad y permite continuar las obras', () => {
+  const old = legacy()
+  old.buildings.find(b => b.kind === 'forum')!.level = 1
+  const s = decode(encode(old))
+  const house = s.buildings.find(b => b.kind === 'house')!
+  expect(house.level).toBe(forumLevel(s))
+  expect(workError(s,'house',house.level+1,house)).toBe('forum')
+  const built = dispatch(s,{ kind:'build',building:'quarry' })
+  expect(decode(encode(built)).works).toHaveLength(1)
+  expect(economy(built).housing).toBeGreaterThan(economy(startGame(7)).housing)
+})

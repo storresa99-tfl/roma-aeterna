@@ -14,7 +14,7 @@ export const rules = {
   thirdBuilderPopulation: 325, administrationPerPerson: 0.075, administrationScale: 12000, maintenanceExponent: 1.7,
   festival: { baseCost: 45, perForum: 18, reserveShare: 0.08, happiness: 7, culture: 0.2, years: 4 },
   lateAdministration: [1, 1.1, 1.25, 1.5, 1.7, 1.9, 2.05] as readonly number[],
-  lateFarmEfficiency: [1, 0.91, 0.78, 0.71, 0.65, 0.61, 0.59] as readonly number[],
+  lateFarmEfficiency: [1, 0.78, 0.61, 0.49, 0.42, 0.38, 0.35] as readonly number[],
   grainPerPerson: 0.55, grainPerSoldier: 0.4,
   upkeepPerSoldier: 0.3, soldierUpkeepEra: 0.5, baseTaxPerPerson: 0.36, taxPerForumLevel: 0.002,
   overcrowdingAt: 0.9, overcrowdingPenalty: 8, faminePenalty: 22,
@@ -23,7 +23,7 @@ export const rules = {
   sizeUnrest: { per: 6000, max: 10 },
   patricianTaxSensitivity: 0.5, growth: 0.014, happinessGrowthMin: 0.5,
   /** Crecimiento extra de una ciudad pequeña: ×(1 + boost·(1 − habitantes/until)), para no esperar 10 años al Foro 2. */
-  earlyGrowthBoost: 1.5, earlyGrowthUntil: 1500,
+  earlyGrowthBoost: 2, earlyGrowthUntil: 1500,
   revoltChance: 0.15, revoltThreshold: 20, negotiateCost: 45,
   repressionLoss: 8, repressionPenalty: 12, concessionCost: 12,
   reliefBonus: 10, reliefYears: 3, fastYears: 10,

@@ -245,6 +245,16 @@ describe('Senado: facciones, votaciones y misiones', () => {
     expect(done.signals).toContain('senate')
   })
 
+  it('retira una misión imposible incluso el último día, sin registrar fracaso ni penalizar', () => {
+    const s = { ...startSenate(-420, 1), nextMission: -420 }
+    const issued = resolveSenateYear(ctxAt(-420, 0), s, facts()).slice
+    const out = resolveSenateYear(ctxAt(issued.mission!.deadline, 0), { ...issued, influence: 50 }, { ...facts(), canContinue: () => false })
+    expect(out.slice.failed).toEqual([])
+    expect(out.slice.influence).toBeGreaterThanOrEqual(50)
+    expect(out.slice.mission).toBeUndefined()
+    expect(out.chronicle.some(c => c.tone === 'neutral')).toBe(true)
+  })
+
   it('si vence el plazo, se pierde influencia y simpatía', () => {
     const s: SenateState = { ...startSenate(-420, 1), nextMission: -420 }
     const issued = resolveSenateYear(ctxAt(-420, 0), s, facts()).slice

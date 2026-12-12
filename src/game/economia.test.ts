@@ -174,3 +174,48 @@ describe('puntuación', () => {
     expect(rankIndex(eraScore(stats({})).total)).toBeGreaterThanOrEqual(4)
   })
 })
+
+describe('planificación de la cosecha', () => {
+  const capital = () => {
+    const state = withForum(15)
+    state.year = 300
+    state.people = 3200
+    state.buildings.find(b => b.kind === 'farm')!.level = 15
+    state.buildings.find(b => b.kind === 'house')!.level = 12
+    return state
+  }
+
+  it('evita recoger el trigo que no se podrá usar y mantiene la venta automática disponible', () => {
+    const state = withTrade(market(capital()), { autoSell: true })
+    state.stock.wheat = storageCaps(state).wheat
+    const plan = economy(state)
+    expect(plan.wheatPotential).toBeGreaterThan(plan.gross.wheat)
+    expect(plan.wheatForMarket).toBe(sellRoom(initialTrade(), 'wheat'))
+    expect(plan.gross.wheat - plan.wheatForMarket).toBeGreaterThanOrEqual(Math.ceil(plan.grain * 2 / 3))
+    const report = advanceYear(state).journal.at(-1)!
+    expect(report.gross.wheat).toBe(plan.gross.wheat)
+    expect(report.wasted.wheat).toBe(0)
+    expect(report.chronicle?.some(item => item.text.includes('Venta automática'))).toBe(true)
+  })
+
+  it('en una cosecha corta se recoge todo el trigo incluso con el granero lleno', () => {
+    const state = capital()
+    state.buildings.find(b => b.kind === 'farm')!.level = 1
+    state.stock.wheat = storageCaps(state).wheat
+    const plan = economy(state)
+    expect(plan.wheatPotential).toBeLessThan(plan.grain)
+    expect(plan.gross.wheat).toBe(plan.wheatPotential)
+  })
+
+  it('un granero lleno libera espacio sin frenar el crecimiento ni desperdiciar la reserva', () => {
+    const state = capital()
+    state.stock.wheat = storageCaps(state).wheat
+    const plan = economy(state)
+    expect(plan.gross.wheat).toBeLessThan(plan.grain)
+    expect(plan.gross.wheat).toBeGreaterThanOrEqual(Math.ceil(plan.grain * 2 / 3))
+    const next = advanceYear(state)
+    expect(next.people).toBeGreaterThan(state.people)
+    expect(next.stock.wheat).toBe(plan.caps.wheat + plan.gross.wheat - plan.grain)
+    expect(next.journal.at(-1)?.wasted.wheat).toBe(0)
+  })
+})

@@ -59,6 +59,16 @@ describe('misiones del Senado realistas', () => {
     expect(warn.chronicle.some(c => /Queda un año/.test(c.text) && c.tone === 'bad')).toBe(true)
     expect(warn.slice.mission).toBeDefined()
   })
+  it('retira una misión inviable sin perder influencia ni registrar un fracaso', () => {
+    const initial = { ...startSenate(-420, 1), nextMission: -420 }
+    const offered = resolveSenateYear(ctxAt(-420), initial, facts({ canDo: goal => goal.kind === 'build' }))
+    const withdrawn = resolveSenateYear(ctxAt(-419), offered.slice, facts({ canContinue: () => false }))
+    expect(withdrawn.slice.mission).toBeUndefined()
+    const ordinary = resolveSenateYear(ctxAt(-419), offered.slice, facts())
+    expect(withdrawn.slice.influence).toBe(ordinary.slice.influence)
+    expect(withdrawn.slice.failed).toEqual(offered.slice.failed)
+    expect(withdrawn.chronicle.some(c => c.text.includes('Sin penalización'))).toBe(true)
+  })
 })
 
 describe('Academia: investigación por fecha', () => {

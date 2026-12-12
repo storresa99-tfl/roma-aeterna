@@ -15,7 +15,7 @@ export function column(k: Kit, x: number, y: number, z: number, r: number, h: nu
 /** Window on a wall whose outward face looks along +z of the current frame. */
 export function window(k: Kit, x: number, y: number, z: number, ry: number, w: number, h: number, shutter: number) {
   k.at(x, y, z, ry, () => {
-    k.box(0, 0, 0.01, w, h, 0.05, dark, { ao: 0 })
+    k.box(0, 0, 0.01, w, h, 0.05, dark, { ao: 0, mat: 'window' })
     k.box(0, -0.03, 0.04, w + 0.14, 0.05, 0.1, 0xb9b09c, { mat: 'stone', ao: 0 })
     for (const s of [-1, 1]) k.at(s * w / 2, 0, 0.05, s * 0.85, () => k.box(-s * w * 0.24, 0, 0, w * 0.48, h, 0.035, shutter, { ao: 0.05 }))
   })

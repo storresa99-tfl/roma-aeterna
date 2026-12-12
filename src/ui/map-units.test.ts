@@ -146,7 +146,7 @@ describe('ficha del mapa: coherencia de textos y tamaños', () => {
   it('la fuerza de la región lleva etiqueta y unidad (no solo «1750–2350»)', () => {
     const sheet = regionSheet(dataOf(scenario()), 'samnium')
     expect(sheet).toContain('Defensa')
-    expect(sheet).toMatch(/<small>soldados<\/small>/)
+    expect(sheet).toMatch(/<small>puntos de fuerza<\/small>/)
     expect(regionSheet(dataOf(scenario()), 'sabina')).toContain('Estado')
   })
   it('la capa militar usa un color propio, distinto del rojo de Roma y del de guerra', () => {

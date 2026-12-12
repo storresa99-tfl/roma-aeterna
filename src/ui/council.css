@@ -1,0 +1,7 @@
+.council { overflow-wrap: anywhere; padding: 8px 0; }
+.council button, .council summary, .council-link { min-height: 44px; margin-block: 3px; white-space: normal; max-width: 100%; }
+.council summary { padding: 12px 4px; cursor: pointer; font-weight: 700; }
+.council details, details.council { border-top: 1px solid #aa817944; }
+.council button { width: 100%; }
+.council-link { width: 100%; }
+

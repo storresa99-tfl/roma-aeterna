@@ -24,11 +24,11 @@ export const roundNames = (naval: boolean) => naval ? navalPhases : phases
 export const roundOrderNames = (naval: boolean) => naval ? navalNames : landNames
 /** Una línea por orden: qué hace y a qué postura enemiga contrarresta. */
 const landHints: Record<RoundOrder, string> = {
-  hold: 'Aguanta el choque. Contrarresta la carga enemiga.',
-  charge: 'Golpe de frente y persecución. Flojo si el enemigo también carga; mal con lluvia, calor o viento.',
-  flank: 'Rodea al enemigo. Contrarresta la falange cerrada; mal con niebla, bosque o montaña.',
-  reserve: 'Tropas de refresco al choque. Contrarresta la emboscada.',
-  withdraw: 'Abandona el campo sin combatir: pierdes fuerza, no hay batalla.',
+  hold: 'Frena la carga; rinde más con infantería o en terreno accidentado.',
+  charge: 'Rinde con caballería en campo abierto y al perseguir. La lluvia y el calor la frenan.',
+  flank: 'Abre una falange cerrada. La caballería ayuda; la niebla y el bosque dificultan el rodeo.',
+  reserve: 'Contiene la emboscada. Los triarios mejoran la reserva; útil después de maniobrar.',
+  withdraw: 'Termina el combate antes del choque. El enemigo conserva la plaza.',
 }
 const navalHints: Record<RoundOrder, string> = {
   hold: 'Mantiene la formación. Contrarresta una flota que acelera.',
@@ -39,7 +39,7 @@ const navalHints: Record<RoundOrder, string> = {
 }
 export const roundOrderHints = (naval: boolean) => naval ? navalHints : landHints
 
-const counters: Record<Stance, RoundOrder> = { charge: 'hold', ambush: 'reserve', phalanx: 'flank' }
+export const counters: Readonly<Record<Stance, RoundOrder>> = { charge: 'hold', ambush: 'reserve', phalanx: 'flank' }
 const responses: Record<Stance, readonly Stance[]> = {
   charge: ['charge', 'phalanx', 'ambush'], ambush: ['ambush', 'charge', 'phalanx'], phalanx: ['phalanx', 'ambush', 'charge'],
 }
@@ -52,15 +52,28 @@ const heroMoves: Record<string, GeneralMove> = {
 export const generalMove = (id?: string) => id ? heroMoves[id] : undefined
 export type Round = { order: RoundOrder; response: Stance; value: number; loss: number; text: string; talent?: string }
 
-export function playRound(initial: Stance, at: number, order: RoundOrder, naval: boolean, terrain: Terrain, weather: Weather, talent?: GeneralMove): Round {
+export type RoundProfile = { cavalry: number; infantry: number; reserve: number; defense: number; general: number }
+export function playRound(initial: Stance, at: number, order: RoundOrder, naval: boolean, terrain: Terrain, weather: Weather, talent?: GeneralMove, profile?: RoundProfile): Round {
   const response = responses[initial][at] ?? initial
   const prepared = counters[response] === order
   const hazard = (weather === 'fog' && order === 'flank') ||
     ((weather === 'rain' || weather === 'heat' || weather === 'wind') && order === 'charge') ||
     ((terrain === 'mountain' || terrain === 'forest') && order === 'flank')
   const solid = order === 'hold' || order === 'reserve'
-  const value = order === 'withdraw' ? 0.9 : 1 + (prepared ? 0.12 : response === 'charge' && !solid ? -0.07 : 0) -
-    (hazard ? 0.06 : 0) + (talent ? 0.14 : 0)
+  const open = terrain === 'plain' || terrain === 'desert'
+  const rugged = terrain === 'hills' || terrain === 'mountain' || terrain === 'forest'
+  const mounted = profile?.cavalry ?? 0
+  const foot = profile?.infantry ?? 0
+  const command = Math.min(0.035, (profile?.general ?? 0) * 0.002)
+  const role = {
+    hold: naval ? 0 : (rugged ? 0.035 : 0) + foot * 0.028 + (profile?.defense ?? 0) * 0.025,
+    charge: naval ? at === 1 ? 0.045 : 0 : (open ? mounted * 0.14 : mounted * 0.06) + (at === 2 ? 0.055 : 0),
+    flank: naval ? at === 0 && weather !== 'fog' ? 0.035 : 0 : mounted * 0.09 + command + (at === 0 ? 0.025 : 0),
+    reserve: (at === 0 ? -0.035 : 0.018) + (naval ? 0 : (profile?.reserve ?? 0) * 0.11) + command,
+    withdraw: 0,
+  }[order]
+  const value = order === 'withdraw' ? 0.9 : 1 + (prepared ? 0.13 : response === 'charge' && !solid ? -0.07 : 0) -
+    (hazard ? 0.10 : 0) + role + (talent ? 0.14 : 0)
   const loss = solid ? 0.94 : order === 'charge' && hazard ? 1.12 : 1
   const names = roundOrderNames(naval)
   const enemy = naval ? navalResponses : landResponses

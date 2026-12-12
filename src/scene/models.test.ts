@@ -2,7 +2,7 @@ import * as T from 'three'
 import { describe, expect, it } from 'vitest'
 import { buildings, type BuildingKind } from '../data/buildings'
 import type { Building } from '../game/types'
-import { modelTriangles } from './models'
+import { model, modelGrowth, modelTriangles } from './models'
 import type { EraId } from './models/palette'
 import { monumentTriangles, monuments } from './monuments'
 import { rampartPiece } from './models/rampart'
@@ -16,7 +16,7 @@ describe('building models by era', () => {
   // In the Late Empire (era 6) it gains a second basilica and honorific columns (~4.3k): a single building, so the cap is raised for it only.
   it('stay within the triangle budget for every kind, era and level', () => {
     const over: string[] = []
-    for (const kind of kinds) for (const era of eras) for (const level of [0, 1, 10, 20]) for (const variant of [0, 1, 2] as const) {
+    for (const kind of kinds) for (const era of eras) for (const level of [0, 1, 5, 6, 10, 11, 15, 16, 20, 21, 25]) for (const variant of [0, 1, 2] as const) {
       if (kind === 'wall' && level > 0) continue // the wall is drawn by wall-ring.ts
       const n = modelTriangles(site(kind, level, variant), era)
       if (n > (kind === 'forum' ? (era >= 6 ? 4500 : 3400) : 3000)) over.push(`${kind} era ${era} level ${level} v${variant}: ${n}`)
@@ -43,6 +43,16 @@ describe('building models by era', () => {
       const height = (era: EraId) => new T.Box3().setFromObject(rampartPiece(name, era, 1).group).max.y
       expect(height(5), name).toBeGreaterThan(height(4))
       expect(height(6), name).toBeGreaterThan(height(5))
+    }
+  })
+  it('encadena 25 alturas distintas y mantiene la huella dentro del crecimiento previsto', () => {
+    const heights = Array.from({ length: 25 }, (_, i) => modelGrowth(i + 1)[1])
+    expect(heights.every((height, i) => i === 0 || height > heights[i - 1])).toBe(true)
+    for (const kind of kinds.filter(kind => kind !== 'wall')) {
+      const current = model(site(kind, 25), 6)
+      const [width, height] = modelGrowth(25)
+      expect(current.scale).toMatchObject({ x: width, y: height, z: width })
+      expect(width).toBeLessThan(1.09)
     }
   })
   it('every landmark stays within the budget', () => {

@@ -19,6 +19,7 @@ export type Facts = {
   stability?: number
   /** ¿Es realista encargar esta misión ahora (ejército, alcance, pactos)? Sin él, toda misión vale. */
   canDo?: (goal: MissionGoal) => boolean
+  canContinue?: (goal: MissionGoal, deadline: number) => boolean
 }
 export type ActiveMission = { id: string; since: number; deadline: number; goal: MissionGoal }
 export type RivalState = { id: string; power: number; status: 'active' | 'allied' | 'away' | 'gone'; until?: number; lastAction: number }
@@ -291,6 +292,10 @@ function missionStep(s: SenateState, ctx: YearContext, f: Facts, chronicle: Chro
       nextMission: ctx.year + between(senateRules.missionEvery, ctx.roll) }
     glory = def.reward.glory; coins = def.reward.coins; influence = def.reward.influence
     chronicle.push({ text: tx.missionDone(m.goal, def.reward), tone: 'good' })
+    signals.push('senate')
+  } else if (m && f.canContinue?.(m.goal, m.deadline) === false) {
+    slice = { ...slice, mission: undefined, nextMission: ctx.year + between(senateRules.missionEvery, ctx.roll) }
+    chronicle.push({ text: tx.missionWithdrawn(m.goal), tone: 'neutral' })
     signals.push('senate')
   } else if (m && ctx.year >= m.deadline) {
     const def = missions.find(x => x.id === m.id)!

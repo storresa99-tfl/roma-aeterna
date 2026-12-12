@@ -19,10 +19,24 @@ const stock = (value: unknown, signed = false) => object(value) &&
   resources.every(r => int(value[r], signed ? -Number.MAX_SAFE_INTEGER : 0))
 const buildingKind = (value: unknown) => typeof value === 'string' && Object.hasOwn(buildings, value)
 
-/** Guardado interno: JSON compacto (sin sangrías; en la época 6 pasa de 1,4 MB a menos de la mitad). */
-export const encode = (state: State) => JSON.stringify({ version, state })
-/** Exportación para el jugador: la misma partida, con sangrías para poder leerla. `decode` admite ambas. */
-export const encodePretty = (state: State) => JSON.stringify({ version, state }, null, 2)
+// Se conserva la serie completa (población, ingresos, gastos, avisos e hitos).
+// Las noticias recientes siguen íntegras. Las antiguas ya tienen un resumen numérico
+// por año en el diario. No se toca la partida viva ni la memoria de las decisiones.
+export const detailedYears = 32
+function snapshot(state: State) {
+  const cutoff = state.journal.length - detailedYears
+  if (cutoff <= 0) return { version, state }
+  const journal = state.journal.map((entry,i) => {
+    if (i >= cutoff || (!entry.news && !entry.chronicle)) return entry
+    const copy = { ...entry }
+    delete copy.news
+    delete copy.chronicle
+    return copy
+  })
+  return { version, state: { ...state, journal } }
+}
+export const encode = (state: State) => JSON.stringify(snapshot(state))
+export const encodePretty = (state: State) => JSON.stringify(snapshot(state), null, 2)
 
 function report(value: unknown) {
   return object(value) && year(value.year) && stock(value.gross) && stock(value.delta, true) &&
@@ -119,6 +133,9 @@ export function decode(text: string): State {
     state.works.filter(w => w.waiting).length > rules.workQueueLimit ||
     state.buildings.some(b => b.level === 0 && !state.works.some(w => w.building === b.id)) ||
     resources.some(r => state.stock[r] > storageCaps(state)[r])) throw new GameError('invalidSave')
+  // Las primeras pruebas v5 del Consejo no guardaban los repartos ni las entregas.
+  const strategy = state.systems.strategy
+  if (object(strategy)) state.systems.strategy = { reserve: 0, saveGrain: true, delivered: [], ...strategy }
   const full = initSystems(state)
   if (!validateSystems(full)) throw new GameError('invalidSave')
   // Un solo edificio por tipo: las copias de partidas anteriores se funden en una (equivalente en capacidad).

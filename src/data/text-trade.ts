@@ -41,6 +41,8 @@ export const regionNames = Object.fromEntries(regionIds.map(id => [id, regionNam
 export const regionLabel = (id: RegionId) => regionName(id)
 
 export const tradeErrors = {
+  tradeRights: 'Negocia derechos comerciales para abrir una ruta con esta potencia.',
+  embargo: 'La guerra suspende el comercio con esta región.',
   amount: 'La cantidad no es válida.', coins: 'No hay denarios suficientes.', goods: 'No hay existencias suficientes.',
   shortage: 'El edicto de precios máximos ha vaciado los puestos: no queda género.',
   noMarket: 'Necesitas un Mercado.', noPort: 'Necesitas un Puerto.', unreachable: 'Ese destino no es alcanzable.',

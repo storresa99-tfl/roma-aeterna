@@ -6,7 +6,7 @@ import { activeTechs, researchSlots, techCost, type ResearchState } from '../gam
 import { globalMods } from '../systems/registry'
 import { researchInputs, yearlyResearchPoints } from '../systems/research'
 import type { State } from '../game/types'
-import { btn, stockString } from './format'
+import { btn, num, stockString } from './format'
 import { icon } from './icons'
 
 /** Resumen de lo que hay en marcha: obras, reclutamiento e investigación, cada uno con los años que faltan para el primero que termina. */
@@ -29,7 +29,7 @@ const queueGlyph = (kind: QueueLine['kind']) => kind === 'works' ? icon('builder
 export function queueBar(state: State) {
   const lines = queueLines(state)
   if (!lines.length) return ''
-  const text = (l: QueueLine) => `${l.label}${l.count > 1 ? ` ${l.count}` : ''}${l.years === undefined ? '' : ` · ${t.turns(l.years)}`}`
+  const text = (l: QueueLine) => `${l.label}${l.count > 1 ? ` ${num(l.count)}` : ''}${l.years === undefined ? '' : ` · ${t.turns(l.years)}`}`
   return btn(lines.map(l => `<span class="queue-item" data-queue="${l.kind}">${queueGlyph(l.kind)}<span>${text(l)}</span></span>`).join(''),
     'queues', '', 'queue-bar-button')
 }
@@ -66,7 +66,7 @@ export function queuesPanel(state: State) {
     }).join('') : '<p>No hay obras en cola.</p>'}
     <h3>Reclutamiento · ${army.queue.length}</h3>
     ${army.queue.length ? trainingSchedule(army.queue).map(order => `<article class="card">
-      <h4>${buildingText[order.site][0]} · ${order.count} × ${unitText[order.unit]?.[0] ?? 'Unidad'}</h4>
+      <h4>${buildingText[order.site][0]} · ${num(order.count)} × ${unitText[order.unit]?.[0] ?? 'Unidad'}</h4>
       <p>${order.wait ? 'En espera' : 'En instrucción'} · ${t.turns(order.eta)}</p>
       <div class="costs">${order.paid ? stockString(order.paid) : 'Coste abonado'}</div></article>`).join('')
       : '<p>No hay lotes en cola.</p>'}
@@ -78,5 +78,5 @@ function researchSection(state: State) {
   const slice = state.systems.research as ResearchState | undefined
   const eta = researchEta(state)
   if (!slice?.queue.length || !eta) return ''
-  return `<h3>Investigación · ${slice.queue.length}</h3><article class="card"><p>${eta.years === undefined ? 'Sin puntos de investigación: necesitas una Academia.' : `La primera termina en ${t.turns(eta.years)}.`}</p></article>`
+  return `<h3>Investigación · ${num(slice.queue.length)}</h3><article class="card"><p>${eta.years === undefined ? 'Sin puntos de investigación: necesitas una Academia.' : `La primera termina en ${t.turns(eta.years)}.`}</p></article>`
 }

@@ -40,7 +40,7 @@ describe('escala de las invasiones', () => {
   })
 })
 
-describe('«Avanzar ▸▸» que se para al poder actuar', () => {
+describe('Cadencia interna del simulador al poder actuar', () => {
   it('pide la pausa solo cuando antes no se podía construir y ahora sí', () => {
     let state = startGame(3)
     expect(workAvailable(state)).toBe(true)

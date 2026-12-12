@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import '../systems'
-import { buildings, type BuildingKind } from '../data/buildings'
+import { buildings, levelUnits, type BuildingKind } from '../data/buildings'
 import { rules } from '../data/rules'
+import { districts } from '../data/districts'
 import { buildingPanel } from '../ui/panels'
 import { catalog } from '../ui/panels'
 import { dispatch, forumLevel, gate, requirements, startGame, storageCaps, workError } from './city'
@@ -143,5 +144,42 @@ describe('ficha del edificio: una sola vista, sin pestañas', () => {
     const state = rich()
     const html = buildingPanel(state, state.buildings.find(b => b.kind === 'forum')!.id, false)
     expect(html).toContain('data-action="catalog"')
+  })
+})
+
+describe('progresión sin bloqueos circulares', () => {
+  it('levanta la cantera con cero piedra y conserva la salida al cargar', () => {
+    const state = rich()
+    state.stock.stone = 0
+    const order = dispatch(state, { kind: 'build', building: 'quarry' })
+    expect(order.works.at(-1)?.paid?.stone).toBe(0)
+    expect(decode(encode(order)).works).toEqual(order.works)
+  })
+
+  it('puede alcanzar los 25 niveles y todo el catálogo a lo largo de la campaña', () => {
+    const state = startGame(10)
+    const kinds = Object.keys(buildings) as BuildingKind[]
+    for (const year of [-753, -509, -264, -133, -27, 235, 284, 476]) {
+      state.year = year
+      let action: Parameters<typeof dispatch>[1] | undefined
+      do {
+        const house = state.buildings.find(b => b.kind === 'house')!
+        state.people = Math.round(buildings.house.housing! * levelUnits('house', house.level))
+        state.districts = districts.filter(d => d.population <= state.people).map(d => d.id)
+        state.stock = storageCaps(state)
+        const candidate = hqEntries(state).find(entry => entry.status === 'ready')
+        action = candidate?.action === 'build' && candidate.kind !== 'forum' ? { kind: 'build', building: candidate.kind }
+          : candidate?.target ? { kind: 'upgrade', id: candidate.target.id } : undefined
+        if (action) {
+          const advanced = dispatch(state, action)
+          for (const b of advanced.buildings) {
+            const work = advanced.works.find(w => w.building === b.id)
+            if (work) b.level = work.target
+          }
+          Object.assign(state, advanced, { works: [] })
+        }
+      } while (action)
+    }
+    for (const kind of kinds) expect(state.buildings.find(b => b.kind === kind)?.level, kind).toBe(25)
   })
 })

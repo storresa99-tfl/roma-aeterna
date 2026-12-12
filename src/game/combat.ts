@@ -56,6 +56,7 @@ export type BattleResult = {
 }
 export type BattleSetup = {
   /** Fuerza enemiga estimada [mín, máx]: la misma cifra que muestran las noticias, la amenaza y la ficha de región. */
+  estimateError?: number
   estimate?: readonly [number, number]
   armyId: string
   enemyName: string

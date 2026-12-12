@@ -21,9 +21,9 @@ export function resourceButton(r: Resource, amount: number, change: number | und
 }
 export function resourcesHtml(state: State, change: Delta) {
   const score = Math.round(morale(state).score)
-  const label = `${t.happiness}: ${score} %`
+  const label = `${t.happiness}: ${num(score)} %`
   return resources.map(r => resourceButton(r, state.stock[r], change?.[r])).join('') +
-    `<button type="button" class="resource" data-action="metric" data-value="happiness" title="${label}" aria-label="${label}">${icon('happy')}<span><strong>${score}%</strong></span></button>`
+    `<button type="button" class="resource" data-action="metric" data-value="happiness" title="${label}" aria-label="${label}">${icon('happy')}<span><strong>${num(score)}%</strong></span></button>`
 }
 export const calendarHtml = (state: State) =>
   btn(`<strong>${t.monthless(state.year)}</strong><small>${eraText[eraOf(state.year)]}</small>`, 'metric', 'year', 'calendar-button', 'time')

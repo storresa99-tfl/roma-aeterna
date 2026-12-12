@@ -1,3 +1,4 @@
+import { num } from './numbers'
 // Textos en castellano del mapa, las potencias, los esdeveniments y el final. Solo texto: sin lógica de juego.
 // Fechas históricas solo las de DISSENY §20. Lo legendario va marcado «según la tradición». Sin citas inventadas.
 import type { ModKey, RegionId, Stance, Terrain, GoodId } from '../game/contracts'
@@ -44,13 +45,14 @@ export const wt = {
     info: 'Ver detalles', close: 'Cerrar', yours: 'Tuya', sea: 'por mar', land: 'por tierra', tendency: 'Tendencia', stance: 'Postura probable',
     unknown: 'Sin noticias', zoomIn: 'Acercar', zoomOut: 'Alejar', center: 'Centrar en Roma', ariaMap: 'Mapa estilizado del Mediterráneo',
     perYear: 'al año', yearRange: (a: number, b: number) => `${a}–${b}`, hostile: 'Ejército enemigo', garrison: 'Fuerza propia',
-    estimate: (lo: number, hi: number) => (lo === hi ? `${lo}` : `${lo}–${hi}`), noArmies: 'Sin ejércitos a la vista',
+    estimate: (lo: number, hi: number) => (lo === hi ? `${num(lo)}` : `${num(lo)}–${num(hi)}`), noArmies: 'Sin ejércitos a la vista',
     sieging: 'asedia', marching: 'en marcha hacia', idle: 'acampado',
   },
   // Mensajes de la IA
   ai: {
     warn: (faction: string, region: string) => `${faction} ${agree(faction, 've', 'ven')} con malos ojos tu flota en ${region}.`,
-    depart: (faction: string, target: string, lo: number, hi: number) => `${faction} ${agree(faction, 'envía', 'envían')} un ejército de fuerza estimada ${lo === hi ? lo : `${lo}–${hi}`} contra ${target}.`,
+    depart: (faction: string, target: string, lo: number, hi: number) => `${faction} ${agree(faction, 'envía', 'envían')} un ejército de fuerza estimada ${lo === hi ? num(lo) : `${num(lo)}–${num(hi)}`} puntos contra ${target}.`,
+    withdrawTruce: (faction: string) => `${faction} ${agree(faction, 'retira', 'retiran')} su ejército por el pacto vigente.`,
     arrive: (faction: string, target: string) => `El ejército de ${faction} llega a ${target}. Si no actúas, la plaza caerá.`,
     lost: (faction: string, region: string) => `${faction} ${agree(faction, 'toma', 'toman')} ${region}.`,
     weary: (happiness: number) => `El pueblo está cansado de tantas campañas: la felicidad baja ${Math.abs(happiness)}. Descansa unos años.`,
@@ -199,12 +201,12 @@ export const eventText: Record<string, EventCopy> = {
   'gallic-empire': { title: 'Imperio galo (260–274 d. C.)', text: 'Galia, Britania e Hispania se separan bajo un gobernante propio. El Imperio queda partido.',
     adapt: 'Galia ya es tuya: ningún usurpador puede alzar un imperio allí.',
     options: { reconquer: ['Reconquistar las Galias', 'Un ejército galo sale a tu encuentro.'], tolerate: ['Tolerar el imperio galo', 'Pierdes ingresos de impuestos mientras dure.'] } },
-  palmyra: { title: 'Imperio de Palmira (270–273 d. C.)', text: 'Palmira, independiente de hecho desde 267/270, se extiende por Oriente y reta al poder romano.',
+  palmyra: { title: 'Expansión de Palmira (270 d. C.)', text: 'Palmira, independiente de hecho desde 267/270, se extiende por Oriente y reta al poder romano.',
     adapt: 'Siria ya es tuya: Palmira no puede levantarse.',
     options: { march: ['Marchar contra Palmira', 'Una campaña dura en el desierto.'], tolerate: ['Tolerarla de momento', 'Pierdes algo de recaudación.'] } },
   'aurelian-walls': { title: 'Las murallas aurelianas (271 d. C.)', text: 'Ante la amenaza de las invasiones, se levanta una nueva muralla alrededor de Roma.',
     options: { build: ['Construir las murallas', 'Cuesta mucha piedra, pero la defensa de la ciudad mejora durante siglos.'], skip: ['No construirlas', 'Ahorras; la ciudad queda abierta.'] } },
-  'palmyra-end': { title: 'Fin del imperio de Palmira (273 d. C.)', text: 'Roma recupera el control de Oriente y el imperio de Palmira se desvanece.' },
+  'palmyra-end': { title: 'Última revuelta de Palmira (273 d. C.)', text: 'Tras la derrota de Zenobia, Roma sofoca otra revuelta en Palmira.' },
   'gallic-empire-end': { title: 'Fin del Imperio galo (274 d. C.)', text: 'El Imperio galo vuelve al control romano tras catorce años de separación.' },
   // Época 7
   tetrarchy: { title: 'La tetrarquía (293 d. C.)', text: 'Dioclecio reparte el gobierno entre cuatro gobernantes para defender mejor el Imperio.',
@@ -310,7 +312,7 @@ export const worldUi = {
   threat: {
     title: 'Ejército enemigo', kicker: 'Plaza asediada',
     text: (faction: string, region: string, lo: number, hi: number, men?: number) =>
-      `El ejército de ${faction}, de fuerza estimada ${lo === hi ? lo : `${lo}–${hi}`}${men ? ` (unos ${men} soldados)` : ''}, asedia ${region}.`,
+      `El ejército de ${faction}, de fuerza estimada ${lo === hi ? num(lo) : `${num(lo)}–${num(hi)}`}${men ? ` (unos ${men} soldados)` : ''}, asedia ${region}.`,
     auto: 'Si no actúas, tu guarnición resistirá por su cuenta y el resultado quedará en manos del azar.',
     defend: 'Defender la plaza', ignore: 'Dejar que se resuelva solo',
   },

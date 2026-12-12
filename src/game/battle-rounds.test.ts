@@ -33,3 +33,19 @@ describe('órdenes del combate', () => {
     expect(orders).toContain('withdraw')
   })
 })
+
+it('las tres posturas admiten contrarrestos distintos y el clima y la composición alteran la elección', () => {
+  const tactical = ['hold', 'charge', 'flank', 'reserve'] as const
+  const best = (stance: 'charge' | 'phalanx' | 'ambush') => tactical
+    .map(order => playRound(stance, 0, order, false, 'plain', 'clear'))
+    .sort((a, b) => b.value - a.value)[0].order
+  expect(['charge', 'phalanx', 'ambush'].map(stance => best(stance as Parameters<typeof best>[0]))).toEqual(['hold', 'flank', 'reserve'])
+  const mounted = { cavalry: 0.8, infantry: 0.2, reserve: 0, defense: 0.3, general: 12 }
+  const infantry = { ...mounted, cavalry: 0, infantry: 1, reserve: 0.6 }
+  const charge = (weather: 'clear' | 'rain', profile = mounted) =>
+    playRound('charge', 2, 'charge', false, 'plain', weather, undefined, profile).value
+  expect(charge('clear')).toBeGreaterThan(charge('rain'))
+  expect(charge('clear')).toBeGreaterThan(charge('clear', infantry))
+  expect(playRound('phalanx', 1, 'reserve', false, 'plain', 'clear', undefined, infantry).value)
+    .toBeGreaterThan(playRound('phalanx', 1, 'reserve', false, 'plain', 'clear', undefined, mounted).value)
+})

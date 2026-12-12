@@ -1,0 +1,15 @@
+# Referència de jugabilitat per a diplomàcia, comerç i mapa
+
+La revisió adopta quatre idees del Rome: Total War original. Les negociacions permeten combinar clàusules. Els pactes obren opcions sobre el mapa. Les rutes connecten la política exterior amb el tresor. La presa d’una plaça comporta una decisió amb un resultat immediat i un cost posterior. La interfície, l’art, les regles anuals i les set sortides de Roma Aeterna continuen essent els del projecte. [Manual de Rome: Total War, «Conquering Settlements» i «How to Use Diplomats»](https://shared.fastly.steamstatic.com/store_item_assets/steam/apps/4760/manuals/manual_en.pdf#page=39) · [Guia contemporània de diplomàcia, apèndix B](https://totalwar.org/Downloads/RTW/RTWDiplomacy.pdf#page=42)
+
+| Àmbit | Com funciona a Roma Aeterna |
+| --- | --- |
+| Negociació | Tria la pau, l’aliança, el vasallatge, un tribut o un intercanvi. Afegeix drets comercials, pas militar, informació cartogràfica, un pagament únic o cessions de regions segons el context. Pots oferir denaris o demanar-los i veure com canvia la probabilitat abans de presentar el paquet. Un rebuig deixa tots els termes sense efecte. |
+| Diplomàcia | El dossier mostra el caràcter, l’estima, la Fides, la relació, la vigència de les clàusules i els territoris coneguts. L’exèrcit pot travessar o acampar en una regió amb permís de pas i manté el contacte d’abastiment si conserva un corredor fins a territori romà. El permís és terrestre. |
+| Comerç | Una ruta nova amb una potència coneguda requereix acord comercial, aliança o clientelisme. Els drets acordats redueixen els aranzels a la meitat i protegeixen la ruta. Una guerra suspèn les trameses sense esborrar-les. Les rutes antigues poden mantenir-se sense drets mentre hi hagi pau. |
+| Mapa | La fitxa ofereix relació política, força estimada, veïns coneguts, comerç i accés al dossier o a la configuració de rutes. La informació pactada descobreix regions, amb força estimada i sense revelar plans enemics. |
+| Conquestes | Després d’una victòria, la fitxa agrupa les opcions entre ocupar i retirar-se i anticipa botí, lleialtat, guarnició, cost anual o tregua. El vasallatge de tota una potència és una negociació pròpia. La sortida Reino cliente després d’una presa és local. |
+
+Els terminis de 20 anys per als drets comercials i 10 per al pas militar són valors de joc. La guerra acaba ambdós permisos. El format v5 incorpora aquests dos camps opcionals. Carregar una partida que no els porta és equivalent a començar sense aquests permisos. Els territoris revelats fan servir la llista d’exploració v5 que ja existia.
+
+El paquet pot incloure una regió de cada part. Les dues han de ser conegudes, estar sota control directe i quedar lliures de tropes desplegades i disputes pendents. Roma queda fora de la llista. Quan es tanca l’acord, el mapa aplica les dues cessions i l’informe enllaça amb la regió rebuda o, si només n’has cedit una, amb la regió cedida. Les fronteres es desen amb els camps habituals del format v5.

@@ -1,3 +1,4 @@
+import { num } from '../data/numbers'
 // Novedades del año: lista estructurada de lo que ha pasado (estilo avisos de fin de turno).
 // Se guarda en `YearReport.news` (opcional: las partidas antiguas no la traen) y la pinta src/ui/news.ts.
 import { buildingText, districtText, resourceText } from '../data/text'
@@ -74,6 +75,7 @@ const bySource: Record<string, { kind: NewsKind; icon: string; page?: string; go
   research: { kind: 'research', icon: 'research', page: 'academy' },
   trade: { kind: 'trade', icon: 'trade', page: 'trade' },
   subjects: { kind: 'province', icon: 'provinces', page: 'provinces' },
+  strategy: { kind: 'diplomacy', icon: 'campaign', page: 'council' },
   campaign: { kind: 'era', icon: 'campaign', page: 'campaign' },
 }
 
@@ -119,7 +121,7 @@ export type YearFacts = {
 }
 
 const buildingName = (kind: BuildingKind) => (buildingText as Record<string, readonly string[]>)[kind]?.[0] ?? kind
-const fmt = (n: number) => new Intl.NumberFormat('es-ES').format(n)
+
 
 export function yearNews(f: YearFacts): NewsItem[] {
   const out: NewsItem[] = []
@@ -133,14 +135,14 @@ export function yearNews(f: YearFacts): NewsItem[] {
     out.push({ kind: 'revolt', icon: 'alert', tone: 'bad', title: 'Revuelta en la ciudad', detail: 'El pueblo exige una respuesta.', action: { page: 'revolt' } })
   if (f.foodDeficit)
     out.push({ kind: 'hunger', icon: 'wheat', tone: 'bad', title: 'Hambre en la ciudad',
-      detail: f.unmetWheat > 0 ? `Faltan ${fmt(f.unmetWheat)} de trigo.` : 'No hay trigo para todos.', action: { page: 'metric', value: 'wheat' } })
+      detail: f.unmetWheat > 0 ? `Faltan ${num(f.unmetWheat)} de trigo.` : 'No hay trigo para todos.', action: { page: 'metric', value: 'wheat' } })
   for (const s of f.stops) {
     if (s.kind === 'zero' && !(s.resource === 'wheat' && f.foodDeficit))
       out.push({ kind: 'storage', icon: s.resource, tone: 'bad', title: `Sin ${resourceText[s.resource].toLowerCase()}`,
         detail: 'Las reservas se han agotado.', action: { page: 'metric', value: s.resource } })
     if (s.kind === 'full')
       out.push({ kind: 'storage', icon: s.resource, tone: 'bad', title: `Almacén lleno: ${resourceText[s.resource].toLowerCase()}`,
-        detail: `${f.wasted[s.resource] > 0 ? `Se pierden ${fmt(f.wasted[s.resource])}. ` : ''}${
+        detail: `${f.wasted[s.resource] > 0 ? `Se pierden ${num(f.wasted[s.resource])}. ` : ''}${
           s.resource === 'wheat' ? f.granaryId ? 'Mejorar el Granero' : 'Construir un Granero' : 'Ampliar el almacén en el Foro'}. También puedes vender el excedente.`,
         action: (s.resource === 'wheat' ? f.granaryId : f.forumId) !== undefined
           ? { page: 'building', value: String(s.resource === 'wheat' ? f.granaryId : f.forumId) }
@@ -150,12 +152,12 @@ export function yearNews(f: YearFacts): NewsItem[] {
   const before = f.populationAfter - change
   if (!f.foodDeficit) {
     if (change >= Math.max(5, Math.round(before * 0.04)))
-      out.push({ kind: 'population', icon: 'people', tone: 'good', title: 'Crece la población', detail: `+${fmt(change)} habitantes (${fmt(f.populationAfter)} en total).`, action: { page: 'metric', value: 'population' } })
+      out.push({ kind: 'population', icon: 'people', tone: 'good', title: 'Crece la población', detail: `+${num(change)} habitantes (${num(f.populationAfter)} en total).`, action: { page: 'metric', value: 'population' } })
     else if (f.populationAfter >= f.housing && f.housing > 0)
       out.push({ kind: 'population', icon: 'house', tone: 'neutral', title: 'Faltan casas', detail: 'La ciudad no admite más vecinos sin nuevas viviendas.', action: { page: 'catalog' } })
   }
   if (change <= -Math.max(3, Math.round(before * 0.02)))
-    out.push({ kind: 'population', icon: 'people', tone: 'bad', title: 'Baja la población', detail: `${fmt(change)} habitantes (${fmt(f.populationAfter)} en total).`, action: { page: 'metric', value: 'population' } })
+    out.push({ kind: 'population', icon: 'people', tone: 'bad', title: 'Baja la población', detail: `${num(change)} habitantes (${num(f.populationAfter)} en total).`, action: { page: 'metric', value: 'population' } })
   if (!f.stops.some(s => s.kind === 'revolt')) {
     if (f.plebs < rules.revoltThreshold + 15)
       out.push({ kind: 'happiness', icon: 'alert', tone: 'bad', title: 'Riesgo de revuelta', detail: 'La plebe está muy descontenta. Baja los impuestos o da trigo.', action: { page: 'taxes' } })

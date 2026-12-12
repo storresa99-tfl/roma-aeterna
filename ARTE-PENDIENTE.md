@@ -1,6 +1,14 @@
 # Art pendent de Roma Aeterna
 
-Guia de producció per a Gemini. El ZIP de partida no conté `ARTE.md`. El bloc d’estil es basa en l’encàrrec i en els WebP existents de `public/art/`. Adjunta el WebP de referència de cada grup al prompt. Un cop retallada i comprovada cada imatge, afegeix la seva clau al conjunt indicat de `src/ui/art/painted.ts`. Mantén els identificadors i les majúscules. Les dimensions corresponen al retall net, sense el marge crema exterior. Els elements posicionats als extrems poden quedar fora de vista en mòbil.
+## Actualització de la revisió visual
+
+Aquesta guia conserva les propostes d’art de la ronda anterior. Consulta primer [l’inventari verificat](docs/INVENTARI-GRAFIC.csv). Hi ha 19 edificis de nivell inicial a l’arrel d’`art/`, inclosos els 12 de la primera taula. Les seves peticions serveixen per a futures variants o substitucions. Evita duplicar els fitxers a `buildings/`. Les capçaleres que aprofiten pintures d’edificis, les tropes amb variants vectorials i les 19 làmines opcionals del mapa continuen disponibles com a encàrrecs de pintura. El relleu vectorial es pot utilitzar ara mateix.
+
+Després de modificar els originals, cal executar `node scripts/audit-art.mjs --write` i revisar les proves de cobertura. El registre de pintures es genera a partir dels fitxers. Cada grup nou requereix comprovar la correcció dels identificadors i la seva alternativa a `src/ui/art/recovery.ts`. El mapa manté el seu propi circuit de tessel·les.
+
+## Guia de producció
+
+Guia de producció per a Gemini. El ZIP de partida no conté `ARTE.md`. El bloc d’estil es basa en l’encàrrec i en els WebP existents de `public/art/`. Adjunta el WebP de referència de cada grup al prompt. Un cop retallada i comprovada cada imatge, regenera l’inventari. Mantén els identificadors i les majúscules. Les dimensions corresponen al retall net, sense el marge crema exterior. Els elements posicionats als extrems poden quedar fora de vista en mòbil.
 
 Les referències d’equipament, vestits i retrats són indicacions de direcció d’art. Les atribucions i cronologies noves queden [VALIDAR]. El joc conserva els SVG i, en unitats, també la pintura de categoria disponible.
 
@@ -1111,15 +1119,83 @@ Les referències d’equipament, vestits i retrats són indicacions de direcció
 
 ## Mapa d’alta resolució
 
-**Un sol original de 4096 × 2876 px.** El tall de la imatge en 4 × 4 és tècnic i es fa després, a partir d’aquesta única pintura.
+Prioritat de producció de dalt a baix. Cada petició és independent. Adjunta el retall que genera `node scripts/map-stitch.mjs --refs` i desa la resposta amb el mateix identificador, sense el sufix -ref. Coordenades sobre world.webp, amb el límit dret i inferior exclosos. Rebutja qualsevol desplaçament del litoral, especialment a l’Elba, Hispània i el delta del Nil. No hi ha cap d’aquestes làmines al ZIP.
 
-> **Actualització 11/12/2026:** el Gemini no arriba a 4096 px d’una sola vegada. El pla vigent són 9 làmines regionals de ~2048 px que es cusen amb `scripts/map-stitch.mjs`; l’encàrrec exacte, les caixes i el pipeline són a `docs/MAPA-ALTA-RESOLUCIO.md`. El prompt d’aquí sota queda com a referència d’estil.
+### 1. detall-608-592 · [608, 592, 992, 880]
 
-> Ilustración editorial de la Roma antigua pintada a mano con gouache opaco sobre papel crema de grano fino. Pinceladas visibles, bordes dibujados suaves y siluetas legibles a tamaño móvil. Luz natural cálida, sombras mates, tonos de terracota, piedra caliza, oliva, pergamino y rojo romano #a3262a como acento contenido. Respeta las referencias pintadas del juego y las siluetas históricas disponibles. Evita fotorrealismo, render 3D, contorno negro digital, texto y elementos modernos.
->
-> Usa la imagen world.webp adjunta como plantilla rígida: conserva exactamente encuadre, proyección, escala, contornos de costa y posiciones de islas, ríos, montañas y desiertos. Genera una sola imagen de 4096 × 2876 px. Añade detalle local sin desplazar elementos. No pintes nombres, ciudades, fronteras, cuadrícula, rosa de los vientos ni margen. Verifica la superposición con el original antes de aprobar el mapa.
+> Gemini, repinta la plantilla adjunta detall-608-592-ref.png, recorte [608, 592, 992, 880] del mapa de Roma Aeterna. Entrega una sola lámina horizontal de 1152 × 864 píxeles, sin marco ni texto. Conserva exactamente la proyección, el encuadre y cada costa, isla, lago y río de la referencia hasta el borde. Añade detalle fino de relieve y vegetación al guache, con pinceladas pequeñas y la misma luz, paleta y textura que la plantilla. No añadas ciudades, símbolos, límites políticos, sombras de borde ni topónimos. No cambies la escala ni la posición de la geografía.
 
-Desa l’original a `public/art/map/world-hi-src.webp`. Executa `node scripts/map-tiles.mjs public/art/map/world-hi-src.webp --cols 4 --rows 4` en macOS. El mapa usa `public/art/map/world-hi/manifest.json` amb `{"w":4096,"h":2876,"cols":4,"rows":4,"ext":"webp"}` i les cel·les `t0-0.webp` … `t3-3.webp` de 1024 × 719 px. L’ordre comença al nord-oest, columna abans que fila. El mapa fa servir el manifest propi de tessel·les i no necessita una entrada a `paintedManifest`.
+### 2. detall-928-592 · [928, 592, 1312, 880]
+
+> Gemini, repinta la plantilla adjunta detall-928-592-ref.png, recorte [928, 592, 1312, 880] del mapa de Roma Aeterna. Entrega una sola lámina horizontal de 1152 × 864 píxeles, sin marco ni texto. Conserva exactamente la proyección, el encuadre y cada costa, isla, lago y río de la referencia hasta el borde. Añade detalle fino de relieve y vegetación al guache, con pinceladas pequeñas y la misma luz, paleta y textura que la plantilla. No añadas ciudades, símbolos, límites políticos, sombras de borde ni topónimos. No cambies la escala ni la posición de la geografía.
+
+### 3. detall-288-592 · [288, 592, 672, 880]
+
+> Gemini, repinta la plantilla adjunta detall-288-592-ref.png, recorte [288, 592, 672, 880] del mapa de Roma Aeterna. Entrega una sola lámina horizontal de 1152 × 864 píxeles, sin marco ni texto. Conserva exactamente la proyección, el encuadre y cada costa, isla, lago y río de la referencia hasta el borde. Añade detalle fino de relieve y vegetación al guache, con pinceladas pequeñas y la misma luz, paleta y textura que la plantilla. No añadas ciudades, símbolos, límites políticos, sombras de borde ni topónimos. No cambies la escala ni la posición de la geografía.
+
+### 4. detall-0-592 · [0, 592, 384, 880]
+
+> Gemini, repinta la plantilla adjunta detall-0-592-ref.png, recorte [0, 592, 384, 880] del mapa de Roma Aeterna. Entrega una sola lámina horizontal de 1152 × 864 píxeles, sin marco ni texto. Conserva exactamente la proyección, el encuadre y cada costa, isla, lago y río de la referencia hasta el borde. Añade detalle fino de relieve y vegetación al guache, con pinceladas pequeñas y la misma luz, paleta y textura que la plantilla. No añadas ciudades, símbolos, límites políticos, sombras de borde ni topónimos. No cambies la escala ni la posición de la geografía.
+
+### 5. detall-1248-592 · [1248, 592, 1632, 880]
+
+> Gemini, repinta la plantilla adjunta detall-1248-592-ref.png, recorte [1248, 592, 1632, 880] del mapa de Roma Aeterna. Entrega una sola lámina horizontal de 1152 × 864 píxeles, sin marco ni texto. Conserva exactamente la proyección, el encuadre y cada costa, isla, lago y río de la referencia hasta el borde. Añade detalle fino de relieve y vegetación al guache, con pinceladas pequeñas y la misma luz, paleta y textura que la plantilla. No añadas ciudades, símbolos, límites políticos, sombras de borde ni topónimos. No cambies la escala ni la posición de la geografía.
+
+### 6. detall-1568-592 · [1568, 592, 1952, 880]
+
+> Gemini, repinta la plantilla adjunta detall-1568-592-ref.png, recorte [1568, 592, 1952, 880] del mapa de Roma Aeterna. Entrega una sola lámina horizontal de 1152 × 864 píxeles, sin marco ni texto. Conserva exactamente la proyección, el encuadre y cada costa, isla, lago y río de la referencia hasta el borde. Añade detalle fino de relieve y vegetación al guache, con pinceladas pequeñas y la misma luz, paleta y textura que la plantilla. No añadas ciudades, símbolos, límites políticos, sombras de borde ni topónimos. No cambies la escala ni la posición de la geografía.
+
+### 7. detall-608-352 · [608, 352, 992, 640]
+
+> Gemini, repinta la plantilla adjunta detall-608-352-ref.png, recorte [608, 352, 992, 640] del mapa de Roma Aeterna. Entrega una sola lámina horizontal de 1152 × 864 píxeles, sin marco ni texto. Conserva exactamente la proyección, el encuadre y cada costa, isla, lago y río de la referencia hasta el borde. Añade detalle fino de relieve y vegetación al guache, con pinceladas pequeñas y la misma luz, paleta y textura que la plantilla. No añadas ciudades, símbolos, límites políticos, sombras de borde ni topónimos. No cambies la escala ni la posición de la geografía.
+
+### 8. detall-928-352 · [928, 352, 1312, 640]
+
+> Gemini, repinta la plantilla adjunta detall-928-352-ref.png, recorte [928, 352, 1312, 640] del mapa de Roma Aeterna. Entrega una sola lámina horizontal de 1152 × 864 píxeles, sin marco ni texto. Conserva exactamente la proyección, el encuadre y cada costa, isla, lago y río de la referencia hasta el borde. Añade detalle fino de relieve y vegetación al guache, con pinceladas pequeñas y la misma luz, paleta y textura que la plantilla. No añadas ciudades, símbolos, límites políticos, sombras de borde ni topónimos. No cambies la escala ni la posición de la geografía.
+
+### 9. detall-288-352 · [288, 352, 672, 640]
+
+> Gemini, repinta la plantilla adjunta detall-288-352-ref.png, recorte [288, 352, 672, 640] del mapa de Roma Aeterna. Entrega una sola lámina horizontal de 1152 × 864 píxeles, sin marco ni texto. Conserva exactamente la proyección, el encuadre y cada costa, isla, lago y río de la referencia hasta el borde. Añade detalle fino de relieve y vegetación al guache, con pinceladas pequeñas y la misma luz, paleta y textura que la plantilla. No añadas ciudades, símbolos, límites políticos, sombras de borde ni topónimos. No cambies la escala ni la posición de la geografía.
+
+### 10. detall-0-352 · [0, 352, 384, 640]
+
+> Gemini, repinta la plantilla adjunta detall-0-352-ref.png, recorte [0, 352, 384, 640] del mapa de Roma Aeterna. Entrega una sola lámina horizontal de 1152 × 864 píxeles, sin marco ni texto. Conserva exactamente la proyección, el encuadre y cada costa, isla, lago y río de la referencia hasta el borde. Añade detalle fino de relieve y vegetación al guache, con pinceladas pequeñas y la misma luz, paleta y textura que la plantilla. No añadas ciudades, símbolos, límites políticos, sombras de borde ni topónimos. No cambies la escala ni la posición de la geografía.
+
+### 11. detall-1248-352 · [1248, 352, 1632, 640]
+
+> Gemini, repinta la plantilla adjunta detall-1248-352-ref.png, recorte [1248, 352, 1632, 640] del mapa de Roma Aeterna. Entrega una sola lámina horizontal de 1152 × 864 píxeles, sin marco ni texto. Conserva exactamente la proyección, el encuadre y cada costa, isla, lago y río de la referencia hasta el borde. Añade detalle fino de relieve y vegetación al guache, con pinceladas pequeñas y la misma luz, paleta y textura que la plantilla. No añadas ciudades, símbolos, límites políticos, sombras de borde ni topónimos. No cambies la escala ni la posición de la geografía.
+
+### 12. detall-1568-352 · [1568, 352, 1952, 640]
+
+> Gemini, repinta la plantilla adjunta detall-1568-352-ref.png, recorte [1568, 352, 1952, 640] del mapa de Roma Aeterna. Entrega una sola lámina horizontal de 1152 × 864 píxeles, sin marco ni texto. Conserva exactamente la proyección, el encuadre y cada costa, isla, lago y río de la referencia hasta el borde. Añade detalle fino de relieve y vegetación al guache, con pinceladas pequeñas y la misma luz, paleta y textura que la plantilla. No añadas ciudades, símbolos, límites políticos, sombras de borde ni topónimos. No cambies la escala ni la posición de la geografía.
+
+### 13. detall-608-832 · [608, 832, 992, 1120]
+
+> Gemini, repinta la plantilla adjunta detall-608-832-ref.png, recorte [608, 832, 992, 1120] del mapa de Roma Aeterna. Entrega una sola lámina horizontal de 1152 × 864 píxeles, sin marco ni texto. Conserva exactamente la proyección, el encuadre y cada costa, isla, lago y río de la referencia hasta el borde. Añade detalle fino de relieve y vegetación al guache, con pinceladas pequeñas y la misma luz, paleta y textura que la plantilla. No añadas ciudades, símbolos, límites políticos, sombras de borde ni topónimos. No cambies la escala ni la posición de la geografía.
+
+### 14. detall-928-832 · [928, 832, 1312, 1120]
+
+> Gemini, repinta la plantilla adjunta detall-928-832-ref.png, recorte [928, 832, 1312, 1120] del mapa de Roma Aeterna. Entrega una sola lámina horizontal de 1152 × 864 píxeles, sin marco ni texto. Conserva exactamente la proyección, el encuadre y cada costa, isla, lago y río de la referencia hasta el borde. Añade detalle fino de relieve y vegetación al guache, con pinceladas pequeñas y la misma luz, paleta y textura que la plantilla. No añadas ciudades, símbolos, límites políticos, sombras de borde ni topónimos. No cambies la escala ni la posición de la geografía.
+
+### 15. detall-1248-832 · [1248, 832, 1632, 1120]
+
+> Gemini, repinta la plantilla adjunta detall-1248-832-ref.png, recorte [1248, 832, 1632, 1120] del mapa de Roma Aeterna. Entrega una sola lámina horizontal de 1152 × 864 píxeles, sin marco ni texto. Conserva exactamente la proyección, el encuadre y cada costa, isla, lago y río de la referencia hasta el borde. Añade detalle fino de relieve y vegetación al guache, con pinceladas pequeñas y la misma luz, paleta y textura que la plantilla. No añadas ciudades, símbolos, límites políticos, sombras de borde ni topónimos. No cambies la escala ni la posición de la geografía.
+
+### 16. detall-1664-832 · [1664, 832, 2048, 1120]
+
+> Gemini, repinta la plantilla adjunta detall-1664-832-ref.png, recorte [1664, 832, 2048, 1120] del mapa de Roma Aeterna. Entrega una sola lámina horizontal de 1152 × 864 píxeles, sin marco ni texto. Conserva exactamente la proyección, el encuadre y cada costa, isla, lago y río de la referencia hasta el borde. Añade detalle fino de relieve y vegetación al guache, con pinceladas pequeñas y la misma luz, paleta y textura que la plantilla. No añadas ciudades, símbolos, límites políticos, sombras de borde ni topónimos. No cambies la escala ni la posición de la geografía.
+
+### 17. detall-608-112 · [608, 112, 992, 400]
+
+> Gemini, repinta la plantilla adjunta detall-608-112-ref.png, recorte [608, 112, 992, 400] del mapa de Roma Aeterna. Entrega una sola lámina horizontal de 1152 × 864 píxeles, sin marco ni texto. Conserva exactamente la proyección, el encuadre y cada costa, isla, lago y río de la referencia hasta el borde. Añade detalle fino de relieve y vegetación al guache, con pinceladas pequeñas y la misma luz, paleta y textura que la plantilla. No añadas ciudades, símbolos, límites políticos, sombras de borde ni topónimos. No cambies la escala ni la posición de la geografía.
+
+### 18. detall-928-112 · [928, 112, 1312, 400]
+
+> Gemini, repinta la plantilla adjunta detall-928-112-ref.png, recorte [928, 112, 1312, 400] del mapa de Roma Aeterna. Entrega una sola lámina horizontal de 1152 × 864 píxeles, sin marco ni texto. Conserva exactamente la proyección, el encuadre y cada costa, isla, lago y río de la referencia hasta el borde. Añade detalle fino de relieve y vegetación al guache, con pinceladas pequeñas y la misma luz, paleta y textura que la plantilla. No añadas ciudades, símbolos, límites políticos, sombras de borde ni topónimos. No cambies la escala ni la posición de la geografía.
+
+### 19. detall-288-112 · [288, 112, 672, 400]
+
+> Gemini, repinta la plantilla adjunta detall-288-112-ref.png, recorte [288, 112, 672, 400] del mapa de Roma Aeterna. Entrega una sola lámina horizontal de 1152 × 864 píxeles, sin marco ni texto. Conserva exactamente la proyección, el encuadre y cada costa, isla, lago y río de la referencia hasta el borde. Añade detalle fino de relieve y vegetación al guache, con pinceladas pequeñas y la misma luz, paleta y textura que la plantilla. No añadas ciudades, símbolos, límites políticos, sombras de borde ni topónimos. No cambies la escala ni la posición de la geografía.
 
 ## Retrats de faccions
 

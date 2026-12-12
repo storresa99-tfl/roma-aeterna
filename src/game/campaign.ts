@@ -1,6 +1,6 @@
 // Campaña: lógica pura de hitos por época, cadenas de transición y puntuación (reutiliza game/ending.ts).
 // El sistema src/systems/campaign.ts conecta esto con el motor; aquí no hay interfaz ni registro.
-import { chains, goalById, goals, stepOf, type CampaignFacts, type Chain, type ChainStep, type GoalDef, type Reward } from '../data/campaign'
+import { chainById, chains, goalById, goals, stepOf, type CampaignFacts, type Chain, type ChainStep, type GoalDef, type Reward } from '../data/campaign'
 import { ord } from '../data/regions'
 import { eras, resources, type Stock } from '../data/rules'
 import { campaignUi as ui, goalText } from '../data/text-campaign'
@@ -125,6 +125,17 @@ const flagsOk = (step: ChainStep, flags: ReadonlySet<string>) =>
 export const entryStep = (chain: Chain, flags: ReadonlySet<string>) =>
   chain.entry.map(id => stepOf(chain, id)!).find(step => step && flagsOk(step, flags))
 export const stepAllowed = (step: ChainStep, flags: ReadonlySet<string>) => flagsOk(step, flags)
+
+/** Descarta avisos que ya no representan la decisión activa de su cadena. */
+export function activePendingSteps(slice: CampaignState, flags: ReadonlySet<string>): PendingStep[] {
+  return slice.pending.filter(item => {
+    const progress = slice.chains[item.chain]
+    if (progress?.state !== 'running' || progress.step !== item.step) return false
+    const chain = chainById(item.chain)
+    const step = chain && stepOf(chain, item.step)
+    return !!step && stepAllowed(step, flags)
+  })
+}
 
 /** Cadenas que pueden empezar este año. */
 export function chainStarts(slice: CampaignState, year: number, flags: ReadonlySet<string>): { chain: Chain; step: ChainStep }[] {

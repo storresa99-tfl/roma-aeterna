@@ -22,7 +22,7 @@ export const reportIcons = {
 } satisfies Record<ReportKind, Icon>
 const kindLabel = (r: Report) => rt.kind[r.kind] ?? r.kind
 /** «×12 desde 120 a. C.» para los informes agrupados. */
-const repeats = (r: Report) => (r.count ?? 1) > 1 ? `×${r.count}${r.firstYear !== undefined && r.firstYear !== r.year ? ` desde ${t.monthless(r.firstYear)}` : ''}` : ''
+const repeats = (r: Report) => (r.count ?? 1) > 1 ? `×${num(r.count ?? 1)}${r.firstYear !== undefined && r.firstYear !== r.year ? ` desde ${t.monthless(r.firstYear)}` : ''}` : ''
 
 function row(r: Report) {
   return `<li><button type="button" class="report-row ${r.tone}${r.read ? ' read' : ''}" data-action="reports-view" data-value="${r.id}">

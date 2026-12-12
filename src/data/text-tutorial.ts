@@ -21,70 +21,17 @@ export type TutorialStep = {
 }
 
 export const tutorialSteps: TutorialStep[] = [
-  {
-    id: 'welcome', title: '¡Ave, gobernante!',
-    text: 'Soy Rómulo. Guiarás a Roma desde el 753 a. C. Cada turno es un año.',
-  },
-  {
-    id: 'resources', target: ['.resources'], title: 'Tus recursos',
-    text: 'Trigo, madera, piedra, hierro y denarios, más la felicidad. Debajo, lo que ganas o pierdes al año.',
-  },
-  {
-    id: 'upkeep', target: ['.resource[data-value="coins"]', '.resource[data-value="wheat"]'], title: 'Mantenimiento',
-    text: 'Edificios y soldados cuestan denarios y trigo cada año. Toca un recurso para ver su desglose.',
-  },
-  {
-    id: 'build', target: ['.dock-nav [data-action="catalog"]'], title: 'Construir',
-    text: 'Aquí está la lista de obras: cada edificio muestra su nivel, su coste y los requisitos que le faltan. Empieza con una cantera.',
-  },
-  {
-    id: 'taxes', target: ['.resource[data-value="happiness"]'], title: 'Impuestos y felicidad',
-    text: 'Más impuestos dan más denarios, pero la plebe se enfada. Con poca felicidad hay revueltas. Se ajustan en Ciudad.',
-  },
-  {
-    id: 'turns', target: ['.dock-turns'], title: 'Año siguiente o Avanzar',
-    text: '«Año siguiente» avanza un año. «Avanzar» encadena varios y para ante decisiones o peligros.',
-  },
-  {
-    id: 'war', target: ['.dock-nav [data-action="map"]', '.dock-nav [data-action="army"]'], title: 'Ejército y Mapa',
-    text: 'En Ejército reclutas tropas. En Mapa eliges dónde atacar: la conquista da botín, gloria y territorio.',
-  },
-  {
-    id: 'more', target: ['.dock-nav [data-action="more"]'], title: 'Más secciones', icon: 'more',
-    text: 'Las reglas están en Más → Cómo se juega. Allí también: Diario, partidas y ajustes.',
-  },
-  {
-    id: 'unlock-learning', target: ['.dock-nav [data-action="more"]'], title: 'Investiga y legisla', icon: 'academy',
-    text: 'La Academia permite investigar. La Curia abre el Senado, con leyes y misiones. Los verás en Más.',
-  },
-  {
-    id: 'unlock-trade', target: ['.dock-nav [data-action="more"]'], title: 'Abre nuevas rutas', icon: 'market',
-    text: 'El Mercado abre el Comercio: compra, vende y crea rutas. El Puerto añade barcos. Búscalo en Más.',
-  },
-  {
-    id: 'unlock-heroes', target: ['.dock-nav [data-action="army"]'], title: 'Pon un general al mando', icon: 'statue',
-    text: 'La Estatua permite gastar Gloria en héroes. Asigna un general desde Ejército.',
-  },
-  {
-    id: 'recruitment', target: ['.dock-nav [data-action="army"]'], title: 'Forma tus tropas', icon: 'barracks',
-    text: 'Recluta en Ejército: el Cuartel da infantería, las Cuadras caballería y la Herrería equipo.',
-  },
-  {
-    id: 'queues', title: 'Consulta las colas', target: ['.queue-bar'], icon: 'hourglass',
-    text: 'Con obras, tropas o estudios en marcha, verás sobre los turnos cuánto falta. Tócalo para reordenar o cancelar.',
-  },
-  {
-    id: 'reports', title: 'Abre tus informes', target: ['.report-fab'], icon: 'reportBattle',
-    text: 'El botón de Informes reúne combates, obras y comercio. El número indica los que no has leído.',
-  },
-  {
-    id: 'battery', title: 'Ahorra batería', target: ['.settings-button'], icon: 'settings',
-    text: 'En Ajustes, el modo ahorro reduce la resolución y las animaciones.',
-  },
-  {
-    id: 'objective', target: ['.objective'], title: 'Tu objetivo',
-    text: 'Mantén Roma hasta el 476 d. C. y suma puntos con territorios, población, cultura y gloria. Esta barra dice qué hacer ahora.',
-  },
+  { id: 'build', target: ['.dock-nav [data-action="catalog"]'], title: 'Tu primer año', text: 'En Construir, busca Cantera y pulsa Construir. Necesitas piedra para las próximas obras.' },
+  { id: 'resources', target: ['.resources'], title: 'Revisa tus reservas', text: 'Toca un recurso para ver cuánto produces, cuánto gastas y cuánto puedes guardar.' },
+  { id: 'queues', target: ['.year-info'], title: 'El año de un vistazo', text: 'Aquí verás avisos, plazos y el saldo previsto de trigo y denarios. Toca el resumen para actuar.' },
+  { id: 'turns', target: ['.end-turn'], title: 'Cierra el año', text: 'Con la cantera en marcha, pulsa Año siguiente. Lee las noticias y resuelve las decisiones pendientes.' },
+  { id: 'upgrade', target: ['.dock-nav [data-action="catalog"]'], title: 'Mejora tus edificios', text: 'Hay un edificio de cada tipo. En Construir, sube su nivel o consulta qué requisito falta. El Foro marca el límite.' },
+  { id: 'taxes', target: ['.resource[data-value="happiness"]'], title: 'Vigila la felicidad', text: 'Toca la felicidad para ver qué la reduce. Unos impuestos altos pueden causar revueltas.' },
+  { id: 'war', target: ['.dock-nav [data-action="map"]'], title: 'Mira alrededor', text: 'Toca una región del mapa para ver quién la controla y qué puedes hacer allí.' },
+  { id: 'recruitment', target: ['.dock-nav [data-action="army"]'], title: 'Defiende Roma', text: 'Recluta en Ejército cuando tengas cuartel. Reserva trigo y denarios para mantener a las tropas.' },
+  { id: 'council', target: ['.dock-nav [data-action="more"]'], title: 'Consejo de Roma', text: 'En Más, abre el Consejo de Roma. Te guía hacia los asuntos pendientes y te avisa de las nuevas opciones.' },
+  { id: 'more', target: ['.dock-nav [data-action="more"]'], title: 'Vuelve a consultar la guía', text: 'En Más → Cómo se juega puedes repetir este tutorial y consultar las reglas.' },
+  { id: 'objective', target: ['.objective'], title: 'Tu objetivo', text: 'Sigue el objetivo de la cabecera y mantén Roma hasta el 476 d. C. Empieza por la cantera.' },
 ]
 
 /** Consejo de primera visita de cada página registrada (se muestra una sola vez). */

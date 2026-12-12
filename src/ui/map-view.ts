@@ -13,19 +13,20 @@ import { borders } from '../data/geo-borders'
 import { orderText } from '../data/text-army'
 import { mapUi } from '../data/text-map'
 import { wt } from '../data/text-world'
+import { t } from '../data/text'
 import { armiesAt, route, strengthEstimate, type ForeignArmy, type WorldState } from '../game/world'
-import { btn } from './format'
+import { btn, num, stockString } from './format'
 import { icon, type Icon } from './icons'
-import { detailRatio, maxZoom, parseTiles, tileRects, tileVisible, wantsTiles, type TileRect, type Tiles } from './map-tiles'
+import { detailRatio, insetRects, maxZoom, parseTiles, tileRects, tileVisible, wantsTiles, type TileRect, type Tiles } from './map-tiles'
 
 /** map-send: enviar la fuerza `extra` a la región `value` (mover si es tuya, atacar si no); map-force: abrir el panel de la fuerza `value`;
  *  map-threat: abrir la hoja de amenaza del ejército enemigo `value`. */
-export type MapAction = 'map-attack' | 'map-move' | 'map-info' | 'map-send' | 'map-force' | 'map-threat' | 'map-diplomacy' | 'map-rush' | 'map-scout' | 'siege-open'
+export type MapAction = 'map-attack' | 'map-move' | 'map-info' | 'map-send' | 'map-force' | 'map-threat' | 'map-diplomacy' | 'map-trade' | 'map-rush' | 'map-scout' | 'siege-open'
 /** Ejército o flota del jugador: su posición la decide el sistema de ejército; el mapa solo la dibuja. */
 export type MapArmy = {
   id: number | string; at: RegionId; strength?: number; label?: string
   /** Nombre del general que manda, moral (0–100) y órdenes (stay | march | siege | patrol). */
-  general?: string; morale?: number; orders?: string; supplied?: boolean; path?: readonly RegionId[]
+  general?: string; morale?: number; orders?: string; supplied?: boolean; path?: readonly RegionId[]; target?: RegionId; arrival?: number
 }
 export type MapTrait = { label: string; kind?: 'good' | 'bad' | 'warn' | ''; title?: string }
 const layers = {
@@ -38,10 +39,12 @@ const layers = {
 } satisfies Record<string, { label: string; icon: Icon }>
 export type MapLayer = keyof typeof layers
 type Attitude = 'war' | 'client' | 'ally' | 'hostile' | 'neutral'
-type March = { path: RegionId[]; years: number; rushed?: number }
+type March = { path: RegionId[]; years: number; rushed?: number; cost?: { wheat: number; coins: number }; blocked?: RegionId; unsupplied?: RegionId }
 export type MapData = {
   year: number
   appianRoad?: boolean
+  peopleOf?: (id: RegionId) => FactionId | undefined
+  provinces?: Partial<Record<RegionId, { loyalty: number; required?: number; present?: number }>>
   known?: ReadonlySet<RegionId>
   scout?: (id: RegionId) => number | undefined
   sieges?: readonly Siege[]
@@ -51,6 +54,8 @@ export type MapData = {
   rumors?: readonly FactionId[]
   romanization?: Partial<Record<RegionId, number>>
   unrest?: Partial<Record<RegionId, number>>
+  passage?: readonly RegionId[]
+  tradePartners?: readonly FactionId[]
   trade?: readonly { kind: 'land' | 'sea'; to: RegionId }[]
   march?: (force: string, destination: RegionId) => March | undefined
   era: Era
@@ -63,6 +68,9 @@ export type MapData = {
   from?: Readonly<Record<string, RegionId>>
   selected?: RegionId | null
   /** Margen de error de las estimaciones de fuerza (0,3 por omisión; baja con tecnología y héroes). */
+  contested?: RegionId[]
+  seats?: RegionId[]
+  intel?: (id: RegionId) => { error: number; label: string }
   scouting?: number
   enemyStrength?: (id: RegionId) => number
   /** ¿Se ofrece «Atacar» / «Mover» en esta región? Por omisión: atacar si no es tuya, mover si lo es. */
@@ -134,6 +142,7 @@ export type Unit = {
   supplied?: boolean
   target: RegionId | null
   origin?: RegionId
+  arrival?: number
   morale?: number
   general?: string
   orders?: string
@@ -149,7 +158,7 @@ export function unitsOf(data: MapData): Unit[] {
     for (const a of list) {
       if (!isRelevant(a.at, data.era)) continue
       out.push({ key: `${kind === 'army' ? 'a' : 's'}:${a.id}`, kind, id: String(a.id), at: a.at, name: a.label ?? (kind === 'army' ? mapUi.unit.army : mapUi.unit.fleet),
-        strength: a.strength ?? 0, siege: a.orders === 'siege', target: a.path?.at(-1) ?? null, morale: a.morale, general: a.general, orders: a.orders, supplied: a.supplied })
+        strength: a.strength ?? 0, siege: a.orders === 'siege', target: a.target ?? a.path?.at(-1) ?? null, arrival: a.arrival, morale: a.morale, general: a.general, orders: a.orders, supplied: a.supplied })
     }
   }
   mine('army', data.armies ?? [])
@@ -196,7 +205,7 @@ const tokenSvg = (u: Placed) => {
       <path class="u-shd" d="M-7.5-10h15v8.5c0 4.5-3.4 7.4-7.5 9.5-4.1-2.1-7.5-5-7.5-9.5Z"/>
       ${u.kind === 'foe' ? '<path class="u-gly" d="M-3.5-5.5 3.5 1.5M3.5-5.5-3.5 1.5"/>' : '<path class="u-gly" d="M0-7.5V3M-3.5-3H3.5"/>'}`
   const siege = u.siege ? '<g class="u-siege" transform="translate(-10 -17)"><circle r="5.5"/><path d="M0 2.5C-2.5 1-2.5-1.5-.5-3.5c0 1.5 1 2 1.5 1.5.5 1 1.5 1.5 1 4Z"/></g>' : ''
-  const count = u.more > 0 ? `<g class="u-more" transform="translate(11 6)"><circle r="6.5"/><text y="3">+${u.more}</text></g>` : ''
+  const count = u.more > 0 ? `<g class="u-more" transform="translate(11 6)"><circle r="6.5"/><text y="3">+${num(u.more)}</text></g>` : ''
   return `<ellipse class="u-sh" cy="${u.kind === 'fleet' ? 5 : 8}" rx="${u.kind === 'fleet' ? 12 : 9}" ry="3"/>${body}${siege}${count}`
 }
 
@@ -249,18 +258,23 @@ const sendButton = (u: Unit, id: RegionId, own: boolean, primary: boolean) =>
 /** Botones para llevar una fuerza propia a esta región: la que se está moviendo (destacada) o, si no, cada una de las demás. */
 function sendRow(data: MapData, id: RegionId, moving?: Unit) {
   const own = data.world.regions[id].owner === 'rome'
+  const canPass = !!data.passage?.includes(id)
   if (moving) {
     if (moving.at === id) return ''
-    const plan = own ? data.march?.(moving.id, id) : undefined
-    if (own && data.march && !plan) return '<p class="map-hint">No hay una ruta segura hasta aquí.</p>'
-    const eta = plan ? `<p class="map-hint">${plan.years} ${plan.years === 1 ? 'año' : 'años'} de marcha</p>` : ''
+    const canMove = own || (canPass && moving.kind === 'army')
+    const plan = canMove ? data.march?.(moving.id, id) : undefined
+    if (canMove && data.march && !plan) return '<p class="map-hint">No hay una ruta segura hasta aquí.</p>'
+    const eta = plan ? `<p class="map-hint"><b>${t.turns(plan.years)}</b> · ${plan.path.map(region => regions[region].name).join(' → ')}</p>
+      ${plan.cost ? `<div class="map-hint">Extra por año ${stockString(plan.cost)}</div>` : ''}
+      ${plan.blocked ? `<p class="map-hint">Enemigos en ${regions[plan.blocked].name}: pueden detener la marcha.</p>` : ''}
+      ${plan.unsupplied ? `<p class="map-hint">Sin suministros en ${regions[plan.unsupplied].name}.</p>` : ''}` : ''
     const fast = plan?.rushed !== undefined && plan.rushed < plan.years
-      ? `<button type="button" class="quiet" data-action="map-rush" data-value="${id}" data-force="${moving.id}">${icon('arrow')}<span>Forzar marcha · ${plan.rushed} ${plan.rushed === 1 ? 'año' : 'años'}</span></button>` : ''
-    return `${eta}<div class="map-actions map-sends">${sendButton(moving, id, own, true)}${fast}</div>
+      ? `<button type="button" class="quiet" data-action="map-rush" data-value="${id}" data-force="${moving.id}">${icon('arrow')}<span>Forzar marcha · ${t.turns(plan.rushed)}</span></button>` : ''
+    return `${eta}<div class="map-actions map-sends">${sendButton(moving, id, canMove, true)}${fast}</div>
       ${fast ? '<p class="map-hint">La marcha forzada causa fatiga y desgaste.</p>' : ''}`
   }
   const mine = unitsOf(data).filter(u => u.kind !== 'foe' && u.at !== id && !u.id.startsWith('legacy') && (u.kind === 'army' || data.world.regions[id].owner === 'rome' || regions[id].coast))
-  return mine.length ? `<div class="map-actions map-sends strip">${mine.slice(0, 2).map(u => sendButton(u, id, own, false)).join('')}</div>` : ''
+  return mine.length ? `<div class="map-actions map-sends strip">${mine.slice(0, 2).map(u => sendButton(u, id, own || (canPass && u.kind === 'army'), false)).join('')}</div>` : ''
 }
 /** Órdenes de una fuerza propia: quieta en tierra ajena no está «en guarnición», está acampada. */
 export function ordersLabel(data: MapData, u: Unit) {
@@ -281,7 +295,7 @@ export function unitSheet(data: MapData, u: Unit): string {
       <header class="map-card-head"><i class="map-swatch lg" style="background:${unitColor(u)}"></i><h3>${mapUi.unit.foe}</h3>${close}</header>
       <div class="map-chips">
         ${chipOf(`<i class="map-swatch" style="background:${unitColor(u)}"></i><span>${faction.name}</span>`, 'bad', wt.map.owner)}
-        ${chipOf(`${icon('sword')}<b>${wt.map.estimate(lo, hi)}</b><span>${mapUi.region.soldiers}</span>`, 'bad', mapUi.unit.estimate)}
+        ${chipOf(`${icon('sword')}<b>${wt.map.estimate(lo, hi)}</b><span>puntos de fuerza</span>`, 'bad', mapUi.unit.estimate)}
         ${chipOf(status, u.siege ? 'warn' : '', mapUi.unit.orders)}
         ${u.origin && u.origin !== u.at ? chipOf(`${mapUi.unit.origin} ${regions[u.origin].name}`, '', mapUi.unit.origin) : ''}
       </div>
@@ -295,10 +309,11 @@ export function unitSheet(data: MapData, u: Unit): string {
   return `<div class="map-card" data-unit-sheet="${u.key}">
     <header class="map-card-head"><i class="map-swatch lg" style="background:${unitColor(u)}"></i><h3>${u.name}</h3>${close}</header>
     <div class="map-chips">
-      ${chipOf(`${icon('sword')}<b>${u.strength}</b>`, 'good', mapUi.unit.strength)}
+      ${chipOf(`${icon('sword')}<b>${num(u.strength)}</b>`, 'good', mapUi.unit.strength)}
       ${u.morale === undefined ? '' : chipOf(`${icon('happy')}<b>${mapUi.unit.moraleOf(Math.round(u.morale))}</b>`, u.morale < 40 ? 'bad' : u.morale < 60 ? 'warn' : '', mapUi.unit.morale)}
       ${chipOf(u.general ?? mapUi.unit.noGeneral, u.general ? 'gold' : '', mapUi.unit.general)}
       ${u.supplied === false ? chipOf('Sin suministros', 'bad', 'Suministros') : u.supplied ? chipOf('Abastecido', 'good', 'Suministros') : ''}
+      ${u.target && u.orders === 'march' ? chipOf(`Destino: ${regions[u.target].name}${u.arrival === undefined ? '' : ` · ${t.monthless(u.arrival)}`}`, '', 'Llegada estimada') : ''}
       ${chipOf(ordersLabel(data, u), u.siege ? 'warn' : '', mapUi.unit.orders)}
       ${chipOf(`${terrainIcon[regions[u.at].terrain] ?? ''}<span>${where}</span>`, '', mapUi.unit.place)}
     </div>
@@ -322,41 +337,50 @@ export function regionSheet(data: MapData, id: RegionId, moving?: Unit): string 
         <button type="button" class="map-close" data-action="map-close" aria-label="${wt.map.close}"><span aria-hidden="true">×</span></button></header>
       <p class="map-hint">Territorio por explorar.</p>
       ${cost === undefined ? '<p class="map-hint">Explora primero una región vecina o llega por mar desde un puerto.</p>'
-        : btn(`Enviar exploradores · ${cost} denarios`, 'map-scout', id, 'primary', 'eye')}</div>`
+        : btn(`Enviar exploradores · ${num(cost)} denarios`, 'map-scout', id, 'primary', 'eye')}</div>`
   }
   const st = data.world.regions[id]
   const own = st.owner === 'rome'
   const free = st.owner === 'free'
-  const faction = factionOf(st.owner)
+  const people = free ? data.peopleOf?.(id) : undefined
+  const faction = people ? factions[people] : factionOf(st.owner)
   const here = armiesAt(data.world, id)
   const mine = (data.armies ?? []).filter(a => a.at === id)
   const strength = data.enemyStrength?.(id) ?? st.strength
-  const [lo, hi] = strengthEstimate(strength, data.scouting)
-  const rel = relation(faction ? data.attitude?.[faction.id] : undefined, own, free)
+  const [lo, hi] = strengthEstimate(strength, data.intel?.(id).error ?? data.scouting)
+  const rel = relation(faction ? data.attitude?.[faction.id] : undefined, own, free && !faction)
   const traits = faction && data.traits ? data.traits(faction.id).slice(0, 2) : []
+  const province = data.provinces?.[id]
   const siege = data.sieges?.find(item => item.target === id)
   const attack = data.canAttack ? data.canAttack(id) : !own
-  const swatch = `<i class="map-swatch" style="background:${ownerColor(st.owner)}"></i>`
+  const swatch = `<i class="map-swatch" style="background:${ownerColor(faction?.id ?? st.owner)}"></i>`
   return `<div class="map-card" data-region-sheet="${id}">
     <header class="map-card-head"><i class="map-swatch lg" style="background:${ownerColor(st.owner)}"></i><h3>${r.name}</h3>
       <button type="button" class="map-info-btn" data-action="map-info" data-value="${id}" aria-label="Detalles de ${r.name}" title="Detalles">${icon('info')}</button>${foldButton}<button type="button" class="map-close" data-action="map-close" aria-label="${wt.map.close}"><span aria-hidden="true">×</span></button></header>
     <div class="map-chips">
-      ${chipOf(`${swatch}<span>${ownerName(st.owner)}</span>`, '', wt.map.owner)}
+      ${chipOf(`${swatch}<span>${faction?.name ?? ownerName(st.owner)}</span>`, '', wt.map.owner)}
       ${chipOf(rel.label, rel.kind, 'Relación')}
+      ${data.passage?.includes(id) ? chipOf('Paso militar', 'good', 'Permiso de tránsito') : ''}
+      ${faction && data.tradePartners?.includes(faction.id) ? chipOf('Derechos comerciales', 'good', 'Comercio') : ''}
       <span class="map-traits" data-slot="traits">${traits.map(t => chipOf(t.label, t.kind ?? '', t.title ?? t.label)).join('')}</span>
     </div>
-    <div class="map-strength" title="${wt.map.strength}">${icon('shield')}<span class="map-strength-label">${own ? mapUi.region.status : mapUi.region.defence}</span>${strengthBar(strength)}<b>${own ? wt.status[st.status] : wt.map.estimate(lo, hi)}${own ? '' : `<small>${mapUi.region.soldiers}</small>`}</b></div>
+    <div class="map-strength" title="${wt.map.strength}">${icon('shield')}<span class="map-strength-label">${own ? mapUi.region.status : mapUi.region.defence}</span>${strengthBar(strength)}<b>${own ? wt.status[st.status] : wt.map.estimate(lo, hi)}${own ? '' : `<small>puntos de fuerza</small>`}</b></div>
+    ${province ? `<div class="map-chips">
+      ${chipOf(`Lealtad ${num(province.loyalty)} / 100`, province.loyalty < 40 ? 'warn' : '', 'Lealtad')}
+      ${province.required === undefined ? '' : chipOf(`Guarnición ${num(province.present ?? 0)} / ${num(province.required)}`, (province.present ?? 0) < province.required ? 'warn' : 'good', 'Soldados')}
+      </div>` : ''}
     <details class="map-extra"><summary>Terreno y contingentes</summary><div class="map-chips">
       ${chipOf(`${terrainIcon[r.terrain] ?? ''}<span>${wt.terrain[r.terrain]}</span>`, '', wt.map.terrain)}
       ${chipOf(`${goodIcon[r.good] ?? ''}<span>${wt.good[r.good]}</span>`, '', wt.map.good)}
       ${r.yield ? chipOf(`${icon(r.resource)}<b>${r.yield}</b>`, '', wt.map.resource) : ''}
     </div>
-    ${here.length || mine.length ? `<div class="map-chips">${here.map(a => armyChip(a, data.scouting)).join('')}${mine.map(a => chipOf(`${icon('soldiers')}<b>${a.strength ?? ''}</b><span>${a.label ?? wt.map.garrison}</span>`, 'good', wt.map.garrison)).join('')}</div>` : ''}</details>
+    ${here.length || mine.length ? `<div class="map-chips">${here.map(a => armyChip(a, data.scouting)).join('')}${mine.map(a => chipOf(`${icon('soldiers')}<b>${a.strength === undefined ? '' : num(a.strength)}</b><span>${a.label ?? wt.map.garrison}</span>`, 'good', wt.map.garrison)).join('')}</div>` : ''}</details>
     ${sendRow(data, id, moving)}
     <div class="map-actions" data-empty-hide>
       ${siege ? btn(`Asedio · ${siege.supplies} % de víveres`, 'siege-open', id, 'primary', 'wall') : ''}
       ${attack ? btn(wt.map.attack, 'map-attack', id, moving ? 'quiet' : 'primary', 'sword') : ''}
-      ${faction && data.layer === 'diplomacy' ? btn('Diplomacia', 'map-diplomacy', faction.id, 'quiet', 'diplomacy') : ''}
+      ${faction && data.layer === 'diplomacy' ? btn('Negociar', 'map-diplomacy', faction.id, 'quiet', 'diplomacy') : ''}
+      ${id !== 'roma' && data.layer === 'trade' ? btn('Ver rutas', 'map-trade', id, 'quiet', 'trade') : ''}
     </div></div>`
 }
 
@@ -366,7 +390,7 @@ const tower = '<path class="map-glyph" d="M-3.4 3.2V-1.6l1.7-1.7L0-1.6l1.7-1.7 1
 const pediment = '<path class="map-glyph" d="M-6.5-1.5 0-6.2l6.5 4.7ZM-5 0v5m3.3-5v5m3.4-5v5M5 0v5M-6.5 6.2h13"/>'
 
 const legendText: Record<MapLayer, string> = {
-  politics: 'Rojo: Roma. Los demás colores muestran los territorios de cada pueblo.',
+  politics: 'Rojo: Roma. Doble anillo: sede de una facción. Línea discontinua: región en disputa.',
   diplomacy: 'Verde: aliado. Morado: cliente. Ocre: neutral. Naranja: hostil. Rojo: en guerra. El signo de aviso señala rumores.',
   romanization: 'El tono ocre intenso señala las provincias más romanizadas.',
   unrest: 'Verde: riesgo bajo. Rojo: riesgo alto de revuelta provincial.',
@@ -459,13 +483,16 @@ function markup(data: MapData, moving?: Unit) {
     const own = st.owner === 'rome'
     const rome = id === 'roma'
     const cls = `${own ? 'own' : st.owner === 'free' ? 'free' : 'foreign'}${rome ? ' rome' : ''}${sel === id ? ' sel' : ''}${sieged.has(id) ? ' besieged' : ''}${moving?.at === id ? ' cur' : ''}`
-    const owner = ownerName(st.owner)
+    const people = st.owner === 'free' ? data.peopleOf?.(id) : undefined
+    const owner = people ? factions[people].name : ownerName(st.owner)
     const rumor = data.layer === 'diplomacy' && st.owner !== 'rome' && st.owner !== 'free' && data.rumors?.includes(st.owner)
     const warning = rumor ? '<circle class="map-rumor" cx="11" cy="-12" r="6"/><text class="map-rumor-mark" x="11" y="-8.5">!</text>' : ''
+    const ring = data.contested?.includes(id) ? '<circle r="14" fill="none" stroke="#a3262a" stroke-dasharray="4 2" stroke-width="2"/>'
+      : data.seats?.includes(id) ? '<circle r="12" fill="none" stroke="#735020" stroke-width="2"/>' : ''
     const siege = sieged.has(id) ? `<circle class="map-siege-ring" r="${rome ? 22 : 18}"/><g class="map-siege-ico" transform="translate(0 ${rome ? -24 : -20})"><circle r="6.5"/><path d="M-3 3 3-3M3 3-3-3"/></g>` : ''
     return `<g class="map-region ${cls}" data-region="${id}" tabindex="0" role="button" aria-label="${regions[id].name}. ${owner}${sieged.has(id) ? `. ${mapUi.unit.besieged(regions[id].name)}` : ''}${rumor ? '. Rumores de traición' : ''}"
       style="transform:translate(${f1(p.x)}px,${f1(p.y)}px) scale(var(--inv,1))">
-      <circle class="map-hit" r="24"/>${siege}${rome ? '<circle class="map-halo" r="17"/>' : ''}<circle class="map-dot" r="${rome ? 12 : 8}" style="fill:${ownerColor(st.owner)}"/>${rome ? pediment : tower}${warning}
+      <circle class="map-hit" r="24"/>${ring}${siege}${rome ? '<circle class="map-halo" r="17"/>' : ''}<circle class="map-dot" r="${rome ? 12 : 8}" style="fill:${ownerColor(st.owner)}"/>${rome ? pediment : tower}${warning}
       <text class="map-label" y="${rome ? 27 : 22}">${regions[id].name}</text></g>`
   }).join('')
   const settlements = mapSites.filter(site => show.has(site.region) && (!data.known || data.known.has(site.region)) && (!site.from || data.year >= site.from)).map(site => {
@@ -499,6 +526,8 @@ const chrome = `
       <path id="map-land" fill-rule="evenodd" d="${geo.land}"/>
       <clipPath id="map-clip"><use href="#map-land" clip-rule="evenodd"/></clipPath>
       <linearGradient id="map-sea-grad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="var(--map-sea-a)"/><stop offset="1" stop-color="var(--map-sea-b)"/></linearGradient>
+      <linearGradient id="atlas-land" x1="0" x2="0.35" y1="0" y2="1"><stop stop-color="var(--atlas-north)"/><stop offset=".48" stop-color="var(--map-land)"/><stop offset="1" stop-color="var(--atlas-south)"/></linearGradient>
+      <pattern id="atlas-lines" width="13" height="9" patternUnits="userSpaceOnUse"><path d="M1 1l2 -.35m5 5l4 -.8M1 7h1" fill="none" stroke="var(--map-coast)" stroke-opacity=".16" stroke-width=".27"/></pattern>
       <marker id="map-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5 0 10Z" class="map-arrowhead"/></marker>
     </defs>
     <g class="map-view">
@@ -509,7 +538,7 @@ const chrome = `
       <path class="map-waves" d="${geo.waves}"/>
       <use href="#map-land" class="map-ground"/>
       <g clip-path="url(#map-clip)">
-        <use href="#map-land" class="map-inner"/>
+        <use href="#map-land" class="map-inner"/><use href="#map-land" class="atlas-lines" fill="url(#atlas-lines)"/>
         <path class="map-deserts" fill-rule="evenodd" d="${geo.deserts}"/><path class="map-deltas" d="${geo.deltas}"/>
         <path class="map-fertile" d="${geo.fertile}"/>
         <path class="map-ranges" d="${geo.ranges}"/>
@@ -517,9 +546,9 @@ const chrome = `
       <g class="map-cells"></g>
       <g class="map-outlines"></g>
       <path class="map-desertdots" d="${geo.desertDots}"/>
-      <path class="map-lakes" fill-rule="evenodd" d="${geo.lakes}"/>
+      <g class="map-hydro"><path class="map-lakes" fill-rule="evenodd" d="${geo.lakes}"/>
       <path class="map-river r0" d="${geo.rivers[0]}"/><path class="map-river r1" d="${geo.rivers[1]}"/><path class="map-river r2" d="${geo.rivers[2]}"/>
-      <use href="#map-land" class="map-coast"/>
+      <use href="#map-land" class="map-coast"/></g>
       <path class="map-trees d" d="${geo.treesD}"/><path class="map-trees c" d="${geo.treesC}"/>
       <path class="map-peaks p2" d="${geo.peaks2}"/><path class="map-peaks p1" d="${geo.peaks1}"/>
       <g class="map-seanames">${names(seaLabels)}</g>
@@ -530,7 +559,8 @@ const chrome = `
   </svg>
   <details class="map-layer-picker"><summary aria-label="Capas del mapa">${icon('layers')}<span>Capas</span></summary>
     <div role="group" aria-label="Capas del mapa">${Object.entries(layers).map(([id, layer]) =>
-      `<button type="button" class="quiet" data-action="map-layer" data-value="${id}" aria-pressed="${id === 'politics'}">${icon(layer.icon)}${layer.label}</button>`).join('')}</div>
+      `<button type="button" class="quiet" data-action="map-layer" data-value="${id}" aria-pressed="${id === 'politics'}">${icon(layer.icon)}${layer.label}</button>`).join('')}
+      <button type="button" class="quiet map-atlas" data-action="map-atlas" aria-pressed="false">${icon('atlas')}Relieve vectorial</button></div>
   </details>
   <details class="map-legend"><summary aria-label="Leyenda del mapa">${icon('legend')}<span>Leyenda</span></summary><p>${legendText.politics}</p></details>
   <div class="map-hud">
@@ -550,6 +580,16 @@ export function mountMap(container: HTMLElement, initial: MapData, onAction: (ac
   container.classList.add('map')
   container.innerHTML = chrome
   const svg = container.querySelector<SVGSVGElement>('.map-svg')!
+  const atlasButton = container.querySelector<HTMLButtonElement>('.map-atlas')!
+  let preferAtlas = false, artReady = false
+  try { preferAtlas = localStorage.getItem('roma-aeterna:atlas') === '1' } catch { /* preferencia opcional */ }
+  const syncAtlas = () => {
+    const vector = preferAtlas || !artReady
+    container.classList.toggle('map-painted', !vector)
+    atlasButton.setAttribute('aria-pressed',String(vector))
+    atlasButton.disabled = !artReady
+  }
+  syncAtlas()
   const view = svg.querySelector<SVGGElement>('.map-view')!
   const links = svg.querySelector<SVGGElement>('.map-links')!
   const routes = svg.querySelector<SVGGElement>('.map-routes')!
@@ -566,37 +606,36 @@ export function mountMap(container: HTMLElement, initial: MapData, onAction: (ac
   /** El mapa siempre cubre el visor (sin bordes de agua vacía); se puede alejar hasta ver casi todo el Mediterráneo. */
   const minS = () => Math.max(size.w / mapSize.w, size.h / mapSize.h)
   /** Tope de zoom: la pintura (2048 px para 1000 unidades) se ve a lo sumo al doble de su resolución. */
-  let artW = artPx
+  let baseWidth = artPx
   const dpr = () => (typeof devicePixelRatio === 'number' ? devicePixelRatio : 1)
-  const maxS = () => maxZoom(artW, mapSize.w, minS())
+  const tileEls: (TileRect & { el: SVGImageElement; file:string; minScale:number; resolution:number; ready:boolean })[] = []
+  const pixels = (view:View) => {
+    const x = (size.w/2-view.x)/view.s, y = (size.h/2-view.y)/view.s
+    return tileEls.reduce((w,t)=>t.ready && view.s>=t.minScale && tileVisible(t,x,y,x,y) ? Math.max(w,t.resolution) : w,baseWidth)
+  }
+  const maxS = (view=v) => preferAtlas || !artReady ? Math.max(6, minS()*2) : maxZoom(pixels(view), mapSize.w, minS(), dpr())
 
   const clamp = (n: View): View => {
-    const s = Math.max(minS(), Math.min(maxS(), n.s))
+    const s = Math.max(minS(), Math.min(maxS(n), n.s))
     const sw = mapSize.w * s
     const sh = mapSize.h * s
-    return { s, x: sw <= size.w ? (size.w - sw) / 2 : Math.max(size.w - sw, Math.min(0, n.x)), y: sh <= size.h ? (size.h - sh) / 2 : Math.max(size.h - sh, Math.min(0, n.y)) }
+    // Si la base disponible impone otra escala, conservar el punto que miraba el jugador.
+    const x = size.w / 2 + (n.x - size.w / 2) * s / n.s
+    const y = size.h / 2 + (n.y - size.h / 2) * s / n.s
+    return { s, x: sw <= size.w ? (size.w - sw) / 2 : Math.max(size.w - sw, Math.min(0, x)), y: sh <= size.h ? (size.h - sh) / 2 : Math.max(size.h - sh, Math.min(0, y)) }
   }
   let pending = 0
-  // Mientras se mueve la vista (arrastre, zoom, animación, inercia) y 160 ms después, los trazos vectoriales sobre la pintura (costas, ríos, lagos)
-  // se ocultan: repintarlos en cada fotograma cuesta ~4× el resto del mapa; en reposo se ven nítidos. Ver `.map-gesture` en map.css.
-  let settle: ReturnType<typeof setTimeout> | undefined
-  const gesture = () => {
-    container.classList.add('map-gesture')
-    clearTimeout(settle)
-    settle = setTimeout(() => container.classList.remove('map-gesture'), 160)
-  }
   const paint = () => {
     pending = 0
-    gesture()
     view.setAttribute('transform', `translate(${f1(v.x)} ${f1(v.y)}) scale(${+v.s.toFixed(4)})`)
     svg.style.setProperty('--inv', String(1 / v.s))
     container.classList.toggle('map-far', v.s < 1.15)
     // Al cruzar el umbral de «cerca» aparecen (o desaparecen) los nombres de poblaciones: hay que recolocar los rótulos.
-    if (container.classList.contains('map-near') !== v.s >= 2.4) labelScale = 0
+    if (container.classList.contains('map-near') !== (v.s >= 2.4)) labelScale = 0
     container.classList.toggle('map-near', v.s >= 2.4)
     if (v.s !== labelScale) layoutLabels()
     else hideCutLabels()
-    container.dataset.artRatio = detailRatio(artW, mapSize.w, v.s, dpr()).toFixed(2)
+    container.dataset.artRatio = detailRatio(pixels(v), mapSize.w, v.s, dpr()).toFixed(2)
     loadVisibleTiles()
   }
   const apply = () => { v = clamp(v); if (!pending) pending = raf(paint) }
@@ -661,6 +700,13 @@ export function mountMap(container: HTMLElement, initial: MapData, onAction: (ac
 
   // Rótulos: se colocan alrededor de la ficha (debajo, derecha, izquierda, encima y diagonales) en el primer hueco libre;
   // si no cabe ninguno al zoom actual, se ocultan. Roma y la región elegida se muestran siempre. Se recalcula al cambiar el zoom.
+  type LabelPosition = readonly [anchor: string, dx: number, dy: number]
+  const setLabelPosition = (el: SVGTextElement, [anchor, dx, dy]: LabelPosition) => {
+    const x = String(dx), y = String(dy)
+    if (el.getAttribute('x') !== x) el.setAttribute('x', x)
+    if (el.getAttribute('y') !== y) el.setAttribute('y', y)
+    if (el.style.textAnchor !== anchor) el.style.textAnchor = anchor
+  }
   type Slot = { el: SVGTextElement; id: RegionId; x: number; y: number; rt: number; w: number; prio: number; always: boolean; deco: readonly [number, number, number, number]; box?: Box }
   let slots: Slot[] = []
   let labelScale = 0
@@ -682,23 +728,22 @@ export function mountMap(container: HTMLElement, initial: MapData, onAction: (ac
   }
   const layoutLabels = () => {
     labelScale = v.s
+    // Agrupar las lecturas SVG antes de modificar posiciones evita relayout por rótulo.
+    const fresh = slots.filter(sl=>!sl.w)
+    for (const {el} of fresh) el.classList.remove('off','edge')
+    for (const sl of fresh) sl.w = (sl.el.getComputedTextLength?.() || sl.el.textContent!.length * 7.4) + 4
     const placed: Box[] = slots.map(sl => ({ l: sl.x * v.s - sl.deco[0], t: sl.y * v.s - sl.deco[1], r: sl.x * v.s + sl.deco[2], b: sl.y * v.s + sl.deco[3] }))
     const taken: Box[] = []
     for (const sl of slots) {
-      if (!sl.w) {
-        sl.el.classList.remove('off')
-        const measured = typeof sl.el.getComputedTextLength === 'function' ? sl.el.getComputedTextLength() : 0
-        sl.w = (measured || sl.el.textContent!.length * 7.4) + 4
-      }
       const cx = sl.x * v.s, cy = sl.y * v.s, r = sl.rt
       const w = sl.w
-      const opts: readonly (readonly [anchor: string, dx: number, dy: number])[] = [
-        ['middle', 0, r + 14], ['start', r + 5, 4], ['end', -(r + 5), 4], ['middle', 0, -(r + 7)],
+      const opts: readonly LabelPosition[] = [
+        ['middle', 0, r + 17], ['start', r + 7, 4], ['end', -(r + 7), 4], ['middle', 0, -(r + 9)],
         ['start', r - 1, r + 15], ['end', 1 - r, r + 15], ['start', r - 1, -(r + 8)], ['end', 1 - r, -(r + 8)],
       ]
       const boxOf = ([anchor, dx, dy]: (typeof opts)[number]): Box => {
         const x0 = cx + dx - (anchor === 'middle' ? w / 2 : anchor === 'end' ? w : 0)
-        return { l: x0 - 2, t: cy + dy - 12, r: x0 + w + 2, b: cy + dy + 5 }
+        return { l: x0 - 3, t: cy + dy - 14, r: x0 + w + 3, b: cy + dy + 6 }
       }
       // Fichas (con sus banderas) y rótulos ya colocados ocupan sitio.
       const free = (box: Box) => !placed.some(o => overlap(box, o)) && !taken.some(o => overlap(box, o))
@@ -707,9 +752,7 @@ export function mountMap(container: HTMLElement, initial: MapData, onAction: (ac
       sl.el.classList.toggle('off', !pick)
       sl.box = pick ? boxOf(pick) : undefined
       if (pick) {
-        sl.el.setAttribute('x', String(pick[1]))
-        sl.el.setAttribute('y', String(pick[2]))
-        sl.el.style.textAnchor = pick[0]
+        setLabelPosition(sl.el, pick)
         taken.push(sl.box!)
       }
     }
@@ -719,21 +762,26 @@ export function mountMap(container: HTMLElement, initial: MapData, onAction: (ac
   }
   // Poblaciones y pasos (solo de cerca): su rótulo ocupa el primer hueco libre junto al punto (derecha, izquierda, encima, debajo) sin pisar fichas
   // ni rótulos de región ni otros nombres; si no cabe, se oculta el rótulo y queda el punto. Prioridad: capital > ciudad > pueblo > aldea > paso.
-  type SiteSlot = { text: SVGTextElement; box?: Box }
+  type SiteSlot = { text: SVGTextElement; x: number; y: number; w: number; box?: Box }
   let siteSlots: SiteSlot[] = []
   const siteRank = ['capital', 'city', 'town', 'village', 'pass']
-  const layoutSites = (placed: Box[], taken: Box[]) => {
-    siteSlots = []
-    if (!container.classList.contains('map-near')) return
-    const groups = [...links.querySelectorAll<SVGGElement>('.map-site')].sort((a, b) =>
-      siteRank.findIndex(r => a.classList.contains(r)) - siteRank.findIndex(r => b.classList.contains(r)))
-    for (const g of groups) {
+  const buildSites = () => {
+    const groups = [...links.querySelectorAll<SVGGElement>('.map-site')]
+    const rank = (g: SVGGElement) => siteRank.findIndex(r => g.classList.contains(r))
+    siteSlots = groups.sort((a, b) => rank(a) - rank(b)).flatMap(g => {
       const text = g.querySelector<SVGTextElement>('text')
-      if (!text) continue
-      const cx = Number(g.dataset.sx) * v.s, cy = Number(g.dataset.sy) * v.s
-      const measured = typeof text.getComputedTextLength === 'function' ? text.getComputedTextLength() : 0
-      const w = (measured || text.textContent!.length * 5.6) + 4
-      const opts: readonly (readonly [anchor: string, dx: number, dy: number])[] = [
+      return text ? [{ text, x: Number(g.dataset.sx), y: Number(g.dataset.sy), w: 0 }] : []
+    })
+  }
+  const layoutSites = (placed: Box[], taken: Box[]) => {
+    if (!container.classList.contains('map-near')) return
+    const fresh = siteSlots.filter(sl=>!sl.w)
+    for (const {text} of fresh) text.classList.remove('off','edge')
+    for (const sl of fresh) sl.w = (sl.text.getComputedTextLength?.() || sl.text.textContent!.length * 5.6) + 4
+    for (const slot of siteSlots) {
+      const { text } = slot
+      const cx = slot.x * v.s, cy = slot.y * v.s, w = slot.w
+      const opts: readonly LabelPosition[] = [
         ['start', 6, -4], ['start', 6, 10], ['end', -6, -4], ['end', -6, 10], ['middle', 0, -9], ['middle', 0, 16],
       ]
       const boxOf = ([anchor, dx, dy]: (typeof opts)[number]): Box => {
@@ -744,24 +792,23 @@ export function mountMap(container: HTMLElement, initial: MapData, onAction: (ac
       const free = (box: Box) => !placed.some(o => overlap(box, o)) && !taken.some(o => overlap(box, o))
       const pick = opts.find(o => free(boxOf(o)) && !overlap(boxOf(o), dot))
       text.classList.toggle('off', !pick)
-      const slot: SiteSlot = { text }
+      slot.box = pick ? boxOf(pick) : undefined
       if (pick) {
-        text.setAttribute('x', String(pick[1]))
-        text.setAttribute('y', String(pick[2]))
-        text.style.textAnchor = pick[0]
-        slot.box = boxOf(pick)
-        taken.push(slot.box)
+        setLabelPosition(text, pick)
+        taken.push(slot.box!)
       }
-      siteSlots.push(slot)
     }
   }
   /** Un rótulo que se asoma por el borde del visor se oculta entero (no se ven letras sueltas cortadas). Se repasa al mover el mapa. */
   const hideCutLabels = () => {
     const cut = (box?: Box) => !!box && (box.l + v.x < 2 || box.r + v.x > size.w - 2 || box.t + v.y < 2 || box.b + v.y > size.h - 2)
-    for (const sl of slots) sl.el.classList.toggle('edge', !sl.always && cut(sl.box))
-    for (const sl of siteSlots) sl.text.classList.toggle('edge', cut(sl.box))
+    for (const sl of slots) sl.el.classList.toggle('edge', cut(sl.box))
+    if (v.s >= 2.4) for (const sl of siteSlots) sl.text.classList.toggle('edge', cut(sl.box))
   }
-  document.fonts?.ready.then(() => { slots.forEach(sl => { sl.w = 0 }); if (slots.length) layoutLabels() }).catch(() => {})
+  document.fonts?.ready.then(() => {
+    for (const slot of [...slots, ...siteSlots]) slot.w = 0
+    if (slots.length) layoutLabels()
+  }).catch(() => {})
 
   // ── Unidades: fichas junto a las regiones, animadas por la ruta cuando cambian de sitio ─────────────────────────────
   let selUnit: string | null = null
@@ -842,28 +889,32 @@ export function mountMap(container: HTMLElement, initial: MapData, onAction: (ac
 
   // ── Pintura de alta resolución por teselas (solo las visibles y solo cuando la base se quedaría corta) ──────────────
   let tiles: Tiles | null = null
-  const tileEls: (TileRect & { el: SVGImageElement })[] = []
+
   const loadVisibleTiles = () => {
-    if (!tiles) return
-    if (!wantsTiles(artPx, mapSize.w, v.s, dpr())) return
+    if (!tiles || !tileEls.length || preferAtlas || !artReady) return
+    const zoomed = wantsTiles(baseWidth, mapSize.w, v.s, dpr())
     const x0 = -v.x / v.s - 30, y0 = -v.y / v.s - 30, x1 = x0 + size.w / v.s + 60, y1 = y0 + size.h / v.s + 60
     for (const t of tileEls) {
-      if (t.el.getAttribute('href') || !tileVisible(t, x0, y0, x1, y1)) continue
-      t.el.addEventListener('load', () => t.el.classList.add('on'), { once: true })
+      const active = zoomed && v.s >= t.minScale
+      t.el.style.visibility = active ? 'visible' : 'hidden'
+      if (!active || t.el.getAttribute('href') || !tileVisible(t, x0, y0, x1, y1)) continue
+      t.el.addEventListener('load', () => { t.ready=true; t.el.classList.add('on'); apply() }, { once: true })
       t.el.addEventListener('error', () => t.el.remove(), { once: true })
-      t.el.setAttribute('href', `${artBase}world-hi/t${t.c}-${t.r}.${tiles.ext}`)
+      t.el.setAttribute('href', `${artBase}world-hi/${t.file}`)
     }
   }
   void loadTiles().then(m => {
     if (!m || !container.contains(svg)) return
     tiles = m
-    artW = m.w
-    for (const { c, r, x0, y0, x1, y1 } of tileRects(m, mapSize.w, mapSize.h)) {
+    const base = tileRects(m,mapSize.w,mapSize.h).map(t=>({...t,file:'t'+t.c+'-'+t.r+'.'+m.ext,minScale:0,resolution:m.w}))
+    for (const t of [...base,...insetRects(m,mapSize.w,mapSize.h)]) {
+      const {x0,y0,x1,y1} = t
+      const gap = t.r<0 ? 0 : .25
       // Un poco más grandes que su hueco (0,25 u) para que no asome una rendija entre teselas.
       const el = document.createElementNS('http://www.w3.org/2000/svg', 'image')
-      for (const [k, val] of Object.entries({ x: x0 - 0.25, y: y0 - 0.25, width: x1 - x0 + 0.5, height: y1 - y0 + 0.5, preserveAspectRatio: 'none', class: 'map-tile' })) el.setAttribute(k, String(val))
+      for (const [k, val] of Object.entries({ x: x0-gap, y:y0-gap, width:x1-x0+2*gap, height:y1-y0+2*gap, preserveAspectRatio: 'none', class: 'map-tile' })) el.setAttribute(k, String(val))
       hiLayer.appendChild(el)
-      tileEls.push({ el, x0, y0, x1, y1, c, r })
+      tileEls.push({ el,...t,ready:false })
     }
     apply()
     loadVisibleTiles()
@@ -885,6 +936,7 @@ export function mountMap(container: HTMLElement, initial: MapData, onAction: (ac
     decoOf = m.deco
     drawUnits(m.placed)
     buildLabels()
+    buildSites()
     layoutLabels()
     const id = data.selected
     const unit = find(selUnit)
@@ -1022,6 +1074,15 @@ export function mountMap(container: HTMLElement, initial: MapData, onAction: (ac
     else if (action === 'map-cancel') { movingKey = null; draw() }
     else if (action === 'map-zoom-in') zoomBy(1.7)
     else if (action === 'map-zoom-out') zoomBy(1 / 1.7)
+    else if (action === 'map-atlas') {
+      stop()
+      preferAtlas = !preferAtlas
+      try { localStorage.setItem('roma-aeterna:atlas', preferAtlas ? '1' : '0') } catch { /* memoria de sesión */ }
+      syncAtlas()
+      container.querySelector<HTMLDetailsElement>('.map-layer-picker')!.open = false
+      container.querySelector<HTMLElement>('.map-layer-picker summary')!.focus({ preventScroll:true })
+      apply()
+    }
     else if (action === 'map-center') tween(home(), 420)
     else if (action === 'map-find') {
       const first = unitsOf(data).find(unit => unit.kind !== 'foe')
@@ -1046,7 +1107,16 @@ export function mountMap(container: HTMLElement, initial: MapData, onAction: (ac
   // Pintura base opcional: si el archivo carga, el CSS oculta el vector (costas, relieve, bosques, nombres) y solo queda la capa interactiva.
   if (typeof Image !== 'undefined') {
     const probe = new Image()
-    probe.onload = () => { if (!container.contains(svg)) return; svg.querySelector('.map-art')?.setAttribute('href', artUrl); container.classList.add('map-painted'); loadVisibleTiles() }
+    probe.onload = () => {
+      if (!container.contains(svg)) return
+      baseWidth = probe.naturalWidth || artPx
+      const painting = svg.querySelector('.map-art')!
+      painting.addEventListener('error', () => { artReady=false; syncAtlas(); apply() }, { once:true })
+      painting.setAttribute('href',artUrl)
+      artReady=true
+      syncAtlas()
+      apply()
+    }
     probe.src = artUrl
   }
 
@@ -1057,11 +1127,10 @@ export function mountMap(container: HTMLElement, initial: MapData, onAction: (ac
     viewport: () => ({ scale: v.s, x: (size.w / 2 - v.x) / v.s, y: (size.h / 2 - v.y) / v.s }),
     destroy: () => {
       stop()
-      clearTimeout(settle)
       moves.clear()
       observer.disconnect()
       container.removeEventListener('click', onClick)
-      container.classList.remove('map', 'map-far', 'map-near', 'map-painted', 'map-moving', 'map-gesture')
+      container.classList.remove('map', 'map-far', 'map-near', 'map-painted', 'map-moving')
       container.innerHTML = ''
     },
   }

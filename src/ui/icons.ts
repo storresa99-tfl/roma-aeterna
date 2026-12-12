@@ -9,19 +9,25 @@ import { tacticGlyphs, unitGlyphs } from './military-icons'
 import type { TacticId } from '../data/tactics'
 
 const paths = {
+  inspectArt: '<path d="M3 9V4h5m8 0h5v5M3 15v5h5m8 0h5v-5M8 16l4-7 4 7z"/><circle cx="16" cy="8" r="1" fill="currentColor"/>',
+  atlas: '<path d="M3 19 9 4l6 10 2-4 5 9ZM6.5 10.5 9 12l2-2"/><circle cx="17.5" cy="5.5" r="2"/>',
   // brand / places
-  laurel: '<path d="M12 21C6 19.5 2.5 15 3 8m9 13c6-1.5 9.5-6 9-13"/><path d="M5 12.5c-1.8-.5-3-2-3.2-3.8 2-.2 3.6.8 4.2 2.6M7 16.5C5.2 16.3 3.7 15.2 3 13.5c1.9-.4 3.5.2 4.6 1.7M4.5 8.5C4 6.7 4.6 5 6 3.8c1.2 1.3 1.5 3 .9 4.8M19 12.5c1.8-.5 3-2 3.2-3.8-2-.2-3.6.8-4.2 2.6M17 16.5c1.8-.2 3.3-1.3 4-3-1.9-.4-3.5.2-4.6 1.7M19.5 8.5C20 6.7 19.4 5 18 3.8c-1.2 1.3-1.5 3-.9 4.8"/><path d="M12 21v-3m-2-9.5L12 5l2 3.5L12 12 10 8.5Z"/>',
+  laurel: '<path d="M10 21Q1 14 6 5m8 16q9-7 4-16"/><path fill="currentColor" stroke="none" d="M5 10Q2 4 9 2Q9 7 5 10M5 15Q0 14 1 8Q6 10 5 15M8 19Q3 21 1 15Q6 15 8 19M6 14Q6 9 11 8Q11 13 6 14M19 10Q22 4 15 2Q15 7 19 10M19 15Q24 14 23 8Q18 10 19 15M16 19Q21 21 23 15Q18 15 16 19M18 14Q18 9 13 8Q13 13 18 14"/>',
   city: '<path d="M3 9.5 12 4l9 5.5H3Z"/><path d="M5.5 12v6m4.5-6v6m4-6v6m4.5-6v6M3.5 20.5h17M4.5 18h15"/>',
   house: '<path d="m3 11 9-7 9 7"/><path d="M5.5 9.5V20h13V9.5M10 20v-6h4v6"/>',
   wall: '<path d="M4 20V5.5h3.5v3h2.2v-3h4.6v3h2.2v-3H20V20H4Z"/><path d="M10 20v-4.5a2 2 0 0 1 4 0V20"/>',
   market: '<path d="M4 9.5 5.5 4h13L20 9.5c0 1.4-1.1 2.5-2.5 2.5S15 10.9 15 9.5c0 1.4-1.3 2.5-3 2.5S9 10.9 9 9.5C9 10.9 7.9 12 6.5 12S4 10.9 4 9.5Z"/><path d="M5.5 12v8h13v-8M10 20v-4h4v4"/>',
   temple: '<path d="M3 10 12 4l9 6H3Zm3 3v6m12-6v6M3 21h18m-9-9-2 4 2 2 2-2-2-4Z"/>',
   pin: '<path d="M20 10c0 6-8 11-8 11S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/>',
-  map: '<path d="m3 6 6-2.5 6 2.5 6-2.5V18l-6 2.5L9 18l-6 2.5V6Z"/><path d="M9 3.5V18m6-12v14.5"/>',
+  map: '<path d="m3 6 6-2.5 6 2.5 6-2.5V18l-6 2.5L9 18l-6 2.5V6Z"/><path d="M9 3.5V18m6-12v14.5M5.5 14l1-1m5-2 1-1m5-1 1-1"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3.5 3.2 3.5 14.8 0 18M12 3c-3.5 3.2-3.5 14.8 0 18"/>',
   // sections
   build: '<path d="m4.5 19.5 8.5-8.5"/><path d="m10 6.5 3-3 7.5 7.5-3 3-1.5-1.5-1 1-4-4 1-1L10 6.5Z"/>',
-  army: '<path d="M5 4.500l9.500 10M12 17l5-5m-2.500 2.500L19 19M19 4.500l-9.500 10M12 17l-5-5m2.500 2.500L5 19"/>',
+  army: '<path d="M13 15 4 6 3.5 3.5 6 4l9 9m-3 3 4-4m-2 2 6 6m-2 1 3-3M14 8l4-4 2.5-.5L20 6l-4 4M8 12l4 4m-2-2-6 6m-1-2 3 3"/>',
+  council: '<path d="M3 4h18v13H10l-6 4v-4H3zM7 9h10M7 13h6"/>',
+  town: '<path d="M3 21V10l4-4 4 4v11m1-12V3h8v18H2m13-14h2m-2 4h2m-2 4h2M6 21v-6h2v6"/>',
+  spy: '<path d="M3 12 7 4h10l4 8-3 8-6-3-6 3zM3 12q9-5 18 0M7 12l3 1m4 0 3-1"/>',
+  tactics: '<circle cx="5" cy="18" r="2"/><circle cx="18" cy="18" r="2"/><path d="M5 15V9h9m-4-4 4 4-4 4m8 2V6m-3 0 3-3 3 3"/>',
   research: '<path d="M9.5 3.5h5M10.5 3.5v6L5 19a1.5 1.5 0 0 0 1.3 2h11.4a1.5 1.5 0 0 0 1.3-2l-5.5-9.5v-6"/><path d="M7.5 15h9"/>',
   senate: '<path d="M5 13a7 7 0 0 1 14 0H5Z"/><path d="M12 3.5V6M5.5 13v6.5m4.2-6.5v6.5m4.6-6.5v6.5m4.2-6.5v6.5M3.5 20.5h17"/>',
   diplomacy: '<path d="M4 9l4-3 4 2 4-2 4 3-2 6-5 4-5-4-3-1-1-5Zm4 6 3-4m2 7 3-4m-4-6 4 2"/>',
@@ -159,8 +165,8 @@ const pictograms: Partial<Record<Icon, { file: string; svg: string }>> = {
 const base = import.meta.env?.BASE_URL ?? '/'
 export const icon = (id: Icon) => {
   const pict = pictograms[id]
-  if (pict && painted.has(pict.file)) return `<img class="pict" src="${base}art/icons/${pict.file}.webp" alt="" aria-hidden="true" draggable="false">`
-  if (hasPainted(`icons/${id}`)) return `<img class="pict" src="${base}art/icons/${id}.webp" alt="" aria-hidden="true" draggable="false">`
+  if (pict && painted.has(pict.file) && hasPainted(`icons/${pict.file}`)) return `<img class="pict" width="96" height="96" src="${base}art/icons/${pict.file}.webp" alt="" aria-hidden="true" draggable="false">`
+  if (hasPainted(`icons/${id}`)) return `<img class="pict" width="96" height="96" src="${base}art/icons/${id}.webp" alt="" aria-hidden="true" draggable="false">`
   if (pict) return `<svg class="pict" viewBox="0 0 24 24" aria-hidden="true">${pict.svg}</svg>`
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[id]}</svg>`
 }

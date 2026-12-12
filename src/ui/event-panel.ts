@@ -7,10 +7,10 @@ import { resourceText } from '../data/text'
 import { modLine, wt } from '../data/text-world'
 import type { EventView } from '../game/events'
 import { eraAtYear } from '../game/events'
-import { delta } from './format'
+import { delta, num } from './format'
 
 export type EffectLine = { text: string; tone: 'good' | 'bad' | 'neutral' }
-const pct = (n: number) => `${n > 0 ? '+' : '−'}${Math.round(Math.abs(n) * 100)} %`
+const pct = (n: number) => `${n > 0 ? '+' : '−'}${num(Math.round(Math.abs(n) * 100))} %`
 const tone = (n: number): EffectLine['tone'] => (n > 0 ? 'good' : n < 0 ? 'bad' : 'neutral')
 
 /** Consecuencias de unos efectos, una por línea y en castellano (para mostrarlas en cada opción). */
@@ -42,9 +42,13 @@ const kicker = (e: EventView) => `${e.legend ? wt.event.legend : e.kind === 'his
 export function eventCard(e: EventView): string {
   const options = e.options.map(o => {
     const lines = effectLines(o.effects)
+    if (o.followup) {
+      lines.push({ text: `${o.followup.title} en ${wt.effect.years(o.followup.years)}`, tone: 'neutral' })
+    }
+    const hasNarrativeEffect = !!o.effects.unlock?.length
     return `<button type="button" class="event-option" data-action="event-choose" data-value="${e.id}/${o.id}" data-event="${e.id}" data-option="${o.id}"${o.affordable ? '' : ' disabled'}>
       <span class="event-label">${o.label}</span><span class="event-detail">${o.detail}</span>
-      <span class="event-effects">${lines.length ? lines.map(l => `<span class="${l.tone}">${l.text}</span>`).join('') : `<span class="neutral">${wt.effect.none}</span>`}</span>
+      <span class="event-effects">${lines.length ? lines.map(l => `<span class="${l.tone}">${l.text}</span>`).join('') : hasNarrativeEffect ? '' : `<span class="neutral">${wt.effect.none}</span>`}</span>
       ${o.affordable ? '' : `<span class="event-warn">${wt.event.cantAfford}</span>`}</button>`
   }).join('')
   return `<article class="event event-${e.kind}${e.legend ? ' event-legend' : ''}" data-era="${eraAtYear(e.year)}" aria-labelledby="event-title-${e.id}">

@@ -86,3 +86,5 @@
 .building-gate { display: grid; gap: .5rem; margin-bottom: .75rem; }
 .building-gate p { margin: 0; }
 @media (max-width: 340px) { .hq-head { grid-template-columns: 4.6rem minmax(0, 1fr); } }
+
+.hq-available { margin: .55rem 0; color: var(--ink); font-weight: 650; }

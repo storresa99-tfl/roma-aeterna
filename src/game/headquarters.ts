@@ -1,7 +1,7 @@
 // Lista de obras al estilo del edificio principal de Guerras Tribales: todos los edificios en una lista, con su nivel,
 // lo que cuesta el siguiente nivel y los requisitos (qué edificio, qué nivel). Los requisitos NO se duplican: salen de
 // las mismas reglas que valida `workError` (época, `needs`, `minForum`, nivel del Foro, habitantes y barrio).
-import { buildingGroups, buildings, type BuildingKind } from '../data/buildings'
+import { buildings, type BuildingKind } from '../data/buildings'
 import { districts, type District } from '../data/districts'
 import { rules } from '../data/rules'
 import { buildingLevel, cost, duration, forumLevel, gate, nextSlot, requirements, workError, type ErrorCode } from './city'
@@ -62,10 +62,10 @@ export function reqsFor(state: State, kind: BuildingKind, level: number, buildin
   return out
 }
 
-/** Orden de la lista: el Foro primero y después por grupos (el orden del catálogo de siempre). */
+/** Primero las obras que sostienen la ciudad y abren más acciones. */
 export const hqOrder: readonly BuildingKind[] = [
-  'forum',
-  ...buildingGroups.flatMap(group => (Object.keys(buildings) as BuildingKind[]).filter(k => k !== 'forum' && buildings[k].group === group)),
+  'forum', 'quarry', 'farm', 'house', 'sawmill', 'granary', 'wall', 'barracks', 'market', 'academy',
+  'curia', 'stables', 'smithy', 'temple', 'statue', 'port', 'aqueduct', 'library', 'baths',
 ]
 
 export function hqEntry(state: State, kind: BuildingKind): HqEntry {

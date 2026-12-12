@@ -1,11 +1,24 @@
 // Arnés del simulador: una partida real (motor, sistemas y páginas) manejada sin DOM.
 // Todo lo que hace el «jugador» pasa por las mismas funciones y páginas que la interfaz (dispatch, páginas del registro).
 import '../systems'
+import { strategyOf } from '../game/strategy'
+import { actorsOf, atWar, hasTradeRights, type DiplomacyState } from '../game/diplomacy'
+import { isActive } from '../data/factions'
+import { regionIds } from '../game/contracts'
+import { tradeFacts, syncSubjects } from '../systems/trade'
+import { territoryOptions } from '../systems/territory-deals'
+import { describeStep, campaignSlice } from '../systems/campaign'
+import { canScout, exploreRegion, visibility } from '../systems/world'
+import { projectIds, projectPrice, townOf } from '../game/towns'
+import { forumLevel } from '../game/city'
+import { tradeRules } from '../data/goods'
+import { capacityPool, usedCapacity, type TradeState } from '../game/trade'
+import type { DipView } from '../ui/diplomacy-panel'
 import { navalTactics, stances, tacticIds, type TacticId } from '../data/tactics'
 import { units as unitData } from '../data/units'
 import { dispatch, GameError, startGame } from '../game/city'
 import type { Action, State } from '../game/types'
-import { advanceYear, eraOf } from '../game/year'
+import { advanceYear, economy, eraOf } from '../game/year'
 import { describeEvent, type EventView } from '../game/events'
 import { resolveBattle, type BattleResult } from '../game/combat'
 import { countUnits, armyPower, legacyTroops, allUnits, mergeForces, type ArmyState } from '../game/army'
@@ -33,6 +46,8 @@ export type BattleLog = {
   won: boolean
 }
 export type Counters = {
+  spies: number; annona: number; collegia: number; garrisons: number; levies: number
+  deals: number; transfers: number; countersAccepted: number; projects: number; routes: number; contracts: number
   actions: number
   builds: number
   upgrades: number
@@ -53,6 +68,8 @@ export class Sim {
   ui: UiContext
   battles: BattleLog[] = []
   counters: Counters = {
+    spies: 0, annona: 0, collegia: 0, garrisons: 0, levies: 0,
+    deals: 0, transfers: 0, countersAccepted: 0, projects: 0, routes: 0, contracts: 0,
     actions: 0, builds: 0, upgrades: 0, recruited: 0, researchQueued: 0, battlesWon: 0, battlesLost: 0, battlesDeclined: 0,
     eventsResolved: 0, revolts: 0, festivals: 0, lostRegions: 0, armiesSpawned: 0,
   }
@@ -85,6 +102,106 @@ export class Sim {
     return !!result && result.toast?.kind !== 'error'
   }
   private did(n = 1) { this.turnActions += n; this.counters.actions += n }
+
+  planExternal(policy = 'balanced') {
+    const year = this.state.year
+    if (this.state.revolt) return
+    for (const {chain,step} of campaignSlice(this.state).pending) {
+      const option = describeStep(this.state,chain,step)?.options.find(o => o.affordable)
+      if (option && this.click('campaign-step','chain-choose',[chain,step,option.id].join('/'))?.state) {
+        this.counters.eventsResolved++; this.did()
+      }
+    }
+    if (!this.turnActions && this.state.stock.coins >= 65) {
+      const known = visibility(this.state)
+      const id = regionIds.find(r => canScout(this.state,r,known))
+      const next = id && exploreRegion(this.state,id)
+      if (next) { this.state = next; this.did() }
+    }
+    const reserve = policy === 'builder' ? 75 : 150
+    if (forumLevel(this.state) >= 2 && this.state.stock.coins >= reserve &&
+      (!this.turnActions || year % (policy === 'warmonger' ? 5 : 12) === 0)) {
+      const surveys = strategyOf(this.state).surveys
+      const target = [...visibility(this.state)].find(id => this.world.regions[id].owner !== 'rome' &&
+        (!surveys[id] || year - surveys[id].year >= 15))
+      if (target && this.click('region','region-spy',target)?.state) { this.counters.spies++; this.did() }
+    }
+    if (this.state.stock.coins < 100) return
+    for (const offer of strategyOf(this.state).offers) {
+      if (this.click('council', 'council-accept', offer.from)?.state) { this.counters.deals++; this.did() }
+    }
+    const dip = this.state.systems.diplomacy as DiplomacyState
+    if (year % 7 === 0) {
+      const known = visibility(this.state)
+      const candidates = actorsOf(this.era).filter(f => isActive(f, year) && !atWar(dip, f) && strategyOf(this.state).signed[f] !== year)
+        .map(f => ({ f, ask: territoryOptions(this.state, f, known).receive[0]?.id }))
+      const target = (year % 35 === 0 && candidates.find(c => c.ask)) || candidates.find(c => !hasTradeRights(dip, c.f, year))
+      if (target) {
+        const { f, ask } = target
+        this.click('diplomacy','diplo-negotiate', f + '/exchange')
+        if (ask && year % 35 === 0) {
+          pageById('diplomacy')!.change!('diplo-territory', { value: ask, dataset: { direction: 'receive' } } as unknown as HTMLSelectElement, this.state, this.ui)
+          this.click('diplomacy','diplo-clause', f + '/pay')
+        }
+        this.click('diplomacy','diplo-negotiate-send', f)
+        const counter = (this.ui.view.diplomacy as DipView)?.counter
+        if (counter && this.state.stock.coins > counter.payment + 100) {
+          this.click('diplomacy','diplo-counter', f)
+          this.click('diplomacy','diplo-negotiate-send', f)
+        }
+        if (strategyOf(this.state).signed[f] === year) {
+          this.counters.deals++
+          if (counter) this.counters.countersAccepted++
+          if (ask && this.world.regions[ask].owner === 'rome') this.counters.transfers++
+          this.did()
+        }
+      }
+    }
+    if (this.state.stock.coins >= 600) {
+      for (const city of syncSubjects(this.state).cities) {
+        const town = townOf(city)
+        if (town.militia < (policy === 'warmonger' ? 50 : 20) && town.population >= 160 &&
+          this.click('town', 'civic-levy', city.region)?.state) { this.counters.levies++; this.did(); break }
+        if (year % 6 === 0 && !this.army.armies.some(a => a.target === city.region)) {
+          const g = garrisonOf(this.state, city.region)
+          if (g.missing > 0 && countUnits(this.army.garrison) > g.missing * 2) {
+            const sent = sendGarrison(this.state, city.region, g.missing)
+            if ('state' in sent) { this.state = sent.state; this.counters.garrisons++; this.did(); break }
+          }
+        }
+        if (town.work) continue
+        const kind = projectIds.filter(k => town.buildings[k] < 3 && projectPrice(town,k) + 480 < this.state.stock.coins)
+          .sort((a,b) => town.buildings[a] - town.buildings[b])[0]
+        if (kind && this.click('town','civic-build',city.region + '/' + kind)?.state) {
+          this.counters.projects++; this.did(); break
+        }
+      }
+    }
+    const trade = this.state.systems.trade as TradeState
+    if (!trade.annona.active && this.era >= tradeRules.annona.minEra && this.counters.annona < 2) {
+      const eco = economy(this.state)
+      const ration = Math.ceil(this.state.people * tradeRules.annona.wheatPerPerson)
+      if (eco.wheatPotential >= eco.grain + ration && this.state.stock.wheat >= ration * (2 + this.counters.annona) &&
+          this.click('trade','trade-annona','on')?.state) {
+        this.counters.annona++; this.did()
+      }
+    }
+    const guild = policy === 'builder' ? 'builders' : policy === 'warmonger' ? 'smiths' : 'merchants'
+    if (this.era >= tradeRules.collegiaMinEra && this.state.influence >= 20 && this.state.stock.coins >= 750 &&
+        !trade.collegia.includes(guild) && this.click('trade','trade-found',guild)?.state) {
+      this.counters.collegia++; this.did()
+    }
+    if (trade.contract) {
+      if (this.click('trade','trade-contract-deliver','coins')?.state) { this.counters.contracts++; this.did() }
+    } else if (year % 4 === 0 && this.click('trade','trade-contract-accept')?.state) this.did()
+    if (year % 5 || trade.routes.length >= 5 || this.state.stock.coins < 500) return
+    const facts = tradeFacts(this.state)
+    const to = regionIds.find(id => id !== 'roma' && facts.regions[id] && !facts.regions[id]?.embargo && !facts.regions[id]?.needsRights && !trade.routes.some(r => r.to === id))
+    if (!to || !facts.marketLevel) return
+    if (capacityPool(trade, 'land', facts) - usedCapacity(trade, 'land') < 2 && this.click('trade','trade-vehicle','caravan')?.state) this.did()
+    this.ui.view.trade = { draft: { kind: 'land', to, export: 'wheat', import: 'iron', capacity: 2 } }
+    if (this.click('trade','trade-route-create')?.state) { this.counters.routes++; this.did() }
+  }
 
   // ── Ciudad ────────────────────────────────────────────────────────────────
   act(action: Action): boolean {
@@ -273,9 +390,9 @@ export class Sim {
     const g = garrisonOf(this.state, region)
     if (g.missing <= 0) return
     const left = leaveGarrison(this.state, region, g.missing)
-    if (!('error' in left)) { this.state = left.state; return }
+    if (!('error' in left)) { this.state = left.state; this.counters.garrisons++; this.did(); return }
     const sent = sendGarrison(this.state, region, g.missing)
-    if (!('error' in sent)) this.state = sent.state
+    if (!('error' in sent)) { this.state = sent.state; this.counters.garrisons++; this.did() }
   }
   defend(army: ForeignArmy, minRatio: number) {
     return this.fight(defendRequest(army), minRatio)
@@ -327,14 +444,14 @@ export class Sim {
 
   // ── Año ───────────────────────────────────────────────────────────────────
   /** Avanza un año con el motor real. */
-  step() {
+  step(keepHistory = false) {
     const before = this.world
     const lostBefore = heldRegions(before).length
     const idsBefore = new Set(before.armies.map(a => a.id))
     this.state = advanceYear(this.state)
     // El diario antiguo solo sirve a la interfaz: se vacía de crónica y noticias para que copiar el estado no cueste cada vez más.
     const journal = this.state.journal
-    for (let i = Math.max(0, journal.length - 40); i < journal.length - 3; i++) { delete journal[i].news; delete journal[i].chronicle }
+    if (!keepHistory) for (let i = Math.max(0, journal.length - 40); i < journal.length - 3; i++) { delete journal[i].news; delete journal[i].chronicle }
     const after = this.world
     this.counters.armiesSpawned += after.armies.filter(a => !idsBefore.has(a.id)).length
     this.counters.lostRegions += Math.max(0, lostBefore - heldRegions(after).length)

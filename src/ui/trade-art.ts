@@ -1,5 +1,6 @@
+import { num, numFixed } from '../data/numbers'
 // Dibujos del comercio: pictogramas de bienes, gráfico de precio, glifos de caravana y barco, cabecera y mapa de rutas.
-// Todo es SVG propio (no hay ilustraciones pintadas de estas piezas todavía); la cabecera usa `headers/market` si existe.
+// La cabecera usa la pintura específica o la del edificio, con una escena SVG de reserva.
 import type { MarketId } from '../data/goods'
 import { goods } from '../data/goods'
 import { mapSize, regions } from '../data/regions'
@@ -45,7 +46,7 @@ export function sparkline(id: MarketId, now: number, open: number, history: read
   const pts = series.map((price, i) => `${x(i).toFixed(2)},${y(price).toFixed(2)}`).join(' ')
   const cls = now > base * 1.01 ? 'rich' : now < base * 0.99 ? 'cheap' : 'even'
   const trend = now > open * 1.01 ? 'up' : now < open * 0.99 ? 'down' : 'flat'
-  const label = history.length ? `Precio · ${history.length} años registrados. Actual: ${now.toFixed(2)} denarios.` : `Precio actual: ${now.toFixed(2)} denarios. Aún no hay historial.`
+  const label = history.length ? `Precio · ${num(history.length)} años registrados. Actual: ${numFixed(now,2)} denarios.` : `Precio actual: ${numFixed(now,2)} denarios. Aún no hay historial.`
   return `<svg class="tspark ${cls} ${trend}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${label}">
     <line class="tspark-base" x1="1" y1="${yb}" x2="${W - 1}" y2="${yb}"/>
     <polygon class="tspark-area" points="${x0},${yb} ${pts} ${x1},${yb}"/>
@@ -54,7 +55,7 @@ export function sparkline(id: MarketId, now: number, open: number, history: read
 }
 
 /** Cabecera del mercado: pintura (`headers/market`) o toldo de rayas con ánforas en SVG. */
-export const marketBackdrop = () => painted('headers/market', 'Puesto del mercado romano') ?? `<svg class="hero-art" viewBox="0 0 360 120" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
+export const marketBackdrop = () => painted('headers/market', 'Puesto del mercado romano') ?? painted('buildings/market-0', '', 'art painted', true) ?? `<svg class="hero-art" viewBox="0 0 360 120" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">
   <defs><linearGradient id="mk-sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f8e3b7"/><stop offset="1" stop-color="#e9b684"/></linearGradient></defs>
   <rect width="360" height="120" fill="url(#mk-sky)"/>
   <path d="M0 96c40-10 80-8 120 0s90 10 130 0 80-6 110 2v22H0z" fill="#c98a55" opacity=".55"/>
@@ -63,7 +64,7 @@ export const marketBackdrop = () => painted('headers/market', 'Puesto del mercad
   <g stroke="#4a2410" stroke-width="1"><rect x="246" y="86" width="28" height="14" rx="2" fill="#d6a45f"/><circle cx="236" cy="92" r="9" fill="#e8c26a"/><circle cx="236" cy="92" r="5" fill="none" stroke="#8a5a06"/></g></svg>`
 
 /** Escena de la annona: hogazas y sacos. */
-export const annonaArt = () => painted('headers/annona', 'Reparto de grano') ?? `<svg class="hero-art" viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+export const annonaArt = () => painted('headers/annona', 'Reparto de grano') ?? painted('buildings/granary-0') ?? `<svg class="hero-art" viewBox="0 0 160 90" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
   <rect width="160" height="90" fill="#f4dfae"/><path d="M0 70c30-8 60-8 90 0s50 6 70-2v22H0z" fill="#d9b06a" opacity=".6"/>
   <g stroke="#6b3d12" stroke-width="1.400"><ellipse cx="54" cy="58" rx="22" ry="12" fill="#d79a46"/><ellipse cx="102" cy="62" rx="20" ry="11" fill="#c98836"/></g>
   <g stroke="#6b3d12" stroke-width="1.100" fill="none"><path d="M42 54l6 8M54 52l5 9M66 54l4 8"/><path d="M92 58l5 7M103 57l4 8M114 60l3 6"/></g>
@@ -96,7 +97,7 @@ export function routeMap(opts: {
   }
   const dots = opts.candidates.filter(c => c !== opts.selected && !opts.routes.some(r => r.to === c)).map(c => {
     const p = mapPoint(c)
-    return `<g class="rm-cand" data-action="trade-draft" data-value="to:${c}" role="button" tabindex="0" aria-label="${opts.name(c)}"><circle class="hit" cx="${p.x}" cy="${p.y}" r="${13 * u}"/><circle class="dot" cx="${p.x}" cy="${p.y}" r="${3.2 * u}"/></g>`
+    return `<g class="rm-cand" data-action="trade-draft" data-value="to:${c}" role="button" tabindex="0" aria-label="${opts.name(c)}"><circle class="hit" cx="${p.x}" cy="${p.y}" r="${22 * u}"/><circle class="dot" cx="${p.x}" cy="${p.y}" r="${3.2 * u}"/></g>`
   }).join('')
   const line = (to: RegionId, kind: 'land' | 'sea', cls: string, label = '') => {
     const p = mapPoint(to), c = curve(roma, p, kind === 'sea' ? 0.22 : 0.08)
@@ -108,12 +109,12 @@ export function routeMap(opts: {
     const p = mapPoint(r.to)
     const label = `<g class="rm-end" transform="translate(${p.x.toFixed(1)} ${p.y.toFixed(1)})"><circle r="${5 * u}" class="rm-city"/>
       <text class="rm-name" y="${(-9 * u).toFixed(1)}" style="font-size:${(11 * u).toFixed(1)}px">${opts.name(r.to)}</text>
-      <text class="rm-profit ${r.profit >= 0 ? 'gain' : 'loss'}" y="${(15 * u).toFixed(1)}" style="font-size:${(11.5 * u).toFixed(1)}px">${r.idle ? 'parada' : `${r.profit >= 0 ? '+' : '−'}${Math.abs(Math.round(r.profit))}`}</text></g>`
+      <text class="rm-profit ${r.profit >= 0 ? 'gain' : 'loss'}" y="${(15 * u).toFixed(1)}" style="font-size:${(11.5 * u).toFixed(1)}px">${r.idle ? 'parada' : `${r.profit >= 0 ? '+' : '−'}${num(Math.abs(Math.round(r.profit)))}`}</text></g>`
     return line(r.to, r.kind, r.idle ? 'idle' : 'live', label)
   }).join('')
   const sel = opts.selected ? line(opts.selected, opts.kind, 'draft', `<g transform="translate(${mapPoint(opts.selected).x} ${mapPoint(opts.selected).y})"><circle r="${6 * u}" class="rm-city draft"/><text class="rm-name" y="${(-10 * u).toFixed(1)}" style="font-size:${(11 * u).toFixed(1)}px">${opts.name(opts.selected)}</text></g>`) : ''
   return `<svg class="route-map" viewBox="${x0.toFixed(1)} ${y0.toFixed(1)} ${VW.toFixed(1)} ${VH.toFixed(1)}" role="img" aria-label="Mapa de rutas comerciales" preserveAspectRatio="xMidYMid slice">
-    <rect x="${x0}" y="${y0}" width="${VW}" height="${VH}" fill="#d7c39a"/>
+    <rect x="${x0}" y="${y0}" width="${VW}" height="${VH}" fill="#8eb5b7"/>
     <image href="${world}" x="0" y="0" width="${mapSize.w}" height="${mapSize.h}" preserveAspectRatio="none" opacity=".85"/>
     <rect x="${x0}" y="${y0}" width="${VW}" height="${VH}" fill="#fbf3e0" opacity=".28"/>
     ${dots}${sel}${routes}

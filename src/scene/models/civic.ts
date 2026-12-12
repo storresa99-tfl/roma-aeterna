@@ -52,6 +52,15 @@ export function forum(c: Ctx) {
     k.box(0, top, 0, 4.3, 0.24, 4.5, p.marble, { mat: 'stone', ao: 0.1 })
     k.box(0, top + 0.24, 0, 4.1, 0.05, 4.3, p.stoneLight, { mat: 'stone', ao: 0 })
     roofOn(c, 0, top + 0.29, 0, 3.9, 4.2, 1.05, 'tile', p.accent)
+    if (grand) {
+      // Gilded sun disk, marble cornice and two sloping bands on the tympanum.
+      k.cylZ(0, top+.68, 2.37, .255, .09, p.gold, { mat: 'glaze', sides: 12 })
+      k.cylZ(0, top+.68, 2.43, .14, .06, p.accent, { sides: 8 })
+      k.box(0, top+.26, 2.33, 4.26, .08, .13, p.stoneLight, { mat:'stone' })
+      for (const s of [-1,1]) {
+        k.box(s*1.04, top+.78, 2.35, 2.35, .074, .1, p.gold, { mat:'glaze', rz: -s*.46 })
+      }
+    }
     // painted frieze and acroteria
     for (let i = 0; i < 6; i++) k.box(-1.8 + i * 0.72, top + 0.02, 2.27, 0.4, 0.17, 0.03, i % 2 ? p.accent : p.gold, { ao: 0 })
     for (const sx of [-1, 0, 1]) k.cone(sx * 2.0, top + 0.28, 2.15, 0.12, 0.34, p.gold, { sides: 4, ao: 0, mat: 'glaze' })
@@ -140,6 +149,10 @@ function basilica(c: Ctx, x: number, z: number, rot = 0, scale = 1, lite = false
       const zz = -d / 2 + 0.3 + i * (d - 0.6) / 4
       if (marble && !lite) P.column(k, 0.86, 0.24, zz, 0.07, 0.9, p.marble, false)
       else k.cyl(0.86, 0.24, zz, 0.06, 0.88, marble ? p.marble : p.stoneLight, { sides: 5, mat: 'stone' })
+    }
+    for (const sx of [-1, 1]) {
+      k.box(sx*.69-.18,top-.12,0,.1,.11,d+.1,p.accent)
+      for (const sz of [-1,1]) k.box(sx*.59-.18,.24,sz*2.52,.12,top-.24,.11,p.stoneLight,{ mat:'stone' })
     }
     k.box(0.86, 1.12, 0, 0.22, 0.1, d - 0.1, p.stoneLight, { mat: 'stone', ao: 0.05 })
     for (let i = 0; i < 3; i++) k.box(-0.18, top - 0.55, -d / 2 + 0.9 + i * 1.6, 0.8, 0.28, 0.04, 0x2c2420, { ao: 0, ry: Math.PI / 2 })

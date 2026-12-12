@@ -59,7 +59,7 @@ export async function main(args: string[], root: string) {
     const list: CampaignResult[] = []
     for (let seed = 1; seed <= seeds; seed++) {
       const started = Date.now()
-      const result = playCampaign(item.id, seed, { cadence: item.cadence, until, fastReasons: item.reasons })
+      const result = playCampaign(item.id, seed, { classic: args.includes('--classic'), cadence: item.cadence, until, fastReasons: item.reasons })
       list.push(result)
       if (args.includes('--checkpoints')) {
         for (const m of [-700, -600, -509, -400, -264, -133, -27, 100, 235, 300, 400, 476]) {
@@ -67,7 +67,7 @@ export async function main(args: string[], root: string) {
           if (r) console.log(`  ${String(r.year).padStart(5)} pob ${String(r.people).padStart(6)} caja ${String(r.coins).padStart(7)} neto ${String(r.taxes - r.upkeep).padStart(6)} trigo ${String(r.wheat).padStart(6)} sold ${String(r.soldiers).padStart(5)} fuerza ${String(r.ownPower).padStart(6)} hostil ${String(r.hostilePower).padStart(6)} terr ${r.territories} lv ${r.buildingLevels} fel ${r.happiness} imp ${r.tax}`)
         }
       }
-      if (!quiet) console.log(`${item.name} semilla ${seed}: ${result.finalYear} ${result.finished ? 'fin' : 'INCOMPLETA'} · ${result.rows.at(-1)?.territories} terr. · ${result.rows.at(-1)?.people} hab. · ${result.counters.battlesWon}-${result.counters.battlesLost} · ${((Date.now() - started) / 1000).toFixed(1)} s${result.error ? ` · ERROR ${result.error}` : ''}`)
+      if (!quiet) console.log(`${item.name} semilla ${seed}: ${result.finalYear} ${result.finished ? 'fin' : 'INCOMPLETA'} · ${result.rows.at(-1)?.territories} terr. · ${result.rows.at(-1)?.people} hab. · ${result.counters.battlesWon}-${result.counters.battlesLost} · pactos ${result.counters.deals} (contraofertas ${result.counters.countersAccepted}, territorios ${result.counters.transfers}), obras ${result.counters.projects}, rutas ${result.counters.routes}, entregas ${result.counters.contracts} · ${((Date.now() - started) / 1000).toFixed(1)} s${result.error ? ` · ERROR ${result.error}` : ''}`)
     }
     runs.push({ ...item, list })
     const name = `${item.name}${tag}`

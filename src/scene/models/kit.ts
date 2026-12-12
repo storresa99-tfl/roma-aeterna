@@ -210,7 +210,7 @@ export class Kit {
           const z0 = -d / 2 + d * c / cols
           const z1 = -d / 2 + d * (c + 1) / cols
           const hex = colors[(r + c * 2) % colors.length]
-          this.poly([[a[0], a[1], z0], [b[0], b[1], z0], [b[0], b[1], z1], [a[0], a[1], z1]], hex, n, shade)
+          this.poly([[a[0], a[1], z0], [b[0], b[1], z0], [b[0], b[1], z1], [a[0], a[1], z1]], hex, n, shade * (.95 + ((r * 7 + c * 3) % 5) * .029), thatch ? 'straw' : 'tile')
         }
         const p: Vec = lo(t0, 0)
         this.poly([[p[0], p[1], -d / 2], [p[0], p[1], d / 2], [a[0], a[1], d / 2], [a[0], a[1], -d / 2]],
@@ -235,7 +235,8 @@ export class Kit {
     const group = new T.Group()
     const keys = new Set<Surface>([...this.parts.keys(), ...this.raws.keys()])
     for (const key of keys) {
-      const list = this.parts.get(key) ?? []
+      // Keep raw polygons out of the source list so triangles() counts them once.
+      const list = [...(this.parts.get(key) ?? [])]
       const raw = this.raws.get(key)
       if (raw?.p.length) {
         const g = new T.BufferGeometry()

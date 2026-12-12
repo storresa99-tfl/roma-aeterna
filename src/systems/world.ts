@@ -1,3 +1,7 @@
+import { unlocks } from '../ui/unlocks'
+import { strategyOf, fieldContacts } from '../game/strategy'
+import type { SenateState } from '../game/senate'
+import { yearsBetween } from '../data/heroes'
 import { appianRoadBuilt } from '../data/map-sites'
 import { campaignSieges } from './sieges'
 import { recordOffensive, resistance, restYear, wearinessHappiness, wearinessOf, expansionRules } from '../game/expansion'
@@ -7,18 +11,18 @@ import { autoSettle, garrisonOf } from './conquest'
 // Páginas: 'map' (mapa vivo), 'region' (ficha), 'threat' (defensa de una plaza), 'event' (tarjeta) y 'ending' (epílogo).
 import '../ui/map.css'
 import { eventById, type Effects } from '../data/events'
-import { factions, isActive, likelyStance } from '../data/factions'
+import { factions, likelyStance } from '../data/factions'
 import { enemyUnitsFor } from '../game/combat'
-import { isRelevant, landLinks, ownerAt, regions, seaLinks } from '../data/regions'
+import { isRelevant, landLinks, regions, seaLinks } from '../data/regions'
 import { resources, rules } from '../data/rules'
 import { resourceText, t } from '../data/text'
 import { eventText, modLine, regionName, wt, worldUi as ui_ } from '../data/text-world'
-import { allUnits, armyPower, countUnits, legacyTroops, hasSupply, marchEta, marchPath, orderForce, validateArmy, type ArmyState, type Force } from '../game/army'
+import { allUnits, armyPower, countUnits, legacyTroops, hasSupply, marchEta, marchItinerary, marchPath, marchSupply, militaryPassage, orderForce, validateArmy, type ArmyState, type Force } from '../game/army'
 import { heroById } from '../data/heroes'
 import { mapUi } from '../data/text-map'
 import { forumLevel, hasBuilding, storageCaps } from '../game/city'
-import { factionIds, regionIds, sumMods, type Chronicle, type Mods, type RegionId } from '../game/contracts'
-import { normalizeDiplomacy, pactKinds, relationOf, supportBonus, traitsOf, type DiplomacyState } from '../game/diplomacy'
+import { factionIds, regionIds, sumMods, type Chronicle, type FactionId, type Mods, type RegionId } from '../game/contracts'
+import { kinOf, hasTradeRights, normalizeDiplomacy, pactKinds, relationOf, supportBonus, traitsOf, type DiplomacyState } from '../game/diplomacy'
 import { uiText as dipUi } from '../data/text-politics'
 import { romanizationOf, revolt as revoltRisk, type SubjectsState } from '../game/subjects'
 import { subjectFacts } from './trade'
@@ -30,11 +34,11 @@ import { chooseOption, describeEvent, initEvents, resolveEventsYear, type Events
 import type { State } from '../game/types'
 import {
   applyWorldEffects, queueSettlement, distance, heldRegions, initWorld, knownRegions, resolveBattle, resolveWorldYear, strengthEstimate, validateWorld,
-  worldRules, type ForeignArmy, type WorldFacts, type WorldState,
+  nominalFaction, worldRules, type ForeignArmy, type WorldFacts, type WorldState,
 } from '../game/world'
 import { eraBanner, eventArt, painted, resolveEventArt } from '../ui/art'
 import { effectLines, eventCard, parseChoice } from '../ui/event-panel'
-import { btn } from '../ui/format'
+import { btn, num } from '../ui/format'
 import { mountMap, type MapData, type MapViewport } from '../ui/map-lazy'
 import {
   eraIndex, globalMods, pageById, pendingDecisions, registerPage, registerSystem, sliceOf, withSlice,
@@ -102,11 +106,13 @@ export function playerPower(state: State, mods: Mods = {}) {
 export function worldFacts(state: State, mods: Mods = {}): WorldFacts {
   const slice = armySlice(state)
   const attitude: WorldFacts['attitude'] = {}
+  const pacts = new Set<FactionId>()
   const dip = diplomacySlice(state) ? normalizeDiplomacy(diplomacySlice(state)) : undefined
   for (const [id, rel] of Object.entries(dip?.relations ?? {}))
     if (rel && id in factions) {
       // Un pacto vigente (no agresión, paz, alianza, matrimonio, cliente) frena sus ataques: ninguno ataca mientras dure.
       const bound = !rel.war && rel.treaties.some(t => pactKinds.includes(t.kind) || t.kind === 'client')
+      if (bound) pacts.add(id as FactionId)
       attitude[id as keyof typeof attitude] = rel.war ? Math.min(rel.attitude, -20) : bound ? Math.max(rel.attitude, worldRules.friendly) : rel.attitude
     }
   const garrisons: Partial<Record<RegionId, number>> = {}
@@ -118,10 +124,17 @@ export function worldFacts(state: State, mods: Mods = {}): WorldFacts {
     const home = armyPower(slice.garrison, mods)
     if (home > 0) garrisons.roma = (garrisons.roma ?? 0) + home
   }
+  for (const city of (state.systems.subjects as SubjectsState | undefined)?.cities ?? []) {
+    if (city.town?.militia) garrisons[city.region] = (garrisons[city.region] ?? 0) + armyPower({ curiaWarrior: city.town.militia }, mods)
+  }
+  const militia = armyPower(legacyTroops(state.warriors, state.cavalry, state.garrison), mods)
+  garrisons.roma = (garrisons.roma ?? 0) + militia
   // Aliados y clientes refuerzan las guarniciones (DIPLOMACIA.md §4).
   const support = dip ? supportBonus(dip) : 0
   if (support) for (const id of Object.keys(garrisons) as RegionId[]) garrisons[id] = garrisons[id]! * (1 + support)
-  return { armyPower: playerPower(state, mods), attitude, garrisons, fleets: slice?.fleets.map(f => f.location), scouting: mods.scouting }
+  const coordination = new Set(factionIds.filter(f => dip && kinOf(dip, f).allies.some(a => dip.relations[a]?.war)))
+  const civilWar = (state.systems.senate as SenateState | undefined)?.effects.some(e => e.flag === 'civilWar')
+  return { difficulty: strategyOf(state).difficulty, civilWar, coordination, armyPower: playerPower(state, mods), attitude, pacts, garrisons, fleets: slice?.fleets.map(f => f.location), scouting: mods.scouting }
 }
 
 // ── Efectos de esdeveniments sobre el estado completo ───────────────────────
@@ -163,7 +176,7 @@ export function applyEventEffects(state: State, fx: Effects, source?: string): S
   for (const [good, shock] of Object.entries(fx.prices ?? {})) if (shock) prices.push({ good, pct: shock.pct, left: shock.years, source })
   next = withSlice(next, EVENTS, { ...events, timed, prices })
   if (fx.spawn?.length || fx.conquer?.length || fx.release?.length || fx.dismiss?.length)
-    next = withSlice(next, WORLD, applyWorldEffects(worldOf(next), fx, next.year))
+    next = withSlice(next, WORLD, applyWorldEffects(worldOf(next), fx, next.year, strategyOf(next).difficulty))
   return next
 }
 
@@ -308,11 +321,7 @@ registerSystem({
 })
 
 // ── Batallas desde el mapa ──────────────────────────────────────────────────
-/** Pueblo al que corresponde una región «independiente» en esta fecha (por los periodos de dueño del mapa), si lo hay. */
-export const nominalFaction = (region: RegionId, year: number) => {
-  const owner = ownerAt(region, year)
-  return owner !== 'rome' && owner !== 'free' && isActive(owner, year) ? owner : undefined
-}
+export { nominalFaction } from '../game/world'
 export const scoutingError = (state: State) => clamp(worldRules.estimateError * (1 - clamp(globalMods(state).scouting ?? 0, 0, 0.8)), 0.05, 1)
 
 /** Petición de ataque a una región: la fuerza enemiga sale del mundo (región + ejércitos acampados allí). */
@@ -338,8 +347,33 @@ export function campaignStrength(state: State, region: RegionId) {
   const st = world.regions[region]
   const faction = st.owner === 'free' ? nominalFaction(region, state.year) : st.owner === 'rome' ? undefined : st.owner
   const resist = resistance(region, state.year, faction, heldRegions(world).length).total
-  return Math.round(st.strength * strengthScale * growth * resist +
+  const support = adjacentSupport(state, region)
+  return Math.round((st.strength + support) * strengthScale * growth * resist +
     world.armies.filter(army => army.at === region && army.target === null).reduce((sum, army) => sum + army.strength, 0))
+}
+export function adjacentSupport(state: State, id: RegionId) {
+  const world = worldOf(state)
+  const owner = world.regions[id].owner
+  if (owner === 'rome' || owner === 'free' || campaignSieges(state).active.some(q => q.target === id)) return 0
+  const factor = [0, 0.12, 0.20, 0.28][strategyOf(state).difficulty]
+  const dip = diplomacySlice(state)
+  const allies = dip ? kinOf(dip, owner).allies : []
+  let strength = 0
+  for (const n of landLinks[id]) {
+    const neighbor = world.regions[n]
+    if (neighbor.owner === owner) strength += neighbor.strength
+    else if (neighbor.owner !== 'rome' && neighbor.owner !== 'free' && allies.includes(neighbor.owner)) strength += neighbor.strength / 2
+  }
+  return Math.min(world.regions[id].strength * 0.55, strength * factor)
+}
+export function intelligence(state: State, id: RegionId, contacts = fieldContacts(state)) {
+  const survey = strategyOf(state).surveys[id]
+  const current = contacts.has(id) || survey?.year === state.year
+  const age = survey ? Math.max(0, yearsBetween(survey.year, state.year)) : undefined
+  const power = current || !survey ? campaignStrength(state, id) : survey.power
+  const error = survey?.year === state.year ? 0.05 : current ? scoutingError(state) : Math.min(0.85, 0.4 + (age ?? 10) * 0.04)
+  const label = current ? 'Informe actual' : age === undefined ? 'Territorio explorado' : `Último informe · hace ${num(age)} ${age === 1 ? 'año' : 'años'}`
+  return { power, error, label }
 }
 export const defendRequest = (army: ForeignArmy): BattleRequest => ({
   kind: 'defend', region: army.target ?? army.at,
@@ -353,7 +387,7 @@ const openBattle = (request: BattleRequest, ui: UiContext): PageResult => {
 }
 
 // ── Páginas ─────────────────────────────────────────────────────────────────
-function visibility(state: State) {
+export function visibility(state: State) {
   const army = armySlice(state)
   const world = worldOf(state)
   const trade = state.systems.trade as TradeState | undefined
@@ -365,19 +399,35 @@ function visibility(state: State) {
   return knownRegions(world, contacts)
 }
 
+/** Tierras de un interlocutor que todavía no figuran en el mapa de Roma. */
+export function unknownFactionRegions(state: State, faction: FactionId, known = visibility(state)) {
+  const world = worldOf(state)
+  if (!world) return []
+  return regionIds.filter(id => !known.has(id) && isRelevant(id, eraIndex(state.year)) &&
+    (world.regions[id].owner === faction || (world.regions[id].owner === 'free' && nominalFaction(id, state.year) === faction)))
+}
+
 const scoutPrice = (state: State) => 18 + eraIndex(state.year) * 5
 
-function canScout(state: State, id: RegionId, known: ReadonlySet<RegionId>) {
+export function canScout(state: State, id: RegionId, known: ReadonlySet<RegionId>) {
   return isRelevant(id, eraIndex(state.year)) && !known.has(id) && (landLinks[id].some(next => known.has(next)) ||
     hasBuilding(state, 'port') && seaLinks[id].some(next => known.has(next)))
 }
 
-const mapForce = (f: Force, world: WorldState, fleet: boolean) => ({
-  id: f.id, at: f.location, strength: Math.round(armyPower(f.units)), label: f.name, morale: f.morale, orders: f.orders,
-  supplied: hasSupply(world, f.location, fleet),
-  general: f.general ? heroById[f.general]?.name : undefined,
-  path: f.orders === 'march' && f.target ? marchPath(f, f.target, world, fleet) ?? [] : [],
-})
+export function exploreRegion(state: State, region: RegionId) {
+  if (!regionIds.includes(region) || !canScout(state,region,visibility(state)) || state.stock.coins < scoutPrice(state)) return
+  const world = worldOf(state)
+  return withSlice({ ...state, stock: { ...state.stock, coins: state.stock.coins - scoutPrice(state) } },
+    WORLD, { ...world, scouted: [...(world.scouted ?? []), region] })
+}
+
+const mapForce = (f: Force, world: WorldState, fleet: boolean, year: number, paved: boolean, passage: ReturnType<typeof militaryPassage>) => {
+  return {
+    id: f.id, at: f.location, strength: Math.round(armyPower(f.units)), label: f.name, morale: f.morale, orders: f.orders,
+    supplied: hasSupply(world, f.location, fleet, passage), target: f.target, ...marchItinerary(f, world, year, fleet, paved, passage),
+    general: f.general ? heroById[f.general]?.name : undefined,
+  }
+}
 /** Dónde está cada ficha del mapa (claves «f:», «a:», «s:» de map-view): sirve para animar lo que se ha movido desde la última vez. */
 export const mapUnitSnapshot = (state: State): Record<string, RegionId> => {
   const slice = armySlice(state)
@@ -395,9 +445,10 @@ export function sendForce(state: State, forceId: string, region: RegionId, force
   if (force.location === region) return { error: mapUi.err.same }
   const world = worldOf(state)
   const fleet = slice.fleets.some(f => f.id === forceId)
-  if (world.regions[region].owner !== 'rome') return { error: mapUi.err.unsafe }
+  const passage = militaryPassage(state)
+  if (world.regions[region].owner !== 'rome' && (fleet || !passage(region))) return { error: mapUi.err.unsafe }
   if (fleet && !regions[region].coast) return { error: mapUi.err.notCoast }
-  const path = marchPath(force, region, world, fleet)
+  const path = marchPath(force, region, world, fleet, passage)
   if (!path?.length) return { error: mapUi.err.noRoute }
   const pushed = forced && !fleet
   const plan = orderForce(slice, forceId, 'march', region, pushed)
@@ -406,13 +457,16 @@ export function sendForce(state: State, forceId: string, region: RegionId, force
 }
 function mapData(state: State, selected?: RegionId | null): MapData {
   const slice = armySlice(state)
+  const passage = militaryPassage(state)
   const era = eraIndex(state.year)
   const world = worldOf(state)
   const diplomacy = normalizeDiplomacy(diplomacySlice(state))
   const subjects = state.systems.subjects as (SubjectsState & { culture: number }) | undefined
   const facts = subjects && subjectFacts(state, subjects)
   const trade = state.systems.trade as TradeState | undefined
+  const mods = globalMods(state)
   const known = visibility(state)
+  const contacts = fieldContacts(state)
   return {
     known, scout: id => canScout(state, id, known) ? scoutPrice(state) : undefined,
     sieges: campaignSieges(state).active, appianRoad: appianRoadBuilt(state),
@@ -424,6 +478,10 @@ function mapData(state: State, selected?: RegionId | null): MapData {
     })),
     pacts: Object.entries(diplomacy.ties).filter(([, tie]) => tie.kind === 'ally').map(([key]) => key.split('|') as [typeof factionIds[number], typeof factionIds[number]]),
     rumors: Object.keys(diplomacy.warnings) as (typeof factionIds[number])[],
+    passage: regionIds.filter(passage),
+    peopleOf: region => nominalFaction(region, state.year),
+    tradePartners: factionIds.filter(faction => hasTradeRights(diplomacy, faction, state.year)),
+    provinces: Object.fromEntries(subjects?.cities.map(city => [city.region, { loyalty: city.loyalty, ...facts?.garrisons[city.region] }]) ?? []),
     romanization: Object.fromEntries(subjects?.cities.map(city => [city.region, romanizationOf(city)]) ?? []),
     unrest: Object.fromEntries(subjects && facts ? subjects.cities.map(city => [city.region, revoltRisk(city, facts)]) : []),
     trade: trade?.routes,
@@ -431,14 +489,22 @@ function mapData(state: State, selected?: RegionId | null): MapData {
       const army = [...(slice?.armies ?? []), ...(slice?.fleets ?? [])].find(item => item.id === force)
       if (!army) return undefined
       const fleet = !!slice?.fleets.some(item => item.id === force)
-      const path = marchPath(army, destination, world, fleet)
+      const path = marchPath(army, destination, world, fleet, passage)
       const paved = !fleet && appianRoadBuilt(state)
-      return path ? { path, years: marchEta(army, path, false, paved), rushed: fleet ? undefined : marchEta(army, path, true, paved) } : undefined
+      return path ? { path, years: marchEta(army, path, false, paved), rushed: fleet ? undefined : marchEta(army, path, true, paved),
+        cost: marchSupply(army, mods), blocked: path.find(id => world.armies.some(enemy => enemy.at === id && enemy.target !== null)),
+        unsupplied: path.find(id => !hasSupply(world, id, fleet, passage)) } : undefined
     },
-    armies: slice?.armies.map(f => mapForce(f, world, false)),
-    fleetForces: slice?.fleets.map(f => mapForce(f, world, true)),
+    armies: slice?.armies.map(f => mapForce(f, world, false, state.year, appianRoadBuilt(state), passage)),
+    fleetForces: slice?.fleets.map(f => mapForce(f, world, true, state.year, false, passage)),
     fleets: slice?.fleets.map(f => f.location),
-    scouting: scoutingError(state), enemyStrength: id => campaignStrength(state, id),
+    scouting: scoutingError(state), enemyStrength: id => intelligence(state, id, contacts).power,
+    intel: id => intelligence(state, id, contacts),
+    contested: strategyOf(state).plans.map(p => p.to),
+    seats: factionIds.flatMap(f => {
+      const seat = [...factions[f].home, ...regionIds].find(id => world.regions[id].owner === f)
+      return seat && known.has(seat) ? [seat] : []
+    }),
     attitude: Object.fromEntries(Object.entries(diplomacySlice(state)?.relations ?? {}).map(([id, r]) => [id, r?.attitude ?? 0])),
     traits: faction => {
       const dip = diplomacySlice(state)
@@ -480,16 +546,13 @@ registerPage({
     const controller = mountMap(root, previous ? { ...data, from: previous } : data, (action, target, extra) => {
       const region = target as RegionId
       if (action === 'map-scout') {
-        if (!regionIds.includes(region) || !canScout(state, region, visibility(state)) || state.stock.coins < scoutPrice(state))
-          return done({ toast: { message: 'No se puede costear o alcanzar esta expedición.', kind: 'error' } })
-        const world = worldOf(state)
-        const next = withSlice({ ...state, stock: { ...state.stock, coins: state.stock.coins - scoutPrice(state) } },
-          WORLD, { ...world, scouted: [...(world.scouted ?? []), region] })
+        const next = exploreRegion(state,region)
+        if (!next) return done({ toast: { message: 'No se puede costear o alcanzar esta expedición.', kind: 'error' } })
         return done({ state: next, toast: { message: `Los exploradores regresan de ${regionName(region)}.`, kind: 'ok' }, open: { page: 'map', value: region } })
       }
       if (action === 'siege-open') return done({ open: { page: 'siege', value: region } })
       if (action === 'map-send' || action === 'map-rush') {
-        if (worldOf(state).regions[region]?.owner === 'rome') {
+        if (worldOf(state).regions[region]?.owner === 'rome' || (data.passage?.includes(region) && !data.fleetForces?.some(fleet => fleet.id === extra))) {
           const sent = sendForce(state, extra ?? '', region, action === 'map-rush')
           return done('error' in sent ? { toast: { message: sent.error, kind: 'error' } } : { state: sent.state, toast: { message: mapUi.march(sent.name, regions[region].name, sent.years), kind: 'ok' }, open: { page: 'map', value: region } })
         }
@@ -501,6 +564,7 @@ registerPage({
         ui.view.army = { tab: fleet ? 'fleets' : 'armies', selected: target, steps: (ui.view.army as { steps?: Record<string, number> } | undefined)?.steps ?? {} }
         return done({ open: { page: 'army' } })
       }
+      if (action === 'map-trade') return done({ open: { page: 'trade', value: `routes/${region}` } })
       if (action === 'map-diplomacy') {
         ui.view.diplomacy = { open: target }
         return done({ open: { page: 'diplomacy', value: target } })
@@ -524,35 +588,75 @@ registerPage({
 
 function garrisonRows(state: State, id: RegionId) {
   const g = garrisonOf(state, id)
-  return `${g.required ? `<div class="map-row"><dt>Guarnición</dt><dd>${g.present} de ${g.required}</dd></div>` : ''}${g.missing > 0 ? `<p class="notice">Guarnición corta: faltan ${g.missing} soldados.</p>` : ''}`
+  return `${g.required ? `<div class="map-row"><dt>Guarnición</dt><dd>${num(g.present)} de ${num(g.required)}</dd></div>` : ''}${g.missing > 0 ? `<p class="notice">Guarnición corta: faltan ${num(g.missing)} soldados.</p>` : ''}`
 }
 const row = (label: string, value: string) => `<div class="map-row"><dt>${label}</dt><dd>${value}</dd></div>`
 registerPage({
   id: 'region',
+  prefixes: ['region-'],
+  click: (action, value, state) => {
+    if (action === 'region-spy') {
+      const id = regionIds.find(r => r === value)
+      const cost = scoutPrice(state)
+      if (!id || !visibility(state).has(id) || worldOf(state).regions[id].owner === 'rome' || state.stock.coins < cost ||
+        strategyOf(state).surveys[id]?.year === state.year) return { toast: { message: 'Informe no disponible o faltan denarios.', kind: 'error' } }
+      const s = structuredClone(strategyOf(state))
+      s.surveys[id] = { year: state.year, power: campaignStrength(state, id) }
+      return { state: withSlice({ ...state, stock: { ...state.stock, coins: state.stock.coins - cost } }, 'strategy', s) }
+    }
+    if (action === 'region-trade') return { open: { page: 'trade', value: `routes/${value}` } }
+    if (action === 'region-diplomacy') return { open: { page: 'diplomacy', value } }
+  },
   title: () => ui_.region.title,
   render: (state, value) => {
     const id = (value in regions ? value : 'roma') as RegionId
     const r = regions[id]
     const st = worldOf(state).regions[id]
     const own = st.owner === 'rome'
-    const [lo, hi] = strengthEstimate(campaignStrength(state, id), scoutingError(state))
+    const intel = intelligence(state, id)
+    const [lo, hi] = strengthEstimate(intel.power, intel.error)
+    const plan = strategyOf(state).plans.find(p => p.to === id)
     const nominal = st.owner === 'free' ? nominalFaction(id, state.year) : undefined
     const owner = st.owner === 'rome' ? wt.owner.rome : st.owner === 'free' ? (nominal ? factions[nominal].name : wt.owner.free) : factions[st.owner].name
     const faction = st.owner === 'rome' ? undefined : st.owner === 'free' ? (nominal ? factions[nominal] : undefined) : factions[st.owner]
+    const diplomacy = normalizeDiplomacy(diplomacySlice(state))
+    const relation = faction && diplomacy.relations[faction.id]
+    const routes = (state.systems.trade as TradeState | undefined)?.routes.filter(entry => entry.to === id) ?? []
+    const embargo = faction && strategyOf(state).embargo[faction.id]
+    const prohibited = !!embargo && embargo > state.year
+    const commercial = !!(faction && hasTradeRights(diplomacy, faction.id, state.year))
+    const known = visibility(state)
+    const border = [...landLinks[id], ...seaLinks[id]].filter(neighbor => known.has(neighbor))
     const passive = Object.entries(r.passive).map(([k, v]) => modLine(k as keyof typeof wt.mod, v!))
     return `<article class="map-detail"><p class="map-kicker">${wt.terrain[r.terrain]}</p><h3>${r.name}</h3>
       <dl class="map-rows">
         ${row(wt.map.owner, owner)}
-        ${own ? row(wt.map.status, wt.status[st.status]) : row(wt.map.strength, wt.map.estimate(lo, hi))}
+        ${!own ? row('Inteligencia', intel.label) : ''}
+        ${plan ? row('En disputa', factions[plan.leader].name + ' · ' + t.monthless(plan.due)) : ''}
+        ${faction && kinOf(diplomacy, faction.id).allies.length ? row('Aliados', kinOf(diplomacy, faction.id).allies.map(f => factions[f].name).join(', ')) : ''}
+        ${!own && intel.error <= 0.3 && adjacentSupport(state, id) ? row('Refuerzos', 'Incluidos en la estimación. El cerco corta su llegada.') : ''}
+        ${relation ? row('Relación con Roma', relation.war ? 'Guerra' : relation.treaties.some(p => p.kind === 'client') ? 'Cliente'
+          : relation.treaties.some(p => p.kind === 'alliance') ? 'Alianza' : relation.treaties.some(p => pactKinds.includes(p.kind)) ? 'Pacto vigente' : 'Sin pacto') : ''}
+        ${own ? row(wt.map.status, wt.status[st.status]) : row(wt.map.strength, `${wt.map.estimate(lo, hi)} puntos de fuerza`)}
         ${faction ? row(wt.map.tendency, `${wt.tendency[faction.tendency]} · ${wt.map.stance}: ${wt.stance[likelyStance(faction.id)]}`) : ''}
         ${row(wt.map.terrain, `${wt.terrain[r.terrain]}. ${wt.terrainNote[r.terrain]}`)}
         ${row(wt.map.good, wt.good[r.good])}
-        ${row(wt.map.resource, r.yield ? `${wt.resource[r.resource]} · ${r.yield} ${wt.map.perYear}` : '—')}
+        ${row(wt.map.resource, r.yield ? `${wt.resource[r.resource]} · ${num(r.yield)} ${wt.map.perYear}` : '—')}
+        ${prohibited || commercial || relation?.war || routes.length ? row('Comercio', [
+          relation?.war ? 'Suspendido por la guerra' : prohibited ? 'Embargo hasta ' + t.monthless(embargo!) : commercial ? 'Derechos comerciales vigentes' : 'Sin acuerdo comercial',
+          routes.length ? `${num(routes.length)} ${routes.length === 1 ? 'ruta' : 'rutas'}` : '',
+        ].filter(Boolean).join(' · ')) : ''}
+        ${border.length ? row('Regiones vecinas conocidas', border.map(regionName).join(' · ')) : ''}
         ${row(wt.map.passive, passive.length ? passive.join(' · ') : wt.noPassive)}
       </dl>
       ${own && id !== 'roma' ? garrisonRows(state, id) : ''}
       ${!own && r.terrain === 'city' ? '<p class="notice">Plaza amurallada. Puedes asaltarla, pero las máquinas de asedio mejoran tus opciones.</p>' : ''}
-      <div class="map-actions">${!own ? btn(wt.map.attack, 'map-campaign', id, 'primary') : ''}${own && id !== 'roma' ? btn('Guarnición', 'settle-garrison', id, 'quiet', 'shield') : ''}${btn(ui_.region.back, 'map-open', id, 'quiet')}</div></article>`
+      <div class="map-actions">
+        ${unlocks(state)['Espionaje en el mapa'] && !own && known.has(id) && strategyOf(state).surveys[id]?.year !== state.year ? btn(`Enviar espía · ${num(scoutPrice(state))} denarios`, 'region-spy', id, 'quiet', 'spy') : ''}
+        ${own && (state.systems.subjects as {cities?:{region:string}[]} | undefined)?.cities?.some(c=>c.region===id) ? btn('Gobierno local', 'civic-open', id, 'quiet', 'town') : ''}
+        ${!own ? btn(wt.map.attack, 'map-campaign', id, 'primary') : ''}${own && id !== 'roma' ? btn('Guarnición', 'settle-garrison', id, 'quiet', 'shield') : ''}
+        ${relation && faction ? btn('Negociar', 'region-diplomacy', faction.id, 'quiet', 'diplomacy') : ''}
+        ${id !== 'roma' ? btn('Ver rutas', 'region-trade', id, 'quiet', 'trade') : ''}${btn(ui_.region.back, 'map-open', id, 'quiet')}</div></article>`
   },
 })
 
@@ -651,6 +755,7 @@ registerPage({
       <p class="ending-rank"><strong>${ui_.ending.rank}:</strong> ${wt.end.ranks[rankIndex(e.score)]}</p>
       <dl class="map-rows">${rows}</dl>
       ${e.state === 'victory' ? `<p class="threat-note">${ui_.ending.noMore}</p>` : ''}
+      <p>Legados de Roma · ${strategyOf(state).milestones.length} / 4</p>
       <div class="map-actions">${endButtons(e.state === 'defeat')}${btn(ui_.ending.close, 'ending-close', '', 'quiet')}</div>
     </article>`
   },

@@ -65,7 +65,7 @@ describe('fundación y obras', () => {
     expect(duration('house', 25)).toBe(5)
     expect(cost('wall', 2).wood).toBe(Math.round(cost('wall', 1).wood * rules.costGrowth))
     // Los tipos que escalan (cantera…) pagan además por sus copias equivalentes.
-    expect(cost('quarry', 2).wood).toBe(Math.round(36 * rules.costGrowth * costFactor('quarry', 2)))
+    expect(cost('quarry', 2).wood).toBe(Math.round(36 * rules.costGrowth * costFactor('quarry', 2) * 0.85))
     const higherForum = structuredClone(state)
     higherForum.buildings[0].level = 2
     const noBuilders = dispatch(higherForum, { kind: 'build', building: 'granary' })
@@ -111,9 +111,10 @@ describe('población, economía y felicidad', () => {
     const report = economy(state)
     expect(forecast).toMatchObject({ deficit: false, factor: 1 })
     expect(forecast.people).toBeGreaterThan(state.people)
-    expect(populationForecast(state, { ...report, gross: { ...report.gross, wheat: report.grain } })).toMatchObject({ factor: 0, people: state.people })
+    expect(populationForecast(state, { ...report, wheatPotential: report.grain, gross: { ...report.gross, wheat: report.grain } }))
+      .toMatchObject({ factor: 0, people: state.people })
     const starving = { ...state, stock: { ...state.stock, wheat: 0 } }
-    const shortage = populationForecast(starving, { ...report, gross: zeroStock() })
+    const shortage = populationForecast(starving, { ...report, wheatPotential: 0, gross: zeroStock() })
     expect(shortage).toMatchObject({ deficit: true, factor: -1 })
     expect(shortage.people).toBeLessThan(state.people)
   })
@@ -524,6 +525,8 @@ describe('edificios de la segunda ola', () => {
 
   it('el Puerto solo existe en Ostia: pide barrio abierto y Mercado', () => {
     const state = upTo(rich(startGame(1)), 8)
+    expect(workError(state, 'port', 1)).toBe('era')
+    state.year = -509
     expect(workError(state, 'port', 1)).toBe('needs')
     const market = withBuildings(state, 'market')
     expect(workError(market, 'port', 1)).toBe('districtLocked')
@@ -545,14 +548,14 @@ describe('edificios de la segunda ola', () => {
     expect(heroCap(withBuildings(startGame(1), ['statue', 5]))).toBe(3)
   })
 
-  it('los efectos por nivel se frenan en el tope de cada tipo (10; 20 en los que ya no tienen segunda copia)', () => {
+  it('los efectos aumentan más despacio tras el umbral de cada tipo', () => {
     expect(buildingMods(startGame(1))).toEqual({})
     const state = withBuildings(startGame(1), ['temple', 3], ['curia', 2])
     const mods = buildingMods(state)
     expect(mods.happiness).toBeCloseTo(0.8 * 3, 5)
     expect(mods.influence).toBeCloseTo(0.4 * 2, 5)
-    expect(buildingMods(withBuildings(startGame(1), ['temple', 25])).happiness).toBeCloseTo(0.8 * 20, 5)
-    expect(buildingMods(withBuildings(startGame(1), ['curia', 25])).influence).toBeCloseTo(0.4 * 10, 5)
+    expect(buildingMods(withBuildings(startGame(1), ['temple', 25])).happiness).toBeCloseTo(0.8 * 20.5, 5)
+    expect(buildingMods(withBuildings(startGame(1), ['curia', 25])).influence).toBeCloseTo(0.4 * 11.5, 5)
   })
 
   it('las partidas v5 sin edificios nuevos cargan igual y las nuevas se guardan y recuperan', () => {
@@ -560,6 +563,7 @@ describe('edificios de la segunda ola', () => {
     expect(decode(JSON.stringify({ version: 5, state: old })).buildings).toEqual(old.buildings)
     const modern = withBuildings(old, ['barracks', 2], ['academy', 1])
     modern.districts.push('forum')
+    modern.buildings.find(b => b.kind === 'forum')!.level = 2
     const back = decode(encode(modern))
     expect(back.buildings.map(b => [b.kind, b.level])).toEqual(modern.buildings.map(b => [b.kind, b.level]))
   })

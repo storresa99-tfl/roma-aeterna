@@ -5,44 +5,70 @@ import { humanParts } from './models/actors'
 export function mountClash(host: HTMLElement, won: boolean, start: number, duration: number) {
   const width = host.clientWidth, height = host.clientHeight
   if (!width || !height || performance.now() - start > 1200) return
-  const renderer = new T.WebGLRenderer({ alpha: true, antialias: false, powerPreference: 'low-power' })
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.4))
+  const renderer = new T.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' })
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(900_000 / (width * height))))
   renderer.setSize(width, height)
   renderer.domElement.className = 'clash-diorama'
   renderer.domElement.setAttribute('aria-hidden', 'true')
   const scene = new T.Scene()
   const aspect = width / height
-  const frame = Math.max(4.4, 4.7 / aspect)
+  const frame = Math.max(2.34, 5.08 / aspect)
   const camera = new T.OrthographicCamera(-aspect * frame, aspect * frame, frame, -frame, 0.1, 50)
-  camera.position.set(1, 7, 11)
-  camera.lookAt(0, 0.5, 0)
-  scene.add(new T.HemisphereLight(0xffeed0, 0x806848, 2.3))
-  const sun = new T.DirectionalLight(0xffe6c6, 2.1)
+  camera.position.set(1.6, 6.5, 11)
+  camera.lookAt(0, 0.65, 0)
+  scene.add(new T.HemisphereLight(0xfff1de, 0xaf9392, 2.08))
+  const sun = new T.DirectionalLight(0xffedcd, 3.1)
   sun.position.set(-5, 6, 8)
-  scene.add(sun)
+  const rim = new T.DirectionalLight(0xffdb9c, 1.15)
+  rim.position.set(3, 4, -6)
+  scene.add(sun, rim)
   const people = humanParts()
   const wood = new T.MeshLambertMaterial({ color: 0x685039 })
-  const pole = new T.CylinderGeometry(0.026, 0.035, 1.8, 5)
-  const banner = new T.PlaneGeometry(0.56, 0.43)
-  const geometries = new Set([...Object.values(people), pole, banner])
-  const materials: T.Material[] = [wood]
-  const parts = [people.torsoShort, people.head, people.soldier, people.leg]
-  const armies = [0xa64a3b, 0x546c5c].map(color => {
+  const pole = new T.CylinderGeometry(.026,.043,2.1,6)
+  const banner = new T.PlaneGeometry(.76,.52,16,6).translate(.38,0,0)
+  const clothColors = new T.BufferAttribute(new Float32Array(banner.attributes.position.count * 3),3)
+  for (let i=0;i<clothColors.count;i++) {
+    const u = banner.attributes.uv.getX(i), v = banner.attributes.uv.getY(i)
+    const diamond = Math.abs(u-.5)*1.5 + Math.abs(v-.5)
+    clothColors.setXYZ(i, u===0 || u===1 || v===0 || v===1 || diamond<.29 ? 1 : 0,0,0)
+  }
+  banner.setAttribute('color',clothColors)
+  const shade = new T.CircleGeometry(1,12).rotateX(-Math.PI/2)
+  const shadow = new T.MeshBasicMaterial({ color:0x391f2c, opacity:.3, transparent:true, depthWrite:false })
+  const geometries = new Set([...Object.values(people), pole, banner, shade])
+  const materials: T.Material[] = [wood,shadow]
+  const parts = [people.torsoShort, people.head, people.soldier, people.leg, people.leg, people.arm, people.arm, shade]
+  const armies = [0xa3262a, 0x36536a].map((color,team) => {
     const group = new T.Group()
     const tunic = new T.MeshLambertMaterial({ color, vertexColors: true })
     const figure = new T.MeshLambertMaterial({ vertexColors: true })
-    const flag = new T.MeshLambertMaterial({ color, side: T.DoubleSide })
+    const flag = new T.MeshLambertMaterial({ vertexColors:true,side:T.DoubleSide })
+    const silk = banner.clone()
+    const base = new T.Color(color), gold = new T.Color(0xffcd6b)
+    for (let i=0;i<clothColors.count;i++) {
+      const c = clothColors.getX(i) ? gold : base
+      silk.attributes.color.setXYZ(i,c.r,c.g,c.b)
+    }
+    geometries.add(silk)
     materials.push(tunic, figure, flag)
-    const meshes = [...parts, people.leg].map((geometry, index) => {
-      const mesh = new T.InstancedMesh(geometry, index === 0 ? tunic : figure, 21)
+    const meshes = parts.map((geometry, index) => {
+      if (team && index===2) {
+        geometry = geometry.clone()
+        geometries.add(geometry)
+        const tint = geometry.attributes.color
+        for (let i=0;i<tint.count;i++) {
+          if (tint.getX(i)>tint.getY(i)*5) tint.setXYZ(i,base.r,base.g,base.b)
+        }
+      }
+      const mesh = new T.InstancedMesh(geometry, index === 0 ? tunic : geometry===shade ? shadow : figure, 21)
       mesh.frustumCulled = false
       group.add(mesh)
       return mesh
     })
     const mast = new T.Mesh(pole, wood)
-    mast.position.y = 0.9
-    const cloth = new T.Mesh(banner, flag)
-    cloth.position.set(-0.3, 1.55, 0)
+    mast.position.set(team ? .84 : -.84,1.05,-.38)
+    const cloth = new T.Mesh(silk, flag)
+    cloth.position.set(mast.position.x,1.74,mast.position.z)
     group.add(mast, cloth)
     scene.add(group)
     return { group, meshes, cloth }
@@ -80,17 +106,40 @@ export function mountClash(host: HTMLElement, won: boolean, start: number, durat
     armies.forEach(({ group, meshes, cloth }, team) => {
       const direction = team === 0 ? -1 : 1
       const loser = team === (won ? 1 : 0)
-      group.position.x = direction * (3.15 - charge * 2.72 + retreat * (loser ? 2.9 : -0.75))
-      cloth.rotation.y = Math.sin(time / 170) * 0.35
+      group.position.x = direction * (2.68 - charge * 2.37 + retreat * (loser ? 2.63 : -.92))
+      cloth.rotation.y = team ? 0 : Math.PI
+      const wave = cloth.geometry.attributes.position
+      for (let j=0;j<wave.count;j++) {
+        const u = cloth.geometry.attributes.uv.getX(j)
+        wave.setZ(j,u*.133*Math.sin(8*u-time/134+team))
+        wave.setY(j,banner.attributes.position.getY(j)+u*(.044*Math.sin(7*u-time/151)-.083))
+      }
+      wave.needsUpdate = true
+      cloth.geometry.computeVertexNormals()
+      const facing = direction * (loser ? -1 + retreat * 2 : -1) * Math.PI / 2
       for (let i = 0; i < 21; i++) {
         const row = Math.floor(i / 7)
-        const z = (i % 7 - 3) * 0.48
-        const stride = Math.sin(time / 69 + i * 0.64)
-        const bias = Math.cos(time / 86 + i * 1.3) * melee
+        const z = (i % 7 - 3) * .59 + Math.sin(i*37)*.043
+        const stride = Math.sin(time / 81 + i * .64)
+        const bias = Math.cos(time / 103 + i * 1.3) * melee
+        const x = direction * (row*.61 + bias*.09 + Math.sin(i*22.4)*.045)
+        const size = 1.17+.083*Math.cos(i*25.8)
+        const bounce = .034*Math.abs(stride)
         meshes.forEach((mesh, limb) => {
-          matrix.position.set(direction * (row * 0.61 + bias * 0.11) + (limb > 2 ? (limb === 3 ? 1 : -1) * stride * 0.075 : 0),
-            limb > 2 ? 0.21 + Math.max(0, stride * 0.02) : Math.max(0, stride * 0.04), z + (limb > 2 ? (limb === 3 ? 0.062 : -0.062) : 0))
-          matrix.rotation.set(limb > 2 ? stride * (limb === 3 ? 0.38 : -0.38) : bias * 0.1, direction * (loser ? -1 + retreat * 2 : -1) * Math.PI / 2, 0)
+          const leg = limb === 3 || limb === 4
+          const arm = limb === 5 || limb === 6
+          const side = limb%2 ? 1 : -1
+          const offset = arm ? .128*side : leg ? .058*side : 0
+          const y = arm ? .45 : leg ? .215 : 0
+          matrix.position.set(x+Math.cos(facing)*offset*size, bounce+y*size, z-Math.sin(facing)*offset*size)
+          const swing = leg ? side*stride*.44 : arm ? -.87+side*stride*.24 : bias*.12
+          matrix.rotation.set(swing,facing,0,'YXZ')
+          matrix.scale.setScalar(size)
+          if (limb===7) {
+            matrix.rotation.set(0,.52,0)
+            matrix.position.set(x+.086,0,z-.08)
+            matrix.scale.set(.32,1,.185)
+          }
           matrix.updateMatrix()
           mesh.setMatrixAt(i, matrix.matrix)
         })

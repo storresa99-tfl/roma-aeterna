@@ -7,6 +7,7 @@ export type UnitData = {
   id: string
   category: UnitCategory
   era: Era
+  from?: number
   attack: number
   defense: number
   hp: number
@@ -40,7 +41,7 @@ const rows: Row[] = [
   ['phalanxServian', 'infantry', 1, 13, 12, 36, { wood: 8, iron: 3, coins: 14 }, [0.4, 0.17], 1, ['barracks', 2], undefined, 'manipularLegion'],
   ['manipularLegion', 'infantry', 1, 16, 13, 38, { wood: 8, iron: 6, coins: 20 }, [0.4, 0.2], 1, ['barracks', 3], 'military.maniple', 'veteranManiple'],
   ['equites', 'cavalry', 1, 18, 9, 32, { wood: 12, iron: 4, coins: 30 }, [0.6, 0.28], 1, ['stables', 2], undefined, 'gallicAuxCavalry'],
-  ['velites', 'ranged', 1, 12, 5, 24, { wood: 6, iron: 2, coins: 12 }, [0.35, 0.15], 1, ['range', 2], undefined, 'sagittarii'],
+  ['velites', 'ranged', 2, 12, 5, 24, { wood: 6, iron: 2, coins: 12 }, [0.35, 0.15], 1, ['range', 2], undefined, 'sagittarii'],
   ['ram', 'siege', 1, 25, 6, 60, { wood: 60, iron: 10, coins: 40 }, [0.5, 0.3], 4, ['siegeWorkshop', 1], 'siege.ram', 'ballista'],
   ['servianLevy', 'infantry', 1, 11, 9, 33, { wood: 7, coins: 10 }, [0.35, 0.14], 1, ['barracks', 2], undefined, 'hastati'],
   // Época 2: Guerras Púnicas
@@ -121,12 +122,14 @@ export const factionRoster: Partial<Record<FactionId, Roster>> = {
 
 /** Capacidad de transporte por nave: una flota con un ejército en el mismo puerto puede llevarlo a las islas y costas lejanas. */
 const shipCarries: Record<string, number> = { bireme: 30, trireme: 50, quinquereme: 80, liburna: 40 }
+// Livio, Ab urbe condita 26.4 (Capua). Fecha de acceso del juego; el origen de la unidad es debatido.
+export const velitesFrom = -211
 export const units: Record<string, UnitData> = Object.fromEntries(rows.map(([id, category, era, attack, defense, hp, cost, [wheat, coins], workers, [b, level], tech, upgradesTo]) =>
   [id, { id, category, era, attack, defense, hp, cost, upkeep: { wheat, coins }, workers, building: { id: b, level }, tech, upgradesTo,
     morale: id === 'triarii' || id === 'praetorian' ? 78 : category === 'siege' ? 54 : 60,
     speed: category === 'cavalry' || category === 'naval' || id === 'horseArcher' ? 2 : 1,
     terrain: terrainBonus[id] ?? {}, ...(Object.hasOwn(opponents, id) ? { enemyOnly: true } : {}),
-    ...(id === 'quinquereme' ? { corvus: true } : {}), ...(shipCarries[id] ? { carries: shipCarries[id] } : {}) } satisfies UnitData]))
+    ...(id === 'velites' ? { from: velitesFrom } : {}), ...(id === 'quinquereme' ? { corvus: true } : {}), ...(shipCarries[id] ? { carries: shipCarries[id] } : {}) } satisfies UnitData]))
 export const unitIds = Object.keys(units)
 export const isUnit = (id: string) => Object.hasOwn(units, id)
 export const unitsOf = (category: UnitCategory) => Object.values(units).filter(u => u.category === category)

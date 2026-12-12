@@ -1,3 +1,4 @@
+import { finish } from './models/materials'
 import * as T from 'three'
 import { localRandom } from './terrain'
 import type { CityWeather } from './signals'
@@ -63,7 +64,7 @@ export function createAtmosphere(scene: T.Scene, renderer: T.WebGLRenderer) {
   // PCFSoftShadowMap is deprecated in r183: PCFShadowMap is already filtered and honours shadow.radius.
   renderer.shadowMap.type = T.PCFShadowMap
 
-  const fog = new T.Fog(0xecdcb0, 80, 300)
+  const fog = new T.Fog(0xecdcb0, 72, 270)
   const fogColor = fog.color
   scene.fog = fog
   scene.background = fogColor
@@ -72,12 +73,14 @@ export function createAtmosphere(scene: T.Scene, renderer: T.WebGLRenderer) {
   // (Intensities are tuned for the `paint()` ramp in models/materials.ts: a lit top face lands near 1.0.)
   const hemi = new T.HemisphereLight(0xfff1d6, 0xc2ae72, 1.95)
   const sun = new T.DirectionalLight(0xffd29a, 2.2)
-  const sunDir = new T.Vector3(-0.66, 0.52, 0.32).normalize()
+  const sunDir = new T.Vector3(-0.66, 0.65, 0.29).normalize()
   sun.castShadow = true
   sun.shadow.mapSize.set(2048, 2048)
   sun.shadow.bias = -0.0005
   sun.shadow.normalBias = 0.035
-  sun.shadow.radius = 3.2
+  sun.shadow.radius = 1.85
+  sun.shadow.autoUpdate = false
+  sun.shadow.needsUpdate = true
   sun.shadow.camera.near = 10
   sun.shadow.camera.far = 220
   scene.add(hemi, sun, sun.target)
@@ -120,6 +123,7 @@ export function createAtmosphere(scene: T.Scene, renderer: T.WebGLRenderer) {
   let baseSun = 2.2
   let baseHemi = 1.95
   let ambientOn = true
+  let cloudsStatic = false
   let night = false
   let displayedYear = -753
   let weather: CityWeather = 'clear'
@@ -147,15 +151,15 @@ export function createAtmosphere(scene: T.Scene, renderer: T.WebGLRenderer) {
       void main() {
         vec2 px = gl_FragCoord.xy / uPR;
         float grain = hash(floor(px / 1.3)) - 0.5;
-        float fibre = vnoise(px * vec2(0.9, 0.12)) + vnoise(px * vec2(0.11, 0.8)) - 1.0;
-        float mottle = vnoise(px / 46.0) * 0.6 + vnoise(px / 13.0) * 0.4 - 0.5;
+        float fibre = vnoise(px * vec2(0.81, 0.13)) - 0.5;
+        float mottle = vnoise(px / 37.0) - 0.5;
         vec2 q = (vUv - 0.5) * vec2(0.9, 1.0);
-        float ragged = length(q) + (vnoise(px / 28.0) - 0.5) * 0.07;
+        float ragged = length(q) + mottle * 0.065;
         float v = smoothstep(0.34, 0.8, ragged);
         vec3 paper = vec3(0.99, 0.94, 0.82);
         vec3 edge = vec3(0.50, 0.33, 0.16);
-        float wash = 0.02 + mottle * 0.06 + grain * 0.045 + fibre * 0.03;
-        float a = clamp(wash + v * 0.36, 0.0, 0.7);
+        float wash = 0.009 + mottle * 0.035 + grain * 0.032 + fibre * 0.03;
+        float a = clamp(wash + v * 0.16, 0.0, 0.7);
         gl_FragColor = vec4(mix(paper, edge, clamp(v * 1.5, 0.0, 1.0)), a);
       }`,
   }))
@@ -169,6 +173,7 @@ export function createAtmosphere(scene: T.Scene, renderer: T.WebGLRenderer) {
     skyUniforms,
     fogColor,
     setAmbient(on: boolean) { ambientOn = on },
+    invalidateShadows() { sun.shadow.needsUpdate = true },
     setNight(on: boolean) {
       night = on
       api.setYear(displayedYear)
@@ -177,9 +182,13 @@ export function createAtmosphere(scene: T.Scene, renderer: T.WebGLRenderer) {
     setYear(year: number, currentWeather: CityWeather = weather) {
       displayedYear = year
       weather = currentWeather
+      finish.uNight.value = Number(night)
+      finish.uSnow.value = Number(weather === 'snow')
+      finish.uWet.value = Number(weather === 'rain')
+      finish.uPaved.value = T.MathUtils.smoothstep(year, -510, -130)
       hemi.color.setHex(night ? 0x9db6ed : 0xfff1d6)
-      hemi.groundColor.setHex(night ? 0x66678a : 0xc2ae72)
-      ;(skyUniforms.uTop.value as T.Color).setHex(night ? 0x111a40 : 0x86b4d2)
+      hemi.groundColor.setHex(night ? 0x747287 : 0xcbb47f)
+      ;(skyUniforms.uTop.value as T.Color).setHex(night ? 0x242e50 : 0x92b7cc)
       ;(skyUniforms.uMid.value as T.Color).setHex(night ? 0x4c5c8a : 0xc4d8d6)
       ;(skyUniforms.uSunColor.value as T.Color).setHex(night ? 0xbfcdfb : 0xffcf94)
       puffMaterial.opacity = night ? 0.2 : 0.8
@@ -187,8 +196,8 @@ export function createAtmosphere(scene: T.Scene, renderer: T.WebGLRenderer) {
       const s = seasons[season]
       const muted = smooth(235, 476, year) * 0.35
       sun.color.setHex(s.sun).lerp(tmpColor.setHex(0xe2dccf), muted)
-      baseSun = 2.2 * s.sunK * (1 - muted * 0.25)
-      baseHemi = 1.95 * s.hemiK
+      baseSun = 3.04 * s.sunK * (1 - muted * 0.25)
+      baseHemi = 1.87 * s.hemiK
       sun.intensity = baseSun
       hemi.intensity = baseHemi
       fogColor.setHex(0xecdcb0).lerp(tmpColor.setHex(0xd6cfbc), muted)
@@ -199,8 +208,8 @@ export function createAtmosphere(scene: T.Scene, renderer: T.WebGLRenderer) {
       }
       if (night) {
         sun.color.setHex(0xb7c9f8)
-        sun.intensity = baseSun * 0.32
-        hemi.intensity = baseHemi * 0.52
+        sun.intensity = baseSun * 0.37
+        hemi.intensity = baseHemi * 0.59
         fogColor.setHex(0x44486a)
       }
       ;(skyUniforms.uHorizon.value as T.Color).copy(fogColor)
@@ -211,17 +220,27 @@ export function createAtmosphere(scene: T.Scene, renderer: T.WebGLRenderer) {
       const texel = radius * 2 / 2048
       const snapX = Math.round(target.x / texel) * texel
       const snapZ = Math.round(target.z / texel) * texel
-      sun.target.position.set(snapX, target.y, snapZ)
-      sun.position.set(snapX + sunDir.x * 90, target.y + sunDir.y * 90, snapZ + sunDir.z * 90)
       const cam = sun.shadow.camera
-      if (cam.right !== radius) {
-        cam.left = -radius
-        cam.right = radius
-        cam.top = radius
-        cam.bottom = -radius
-        cam.updateProjectionMatrix()
+      // Keep the map stable while panning inside its margin. Moving the light by a
+      // texel every frame costs a full depth pass even on an otherwise static city.
+      const centre = sun.target.position
+      const changed = cam.right !== radius || Math.abs(target.y - centre.y) > .5 ||
+        Math.hypot(snapX - centre.x, snapZ - centre.z) > radius * .12
+      if (changed) {
+        sun.target.position.set(snapX, target.y, snapZ)
+        sun.position.copy(sun.target.position).addScaledVector(sunDir, 90)
+        if (cam.right !== radius) {
+          cam.left = -radius
+          cam.right = radius
+          cam.top = radius
+          cam.bottom = -radius
+          cam.updateProjectionMatrix()
+        }
+        sun.target.updateMatrixWorld()
+        sun.shadow.needsUpdate = true
       }
-      sun.target.updateMatrixWorld()
+      if (!ambientOn && !changed && cloudsStatic) return
+      cloudsStatic = !ambientOn
       let n = 0
       for (const cloud of clouds) {
         const x = ((cloud.x + (ambientOn ? time : 0) * cloud.speed + 140) % 250 + 250) % 250 - 140

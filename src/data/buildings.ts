@@ -15,7 +15,7 @@ type BuildingData = {
    * n(L) = start + perLevel × (L − 1) (las «copias equivalentes»). Sin `scale`, n = 1.
    */
   scale?: readonly [start: number, perLevel: number]
-  /** Niveles con efecto (`perLevel`) para este tipo; por omisión `effectCap`. */
+  /** Niveles con efecto completo (`perLevel`) para este tipo; por omisión `effectCap`. */
   effectCap?: number
   size: number
   maintenance: number
@@ -33,7 +33,7 @@ type BuildingData = {
   /** Modificadores globales por nivel (se aplican hasta `effectCap` niveles). */
   perLevel?: Mods
 }
-/** Niveles que cuentan para los efectos por nivel (más allá solo suben los desbloqueos). */
+/** Niveles que cuentan por entero para los efectos por nivel. Pasado el umbral, cada nivel cuenta una décima. */
 export const effectCap = 10
 /** Copias equivalentes n(L) de un edificio a nivel `level` (1 si el tipo no escala). */
 export const copiesAt = (kind: BuildingKind, level: number) => {
@@ -46,7 +46,10 @@ export const levelUnits = (kind: BuildingKind, level: number) => level * copiesA
 export const costCopiesCap = 3
 export const costFactor = (kind: BuildingKind, level: number) => Math.min(copiesAt(kind, level), costCopiesCap)
 /** Niveles que cuentan para los efectos de este tipo. */
-export const effectLevels = (kind: BuildingKind, level: number) => Math.min(level, buildings[kind].effectCap ?? effectCap)
+export const effectLevels = (kind: BuildingKind, level: number) => {
+  const threshold = buildings[kind].effectCap ?? effectCap
+  return Math.min(level, threshold) + Math.max(0, level - threshold) / 10
+}
 export const buildings: Record<BuildingKind, BuildingData> = {
   forum: { cost: { wood: 48, stone: 34, coins: 40 }, size: 2, maintenance: 4, storage: { wood: 135, stone: 135, iron: 90, coins: 400 }, group: 'basic', era: 0 },
   house: { cost: { wood: 27, stone: 9, coins: 10 }, scale: [2, 0.5], size: 1, maintenance: 1, housing: 180, group: 'civic', era: 0 },
@@ -59,8 +62,8 @@ export const buildings: Record<BuildingKind, BuildingData> = {
   // Economía
   market: { cost: { wood: 45, stone: 25, coins: 40 }, size: 2, maintenance: 3, group: 'economy', era: 0,
     perLevel: { tradeIncome: 0.03 } },
-  port: { cost: { wood: 70, stone: 45, coins: 70 }, size: 2, maintenance: 5, group: 'economy', era: 0, needs: [['market', 1]], minForum: 3,
-    perLevel: { tradeIncome: 0.02, tradeRisk: -0.01 } },
+  port: { cost: { wood: 70, stone: 45, coins: 70 }, size: 2, maintenance: 5, group: 'economy', era: 1, needs: [['market', 1]], minForum: 3,
+    perLevel: { tradeIncome: 0.02, tradeRisk: 0.01 } },
 
   // Militar
   barracks: { cost: { wood: 55, stone: 30, coins: 35 }, effectCap: 20, size: 2, maintenance: 3, group: 'military', era: 0,
@@ -82,7 +85,7 @@ export const buildings: Record<BuildingKind, BuildingData> = {
     perLevel: { morale: 0.5 } },
   aqueduct: { cost: { wood: 25, stone: 110, coins: 80 }, size: 2, maintenance: 5, group: 'civic', era: 2, minForum: 4,
     perLevel: { growth: 0.008, plague: -0.04 } },
-  baths: { cost: { wood: 45, stone: 85, coins: 90 }, size: 2, maintenance: 6, group: 'civic', era: 3, needs: [['aqueduct', 1]], minForum: 5,
+  baths: { cost: { wood: 45, stone: 85, coins: 90 }, size: 2, maintenance: 6, group: 'civic', era: 4, needs: [['aqueduct', 1]], minForum: 5,
     perLevel: { happiness: 0.7, plague: -0.03, growth: 0.003 } },
 }
 export const forumPrerequisites = (level: number): readonly [BuildingKind, BuildingKind] =>

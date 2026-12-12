@@ -293,7 +293,7 @@ describe('ejército, mantenimiento y reclutamiento', () => {
   it('oculta las unidades superadas por su mejora y lista los ids de otros sistemas', () => {
     const ids = (c: Caps) => availableUnits(c).map(u => u.id)
     expect(ids(caps)).toEqual(['curiaWarrior', 'celeres', 'slinger'])
-    expect(ids({ era: 1, buildings: { barracks: 3, stables: 2, range: 2 }, techs: ['military.maniple'] })).toEqual(['manipularLegion', 'equites', 'velites', 'servianLevy'])
+    expect(ids({ era: 1, buildings: { barracks: 3, stables: 2, range: 2 }, techs: ['military.maniple'] })).toEqual(['slinger', 'manipularLegion', 'equites', 'servianLevy'])
     expect(requiredIds.buildings).toEqual(['barracks', 'range', 'shipyard', 'siegeWorkshop', 'stables'])
     expect(requiredIds.techs).toContain('naval.shipbuilding')
     expect(Object.values(units).filter(u => u.category === 'naval').map(u => u.id)).toEqual(['bireme', 'trireme', 'quinquereme', 'liburna'])
@@ -517,4 +517,11 @@ describe('paneles', () => {
     expect(handleBattleAction(flow, 'battle-close', '', benv)).toMatchObject({ done: true })
     expect(handleBattleAction(flow, 'army-tab', '', benv)).toBeUndefined()
   })
+})
+
+it('recluta honderos hasta el año de entrada de los vélites', () => {
+  const caps: Caps = { era: 2, year: -212, buildings: { range: 2 }, techs: [] }
+  expect(availableUnits(caps).map(unit => unit.id)).toContain('slinger')
+  expect(availableUnits(caps).map(unit => unit.id)).not.toContain('velites')
+  expect(availableUnits({ ...caps, year: -211 }).map(unit => unit.id)).toContain('velites')
 })

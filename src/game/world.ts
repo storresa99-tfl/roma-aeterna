@@ -57,12 +57,16 @@ export type WorldFacts = {
   armyPower: number
   /** Actitud hacia ti de cada potencia: −100 hostil … +100 aliada. Por omisión 0. */
   attitude: Partial<Record<FactionId, number>>
+  /** Potencias ligadas por un pacto vigente. */
+  pacts?: ReadonlySet<FactionId>
   /** Regiones donde el jugador tiene flota. */
   fleets?: readonly RegionId[]
   /** Fuerza de la guarnición del jugador en cada región suya. */
   garrisons?: Partial<Record<RegionId, number>>
   /** 0 Plebeyo · 1 Senador · 2 César. */
-  difficulty?: 0 | 1 | 2
+  difficulty?: 0 | 1 | 2 | 3
+  civilWar?: boolean
+  coordination?: Set<FactionId>
   /** Exploración propia (mod `scouting`): fija el margen de la fuerza estimada que cuentan las noticias. */
   scouting?: number
 }
@@ -92,10 +96,16 @@ export const worldRules = {
   warnEvery: 10,
   warnAttitude: 30,
   estimateError: 0.3,
-  difficulty: [{ chance: 0.7, strength: 0.8 }, { chance: 1, strength: 1 }, { chance: 1.4, strength: 1.25 }],
+  difficulty: [{ chance: 0.7, strength: 0.8 }, { chance: 1, strength: 1 }, { chance: 1.4, strength: 1.25 }, { chance: 1.66, strength: 1.42 }],
   terrain: { city: 1.25, mountain: 1.2, hills: 1.1, river: 1.1, forest: 1.05, coast: 1, plain: 1, desert: 1 },
 } as const
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n))
+/** Pueblo asociado al territorio en esta fecha, incluso si la región aún figura como independiente. */
+export function nominalFaction(region: RegionId, year: number): FactionId | undefined {
+  const owner = ownerAt(region, year)
+  return owner !== 'rome' && owner !== 'free' && isActive(owner, year) ? owner : undefined
+}
+
 /** Puntos de ataque por unidad de fuerza de los datos (regiones, potencias, esdeveniments) en un año: escala × crecimiento con el tiempo. */
 export const campaignUnit = (year: number) =>
   worldRules.campaign.strengthScale * (year >= 284 ? worldRules.campaign.latePressure : year >= 235 ? worldRules.campaign.crisisPressure : 1) * Math.min(worldRules.campaign.growthCap, 1 + Math.max(0, year - rules.firstYear) * worldRules.campaign.annualGrowth)
@@ -171,7 +181,7 @@ export function queueSettlement(world: WorldState, item: Settling): WorldState {
   return { ...world, settling: [...(world.settling ?? []).filter(s => s.region !== item.region), item] }
 }
 /** Aplica la salida elegida a una plaza en espera. Devuelve el mundo nuevo y el plan (botín, gloria…) para que el sistema lo cobre. */
-export function settleRegion(world: WorldState, region: RegionId, choice: SettlementChoice, year: number): { world: WorldState; plan: SettlementPlan } | undefined {
+export function settleRegion(world: WorldState, region: RegionId, choice: SettlementChoice, year: number, nominal?: FactionId): { world: WorldState; plan: SettlementPlan } | undefined {
   const item = world.settling?.find(s => s.region === region)
   if (!item || world.regions[region].owner === 'rome') return undefined
   const st = world.regions[region]
@@ -183,7 +193,11 @@ export function settleRegion(world: WorldState, region: RegionId, choice: Settle
     const owner = st.owner
     next.regions[region] = { ...st, owner: plan.becomesFree ? 'free' : owner, status: 'independent', strength: Math.max(1, Math.round(st.strength * plan.strengthFactor)) }
     next.armies = next.armies.filter(a => a.at !== region || a.target !== null)
-    if (plan.truceYears && owner !== 'free' && owner !== 'rome') next.truce = { ...(next.truce ?? {}), [owner]: ord(year) + plan.truceYears }
+    const opponent = owner === 'free' ? nominal : owner === 'rome' ? undefined : owner
+    if (plan.truceYears && opponent) {
+      const expires = Math.max(next.truce?.[opponent] ?? -Infinity, ord(year) + plan.truceYears)
+      next.truce = { ...next.truce, [opponent]: expires }
+    }
   }
   next.settling = (next.settling ?? []).filter(s => s.region !== region)
   return { world: next, plan }
@@ -213,7 +227,7 @@ function takeRegion(world: WorldState, army: ForeignArmy) {
 }
 
 /** Aplica a un mundo los efectos de un esdeveniment que le conciernen (`spawn`, `conquer`, `release`, `dismiss`). */
-export function applyWorldEffects(world: WorldState, fx: Effects, year: number, difficulty: 0 | 1 | 2 = 1): WorldState {
+export function applyWorldEffects(world: WorldState, fx: Effects, year: number, difficulty: 0 | 1 | 2 | 3 = 1): WorldState {
   let next = structuredClone(world)
   for (const id of fx.conquer ?? []) next = claimRegion(next, id)
   for (const id of fx.release ?? []) if (next.regions[id].owner !== 'rome') next.regions[id] = { ...next.regions[id], owner: 'free' }
@@ -244,6 +258,9 @@ export function resolveWorldYear(ctx: YearContext, previous: WorldState, facts: 
   const rules = worldRules
   const name = (f: FactionId) => factions[f].name
   const raise = (signal: Signal) => { if (!signals.includes(signal)) signals.push(signal) }
+  const hasTruce = (f: FactionId) => facts.pacts?.has(f) || (world.truce?.[f] ?? -Infinity) > ord(year)
+  const localDefense = (id: RegionId) => (facts.garrisons?.[id] ?? facts.armyPower * 0.4) *
+    (1 + (ctx.mods.cityDefense ?? 0) + (ctx.mods.defense ?? 0)) * rules.terrain[regions[id].terrain]
 
   // 1. Las potencias que dejan de actuar sueltan sus regiones y disuelven sus ejércitos; los periodos cambian de dueño.
   const before = prevYear(year)
@@ -267,6 +284,11 @@ export function resolveWorldYear(ctx: YearContext, previous: WorldState, facts: 
 
   // 3. Mueven los ejércitos y se resuelven los asedios que nadie ha atendido.
   for (const a of [...world.armies]) {
+    if (!a.event && hasTruce(a.faction)) {
+      world.armies = world.armies.filter(x => x.id !== a.id)
+      chronicle.push({ text: wt.ai.withdrawTruce(name(a.faction)), tone: 'good' })
+      continue
+    }
     const sea = factions[a.faction].navy
     if (a.target && world.regions[a.target].owner !== 'rome') {
       const goal = nearestHeld(world, a.at, sea)
@@ -281,8 +303,7 @@ export function resolveWorldYear(ctx: YearContext, previous: WorldState, facts: 
     }
     if (a.siege > 0) {
       if (++a.siege < rules.siegeYears) continue
-      const garrison = facts.garrisons?.[a.target] ?? facts.armyPower * 0.4
-      const defense = garrison * (1 + (ctx.mods.cityDefense ?? 0) + (ctx.mods.defense ?? 0)) * rules.terrain[regions[a.target].terrain] * (0.85 + 0.3 * roll())
+      const defense = localDefense(a.target) * (0.85 + 0.3 * roll())
       const place = regions[a.target].name
       if (a.strength > defense && a.target === 'roma' && canSack(year, world.sacked !== undefined)) {
         // Red de seguridad: Roma es saqueada pero resiste (la pérdida de tropas y población la aplica el sistema world).
@@ -322,23 +343,37 @@ export function resolveWorldYear(ctx: YearContext, previous: WorldState, facts: 
   for (const f of factionList) {
     if (spawned.length >= rules.maxSpawnsPerYear) break
     if (!held.length || !isActive(f.id, year) || world.armies.some(a => a.faction === f.id && !a.event)) continue
-    if ((world.truce?.[f.id] ?? -Infinity) > ord(year)) continue
+    if (hasTruce(f.id)) continue
     const attitude = facts.attitude[f.id] ?? 0
     if (attitude >= rules.friendly) continue
-    const origins = regionIds.filter(id => world.regions[id].owner !== 'rome' && (world.regions[id].owner === f.id || (f.nomad && f.home.includes(id))))
-    let best: { origin: RegionId; target: RegionId; path: RegionId[] } | undefined
-    for (const origin of origins) for (const target of held) {
-      const path = route(origin, target, f.navy)
-      if (path && (!best || path.length < best.path.length)) best = { origin, target, path }
-    }
-    if (!best || best.path.length > (f.navy ? rules.reach.sea : rules.reach.land)) continue
     const power = factionStrength(f.id, year)
-    const relative = facts.armyPower / Math.max(1, power * campaignUnit(year))
+    const powerPoints = power * campaignUnit(year)
+    const expected = Math.max(1, powerPoints * (rules.army.min + rules.army.spread / 2) * diff(facts).strength)
+    const origins = regionIds.filter(id => world.regions[id].owner !== 'rome' && (world.regions[id].owner === f.id || (f.nomad && f.home.includes(id))))
+    let best: { origin: RegionId; target: RegionId; score: number } | undefined
+    for (const target of held) {
+      const defenseRatio = localDefense(target) / expected
+      // Si una plaza está bajo otro asedio, defiende la misma guarnición; el atacante aprovecha la concentración romana.
+      const divided = world.armies.some(a => a.target !== target && a.siege > 0) ? 0.1 : 0
+      if (defenseRatio > 1.8 + divided) continue
+      for (const origin of origins) {
+        const path = route(origin, target, f.navy)
+        if (!path || path.length > (f.navy ? rules.reach.sea : rules.reach.land)) continue
+        const coordinated = facts.coordination?.has(f.id) && world.armies.some(a => a.target === target)
+        const score = path.length + defenseRatio * (0.45 + (facts.difficulty ?? 1) * 0.4) - (coordinated ? 1.3 : 0)
+        if (!best || score < best.score) best = { origin, target, score }
+      }
+    }
+    if (!best) continue
+    const relative = facts.armyPower / Math.max(1, powerPoints)
     let chance = rules.base[f.tendency] + rules.hostility * Math.max(0, -attitude) / 100
     chance = relative < 0.6 ? chance + rules.weakBonus : relative > 2.5 ? chance * rules.deterrence : chance
+    if (facts.civilWar) chance += 0.08
+    if (facts.coordination?.has(f.id)) chance += 0.035
     chance = clamp(chance * diff(facts).chance * (1 - clamp(ctx.mods.diplomacy ?? 0, 0, 0.8)), 0, rules.maxChance)
     if (roll() >= chance) continue
     const strength = power * (rules.army.min + rules.army.spread * roll()) * diff(facts).strength
+    if (strength * campaignUnit(year) < localDefense(best.target) * 0.5) continue
     const army = newArmy(world, f.id, strength, best.origin, year, best.target, false)
     spawned.push(army)
     raise('hostileArmy')

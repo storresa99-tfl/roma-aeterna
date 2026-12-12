@@ -1,19 +1,8 @@
 #!/usr/bin/env node
 /**
- * map-stitch.mjs: une las láminas regionales (Gemini, ~2048 px cada una) en la pintura única de alta resolución que lee map-tiles.mjs.
- * No usa dependencias de npm: compone en un <canvas> de Chrome sin ventana (como visual-check.mjs, vía scripts/cdp.mjs).
- *
- * Uso:
- *   node scripts/map-stitch.mjs [--sheets public/art/map/world-hi-sheets] [--plan scripts/map-sheets.json] [--width 4096]
- *                               [--out public/art/map/world-hi-src.png] [--feather 64] [--no-match] [--tiles]
- *  · Busca `<id>.png|webp|jpg|jpeg` por cada lámina del plan. Las que falten se rellenan con world.webp ampliada, así que se puede
- *    entregar por partes (primero «italia-adriatico-egeo»).
- *  · Cada lámina se coloca en su `box` (coordenadas de world.webp), con un borde difuminado de `--feather` px de world.webp en los lados
- *    que tocan otra lámina (no en el borde del mapa), y se le ajusta el brillo por canal al de world.webp en esa caja (ganancia 0,85–1,18).
- *  · `--refs [carpeta]` NO compone: recorta de world.webp la plantilla de cada lámina (2048 px de ancho, mismo `box`) para adjuntarla al Gemini;
- *    por omisión en `<sheets>/refs/<id>-ref.png`.
- *  · `--tiles` ejecuta después `node scripts/map-tiles.mjs <out> --cols 4 --rows 4`.
- * Escribe `<out>` y `<out>.json` (qué láminas entraron y con qué ganancia).
+ * Per defecte publica insets de 1152 × 864 sobre world.webp i conserva la quadrícula si ja existeix.
+ * --refs prepara referències. --tiles conserva la via de mosaic global.
+ * Instruccions, opcions i ordre de les làmines a docs/MAPA-ALTA-RESOLUCIO.md.
  */
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -28,8 +17,8 @@ const flag = (name, fallback) => { const i = args.indexOf(`--${name}`); return i
 const has = name => args.includes(`--${name}`)
 const sheetsDir = path.resolve(root, flag('sheets', 'public/art/map/world-hi-sheets'))
 const plan = JSON.parse(fs.readFileSync(path.resolve(root, flag('plan', 'scripts/map-sheets.json')), 'utf8'))
-const width = +flag('width', 4096)
-const feather = +flag('feather', 64)
+const width = +flag('width', 6144)
+const feather = +flag('feather', 24)
 const out = path.resolve(root, flag('out', 'public/art/map/world-hi-src.png'))
 const base = path.join(root, 'public/art/map/world.webp')
 const height = Math.round(width * plan.baseH / plan.baseW)
@@ -68,13 +57,13 @@ await new Promise(r => server.listen(0, '127.0.0.1', r))
 const origin = `http://127.0.0.1:${server.address().port}`
 
 /** Se ejecuta en la página: compone y sube el PNG. */
-const compose = async ({ W, H, plan, sheets, feather, match }) => {
+const compose = async ({ W, H, plan, sheets, feather, match, inset }) => {
   const load = async url => { const im = new Image(); im.src = url; await im.decode(); return im }
-  const k = W / plan.baseW
+  const k = inset ? W / (sheets[0].box[2]-sheets[0].box[0]) : W / plan.baseW
   const canvas = document.createElement('canvas'); canvas.width = W; canvas.height = H
   const ctx = canvas.getContext('2d'); ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'
   const baseImg = await load('/base')
-  ctx.drawImage(baseImg, 0, 0, W, H)
+  if (!inset) ctx.drawImage(baseImg, 0, 0, W, H)
   const report = []
   for (const s of sheets) {
     const [x0, y0, x1, y1] = s.box
@@ -102,10 +91,12 @@ const compose = async ({ W, H, plan, sheets, feather, match }) => {
     if (x1 < plan.baseW) edge(bw, 0, bw - f, 0)
     if (y0 > 0) edge(0, 0, 0, f)
     if (y1 < plan.baseH) edge(0, bh, 0, bh - f)
-    ctx.drawImage(layer, Math.round(x0 * k), Math.round(y0 * k))
+    if (inset && (img.naturalWidth !== bw || img.naturalHeight !== bh)) throw Error(s.id + ' requiere 1152 × 864')
+    if (inset) ctx.drawImage(layer, 0, 0)
+    else ctx.drawImage(layer, Math.round(x0 * k), Math.round(y0 * k))
     report.push({ id: s.id, size: [img.naturalWidth, img.naturalHeight], gain: gain.map(g => +g.toFixed(3)) })
   }
-  const blob = await new Promise(r => canvas.toBlob(r, 'image/png'))
+  const blob = await new Promise(r => canvas.toBlob(r, inset ? 'image/webp' : 'image/png', .91))
   await fetch('/out', { method: 'POST', body: blob })
   return report
 }
@@ -128,13 +119,32 @@ try {
     const page = await openPage(chrome.port)
     await page.send('Page.navigate', { url: `${origin}/page` })
     await waitFor(page, `document.readyState === 'complete'`, 10000)
-    const n = await page.evaluate(`(${makeRefs.toString()})(${JSON.stringify({ plan, outW: 2048 })})`)
+    const n = await page.evaluate(`(${makeRefs.toString()})(${JSON.stringify({ plan, outW: 1152 })})`)
     console.log(`${n} plantillas en ${path.relative(root, refsDir)}/`)
     chrome.close(); server.close(); process.exit(0)
   }
   const page = await openPage(chrome.port)
   await page.send('Page.navigate', { url: `${origin}/page` })
   await waitFor(page, `document.readyState === 'complete'`, 10000)
+  if (has('insets') || (!has('tiles') && !has('out') && !has('width'))) {
+    const dir = path.resolve(root,flag('dest','public/art/map/world-hi'))
+    fs.mkdirSync(dir,{recursive:true})
+    const dest = path.join(dir,'manifest.json')
+    const grid = fs.existsSync(dest) ? JSON.parse(fs.readFileSync(dest,'utf8')) :
+      { w:plan.baseW, h:plan.baseH, cols:1, rows:1, ext:'webp', baseOnly:true }
+    const insets = []
+    for (const {id,box} of found) {
+      const file = id+'.webp'
+      const payload = {W:1152,H:864,plan,sheets:[{id,box}],feather,match:!has('no-match'),inset:true}
+      result = undefined
+      await page.evaluate(`(${compose.toString()})(${JSON.stringify(payload)})`)
+      if (!result?.length || result.toString('ascii',8,12)!=='WEBP') throw Error('Sin WebP para '+id)
+      fs.writeFileSync(path.join(dir,file),result)
+      insets.push({file,box,w:1152,h:864,minScale:1.55})
+    }
+    fs.writeFileSync(dest,JSON.stringify({...grid,insets},null,2)+'\n')
+    console.log(insets.length+' detalles, faltan '+missing.length)
+  } else {
   const payload = JSON.stringify({ W: width, H: height, plan, sheets: found.map(({ id, box }) => ({ id, box })), feather, match: !has('no-match') })
   const report = await page.evaluate(`(${compose.toString()})(${payload})`)
   if (!result?.length) throw new Error('No ha salido ninguna imagen')
@@ -142,5 +152,6 @@ try {
   fs.writeFileSync(out, result)
   fs.writeFileSync(`${out}.json`, `${JSON.stringify({ width, height, sheets: report, missing }, null, 2)}\n`)
   console.log(`${found.length}/${plan.sheets.length} láminas → ${path.relative(root, out)} (${width}×${height}, ${(result.length / 1048576).toFixed(1)} MB)${missing.length ? `; sin lámina (queda world.webp ampliada): ${missing.join(', ')}` : ''}`)
+  }
 } finally { chrome.close(); server.close() }
-if (has('tiles')) execFileSync('node', [path.join(root, 'scripts/map-tiles.mjs'), out, '--cols', '4', '--rows', '4'], { stdio: 'inherit' })
+if (has('tiles') && !has('insets')) execFileSync('node', [path.join(root, 'scripts/map-tiles.mjs'), out, '--cols', '4', '--rows', '4'], { stdio: 'inherit' })

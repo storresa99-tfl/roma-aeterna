@@ -123,3 +123,44 @@
 /* Insignias de lealtad y temperamento: el color del sello no se usa como color de texto (AA en claro y en oscuro). */
 .game .trait { color: color-mix(in srgb, var(--c) 58%, #000); }
 .game[data-theme="dark"] .trait { color: color-mix(in srgb, var(--c) 40%, #fff); }
+
+.dock-turns > .year-info { min-width:0; flex:1.18 1 0; display:grid; grid-template-columns:minmax(0,1fr); gap:2px; padding:4px; background:var(--subtle); color:var(--ink); font-size:.8rem; }
+.year-info strong { overflow:hidden; white-space:nowrap; text-overflow:ellipsis }
+.year-info span { display:flex; align-items:center; justify-content:center; gap:.3em; font-variant-numeric:tabular-nums }
+.year-info span :is(img,svg) { width:16px; height:16px }
+
+
+.game :focus-visible { outline: 3px solid var(--red-ink); outline-offset: -3px }
+.game :is(.primary,.end-turn,.big-primary):focus-visible { outline-color:white }
+.game .sheet-header h2:focus { outline:none }
+.game .latest { white-space:nowrap; font-size:min(.94rem,4.2vw) }
+.game .war-hero-img figcaption { background:linear-gradient(transparent,#201511ee 24%); padding-top:2rem; color:white }
+.game[data-theme=dark] .war-hero-img figcaption :is(h2,p,span) {color:white}
+@media (max-width:389px) {
+  .game .honour-chip { gap:.15rem; padding-inline:4px }
+  .game .honour-chip small { display:block; font-size:.72rem }
+}
+@media (prefers-reduced-motion: reduce) {
+  .game *, .game *::before, .game *::after { animation:none!important; transition:none!important; scroll-behavior:auto!important }
+}
+
+.game .dock-nav { grid-template-columns: 1fr 1.36fr .88fr 1.17fr .78fr }
+.game .nav-button { min-width: 44px; padding-inline: 0 }
+@media (min-width:680px) and (max-width:899px) {
+  .game .dock { grid-template-columns:minmax(0,1fr) }
+  .game .dock-nav { order:1; max-width:none }
+  .game .dock-turns { min-width:0 }
+}
+@media (max-width:389px) {
+  .game .dock { padding-inline: max(8px,var(--safe-left)) max(8px,var(--safe-right)) }
+  .game .nav-button { font-size:min(var(--fs-1),4.4vw) }
+}
+
+.game .war-hero-img h2.outcome { font-size:clamp(1.3rem,7.3vw,2.1rem); overflow-wrap:anywhere }
+.game .war-hero-img { min-height:12.5rem }
+.game .war-hero-img figcaption { bottom: .6rem }
+.game summary, .game .sheet-content button { min-height:44px }
+.game .sheet-content button { min-width:44px }
+.game .sheet-content summary { display:flex; align-items:center; flex-wrap:wrap }
+.game .year-info strong { white-space:normal; line-height:1.16 }
+.game .year-info span { flex-wrap:wrap }

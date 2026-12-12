@@ -1,37 +1,44 @@
-// Ilustraciones pintadas (webp, generadas con Gemini) en public/art/<carpeta>/<id>.webp.
-// Convención: units/<categoría>-<época 0-6> (romanos) y units/<categoría>-<cultura> (enemigos), tactics/<tacticId>,
-// outcomes/<crushing|victory|defeat|disaster>, events/<tipo>, eras/<0-6>, factions/<factionId>, heroes/<heroId>.
-// Si una clave no está en el manifiesto, las funciones de arte devuelven el SVG de siempre.
-// (Se mantiene a mano: `import.meta.glob` no recorre public/. Añadir aquí cada archivo nuevo.)
 import './painted.css'
+import { dimensions } from './dimensions'
 
-const set = (s: string) => new Set(s.split(/\s+/).filter(Boolean))
+// Única lista de recursos, generada a partir de los ficheros que sí se distribuyen.
+// Las primeras 19 pinturas de edificios se conservan en la raíz de art/.
+export const paintedManifest: Record<string, Set<string>> = Object.fromEntries(
+  'buildings headers battle icons heroes units tactics outcomes events eras factions'.split(' ').map(dir => [dir, new Set<string>()]),
+)
+for (const key of Object.keys(dimensions)) {
+  const [dir, id] = key.includes('/') ? key.split('/') : ['buildings', key]
+  ;(paintedManifest[dir] ??= new Set()).add(id)
+}
+export const artPath = (key: string) => key.startsWith('buildings/') && Object.hasOwn(dimensions, key.slice(10)) ? key.slice(10) : key
 
-/** Archivos disponibles por carpeta (id sin extensión). */
-export const paintedManifest: Record<string, Set<string>> = {
-  buildings: set(''),
-  headers: set(''),
-  battle: set('plain hills forest mountain river city coast desert clash-skirmish clash-charge clash-melee clash-pursuit'),
-  icons: set(''),
-  heroes: set('romulo numa servio bruto cincinato camilo escipionAfricano cesar augusto'),
-  units: set('infantry-0 cavalry-0 ranged-0 infantry-1 cavalry-1 ranged-1 infantry-2 cavalry-2 ranged-2'),
-  tactics: set('testudo triplexAcies cavalryFlank feignedRetreat starvationSiege nightAssault encirclement ram boarding maneuver'),
-  outcomes: set('crushing victory defeat disaster'),
-  events: set('founding'),
-  eras: set(''),
-  factions: set('etruscans latins sabines volsci samnites gauls italiots epirus carthage macedon seleucids ptolemies numidians iberians lusitanians illyrians pontus parthia germans britons dacians sassanids goths alamanni franks vandals huns palmyra gallicEmpire eastRome pirates'),
+// No pedir la misma imagen rota en cada repintado. Se reintenta al recuperar la conexión.
+const unavailable = new Set<string>()
+export const markFailed = (key: string) => unavailable.add(artPath(key))
+export const clearFailures = () => unavailable.clear()
+let drawingVector = false
+export function asVector(render: () => string): string {
+  const previous = drawingVector
+  drawingVector = true
+  try { return render() } finally { drawingVector = previous }
 }
 
 const split = (key: string): [string, string] => { const i = key.indexOf('/'); return [key.slice(0, i), key.slice(i + 1)] }
 
 /** ¿Hay imagen pintada para `carpeta/id`? */
-export const hasPainted = (key: string): boolean => { const [d, id] = split(key); return !!paintedManifest[d]?.has(id) }
+export const hasPainted = (key: string): boolean => { const [d, id] = split(key); return !drawingVector && !unavailable.has(artPath(key)) && Object.hasOwn(paintedManifest,d) && paintedManifest[d].has(id) }
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
-/** `<img>` pintado para `carpeta/id`, o undefined si no existe. */
-export const painted = (key: string, alt = ''): string | undefined =>
-  hasPainted(key) ? `<img class="art painted" src="${import.meta.env.BASE_URL}art/${key}.webp" alt="${esc(alt)}" loading="lazy" decoding="async">` : undefined
+/** Mantiene el espacio de la pintura durante la descarga y escapa los nombres de las fichas. */
+export function painted(key: string, alt = '', css = 'art painted', eager = false): string | undefined {
+  if (!hasPainted(key)) return
+  const path = artPath(key)
+  const size = dimensions[path]
+  const attrs = size ? ` width="${size[0]}" height="${size[1]}"` : ''
+  const loading = eager || key.startsWith('battle/') || key.startsWith('outcomes/') ? 'eager' : 'lazy'
+  return `<img class="${css}" src="${import.meta.env.BASE_URL}art/${path}.webp" alt="${esc(alt)}"${attrs} loading="${loading}" decoding="async" draggable="false">`
+}
 
 /** Pintado si existe; si no, el SVG (construido solo en ese caso). */
 export const paintedOr = (key: string, alt: string, svg: () => string): string => painted(key, alt) ?? svg()

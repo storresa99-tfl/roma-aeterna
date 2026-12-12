@@ -1,3 +1,4 @@
+import { num } from './format'
 import { laws, type Law } from '../data/laws'
 import { rulerTitles, succession, type HeirKind } from '../data/heroes'
 import { missions, responses, rivals as rivalDefs, senateRules, type RivalResponse } from '../data/politics'
@@ -35,9 +36,9 @@ function rivalCard(s: SenateState, id: string, env: SenateEnv) {
   const threat = s.threats.find(t => t.rival === id)
   const status = r.status === 'away' ? `<p class="muted">${T.away}</p>` : r.status === 'allied' ? `<p class="muted">${T.allied}</p>` : ''
   const options = (Object.keys(responses) as RivalResponse[]).filter(k => responses[k].eras.includes(env.era)).map(k =>
-    act(`${uiText.responseName[k]} · ${responses[k].cost}`, 'senate-respond', `${id}/${k}`, 'quiet', s.influence < responses[k].cost)).join('')
+    act(`${uiText.responseName[k]} · ${num(responses[k].cost)}`, 'senate-respond', `${id}/${k}`, 'quiet', s.influence < responses[k].cost)).join('')
   return `<article class="card rival ${threat ? 'alert' : ''}"><header class="who"><span class="ptw">${artPortrait('rival', { variant: id.length })}</span><h3>${d.name}${d.uncertain ? ' *' : ''}</h3></header><p>${d.text}</p>
-    <p class="muted">${T.power}: ${Math.round(r.power)}</p>${meter(r.power, false, T.power)}${status}
+    <p class="muted">${T.power}: ${num(Math.round(r.power))}</p>${meter(r.power, false, T.power)}${status}
     ${threat ? `<p class="blocked"><strong>${T.threat}:</strong> ${d.name} ${uiText.threatText[threat.action]} ${T.answerBy(threat.deadline)}</p>` : ''}
     ${r.status === 'active' ? `<div class="button-row responses">${options}</div>` : ''}</article>`
 }
@@ -57,18 +58,18 @@ export function senatePanel(s: SenateState, env: SenateEnv): string {
   const income = senateRules.incomeByEra[env.era]
   const mood = (n: number) => n >= 40 ? T.mood.ally : n >= 15 ? T.mood.good : n > -15 ? T.mood.neutral : n > -40 ? T.mood.wary : T.mood.hostile
   const bars = factionsOf(env.era).map(id => { const v = Math.round(s.sympathy[id] ?? 0)
-    return `<li><div class="row"><span>${uiText.faction[id]}</span><strong>${v > 0 ? '+' : ''}${v} · ${mood(v)}</strong></div>${meter(v, true, uiText.faction[id])}</li>` }).join('')
+    return `<li><div class="row"><span>${uiText.faction[id]}</span><strong>${v > 0 ? '+' : ''}${num(v)} · ${mood(v)}</strong></div>${meter(v, true, uiText.faction[id])}</li>` }).join('')
   const m = s.mission
   const def = m && missions.find(x => x.id === m.id)
   const mission = m && def ? `<article class="card mission"><h3>${goalText(m.goal)}</h3><p>${T.deadline(m.deadline)}</p>
       ${meter(100 * missionProgress(m.goal, env.facts), false, T.progress)}
-      <p class="muted">${T.reward}: +${def.reward.influence} influencia · +${def.reward.glory} gloria · +${def.reward.coins} denarios. ${T.penalty}: −${def.penalty.influence} influencia.</p></article>`
+      <p class="muted">${T.reward}: +${num(def.reward.influence)} influencia · +${num(def.reward.glory)} gloria · +${num(def.reward.coins)} denarios. ${T.penalty}: −${num(def.penalty.influence)} influencia.</p></article>`
     : `<p class="muted">${T.noMission}</p>`
   const open = laws.filter(l => l.from <= env.year && lawStatus(s, l.id, env.year) !== 'enacted')
   const done = s.laws.map(l => laws.find(x => x.id === l.id)!.name)
   const live = s.rivals.filter(r => r.status !== 'gone').map(r => rivalCard(s, r.id, env)).join('')
   const head = `<header class="panel-head"><h2>${T.title} · ${rulerTitles[env.era].title}</h2>
-      <p>${T.influence}: <strong>${Math.floor(s.influence)}</strong> <small class="muted">${T.income(income)}</small></p></header>`
+      <p>${T.influence}: <strong>${num(Math.floor(s.influence))}</strong> <small class="muted">${T.income(income)}</small></p></header>`
   const parts: Record<string, string> = {
     state: `${env.era === 0 ? `<p class="notice">${T.monarchy}</p>` : ''}<section><h2>${T.factions}</h2><p class="muted">${T.factionsHint}</p><ul class="factions">${bars}</ul></section>
     <section><h2>${T.mission}</h2>${mission}</section>`,

@@ -5,14 +5,16 @@ import type { Era, Mods } from '../game/contracts'
 import { armyUi, categoryText, errorText, orderText, unitText } from '../data/text-army'
 import { retrainCost, units, type UnitData } from '../data/units'
 import type { Stock } from '../data/rules'
-import { eraText } from '../data/text'
+import { eraText, t } from '../data/text'
 import { armyTechAliases, type TechId } from '../data/techs'
+import { numFixed } from '../data/numbers'
 import { techText } from '../data/text-research'
 import {
-  armyPower, assignGeneral, availableUnits, canAfford, countUnits, disband, dissolveForce, formArmy, formFleet, legacyTroops, maxSize, mergeForces, orderForce, population,
+  armyPower, assignGeneral, availableUnits, canAfford, countUnits, disband, dissolveForce, formArmy, formFleet, legacyTroops, marchSupply, maxSize, mergeForces, orderForce, population,
   recruit, retrain, selectionCost, splitForce, trainingSchedule, trainingTime, trainingSite, unitLock, upkeep, type ArmyState, type Caps, type Force, type Generals, type Orders, type Units,
 } from '../game/army'
-import { rules } from '../data/rules'
+import { eras, rules } from '../data/rules'
+import { soldierUpkeep } from '../game/year'
 import { heroById } from '../data/heroes'
 import { generalMod } from '../game/combat'
 import { btn, num, stockString } from './format'
@@ -27,7 +29,7 @@ export type ArmyTab = 'garrison' | 'recruit' | 'armies' | 'fleets'
 export type ArmyView = { tab: ArmyTab; selected?: string; steps: Record<string, number> }
 /** `militia`: la milicia inicial de Roma (state.warriors, state.cavalry, state.garrison), que vive fuera del sistema de ejército. */
 export type Militia = { warriors: number; cavalry: number; garrison: number }
-export type ArmyEnv = { era: Era; caps: Caps; stock: Partial<Stock>; mods: Mods; generals: Generals; militia?: Militia; armory?: ArmoryFacts }
+export type ArmyEnv = { era: Era; caps: Caps; stock: Partial<Stock>; mods: Mods; generals: Generals; militia?: Militia; armory?: ArmoryFacts; arrival?: (force: Force, fleet: boolean) => number | undefined }
 export type ArmyActionResult = {
   slice: ArmyState
   view: ArmyView
@@ -66,18 +68,18 @@ const moraleLabel = (m: number) => armyUi.moraleBands[m < 25 ? 0 : m < 50 ? 1 : 
 const moraleBar = (m: number) => `<div class="morale-line"><span>${armyUi.morale} · ${moraleLabel(m)}</span><progress value="${m}" max="100" class="morale-bar" data-level="${m < 25 ? 0 : m < 50 ? 1 : m < 75 ? 2 : 3}"></progress><b>${num(m)}</b></div>`
 
 const militiaTotal = (m?: Militia) => m ? Math.max(0, m.warriors) + Math.max(0, m.cavalry) + Math.max(0, m.garrison) : 0
-function summary(slice: ArmyState, mods: Mods, militia?: Militia) {
+function summary(slice: ArmyState, mods: Mods, year: number, militia?: Militia) {
   const all = [slice.garrison, ...slice.armies.map(a => a.units), ...slice.fleets.map(f => f.units)]
   if (militia) all.push(legacyTroops(militia.warriors, militia.cavalry, militia.garrison))
   const total = all.reduce((s, u) => s + countUnits(u), 0)
   const merged: Units = {}
   for (const u of all) for (const [id, n] of Object.entries(u)) merged[id] = (merged[id] ?? 0) + n
   const up = upkeep(slice, mods)
-  const soldiers = militiaTotal(militia)
+  const soldiers = population(slice) + militiaTotal(militia)
   const k = Math.max(0, 1 + (mods.upkeep ?? 0))
-  const coins = up.coins + Math.round(soldiers * rules.upkeepPerSoldier * k)
-  return `<div class="army-summary">${stat(armyUi.total, total)}${stat(armyUi.power, armyPower(merged, mods))}${stat(armyUi.people, population(slice) + soldiers)}
-    <span class="stat-chip wide"><small>${armyUi.upkeep}</small><span class="costs">${stockString({ wheat: up.wheat, coins })}</span></span></div>`
+  const coins = up.coins + Math.round(soldiers * soldierUpkeep(year) * k)
+  return `<div class="army-summary">${stat(armyUi.total, total)}${stat(armyUi.power, armyPower(merged, mods))}${stat(armyUi.people, soldiers)}
+    <span class="stat-chip wide"><small>${armyUi.upkeep}</small><span class="costs">${stockString({ wheat: up.wheat + Math.ceil(soldiers * rules.grainPerSoldier), coins })}</span></span></div>`
 }
 /** Bloque «Milicia de Roma»: los guerreros y jinetes con que se funda la ciudad (no se migran: solo se muestran). */
 function militiaBlock(militia: Militia | undefined) {
@@ -102,12 +104,12 @@ const militaryBuildingText: Record<string, string> = {
 }
 function unitLockText(unit: UnitData, env: ArmyEnv) {
   switch (unitLock(unit, env.caps)) {
-    case 'era': return `Disponible desde ${eraText[unit.era]}.`
+    case 'era': return `Disponible desde ${unit.from === undefined ? eraText[unit.era] : t.monthless(unit.from)}.`
     case 'tech': {
       const tech = unit.tech ? armyTechAliases[unit.tech] ?? unit.tech : ''
       return `${errorText.tech}${techText[tech as TechId] ? `: ${techText[tech as TechId][0]}` : ''}`
     }
-    case 'building': return `${armyUi.needs} ${militaryBuildingText[unit.building.id]} ${armyUi.level} ${unit.building.level}`
+    case 'building': return `${armyUi.needs} ${militaryBuildingText[unit.building.id]} ${armyUi.level} ${num(unit.building.level)}`
     default: return ''
   }
 }
@@ -201,15 +203,18 @@ function forceCard(slice: ArmyState, f: Force, kind: 'army' | 'fleet', view: Arm
   const g = f.general ? env.generals[f.general] : undefined
   const size = countUnits(f.units)
   const max = maxSize(kind, g?.level, env.mods)
+  const itinerary = f.orders === 'march' && f.target ? regionName(f.target) : undefined
+  const arrival = itinerary ? env.arrival?.(f, kind === 'fleet') : undefined
   const open = view.selected === f.id
   const head = `<button type="button" class="force-head" data-action="army-select" data-value="${f.id}" aria-expanded="${open}">
     <span class="badge-icon">${unitIcons[kind === 'fleet' ? 'naval' : 'infantry']}</span>
-    <span class="force-title"><strong>${f.name}</strong><small>${armyUi.size} ${num(size)} / ${num(max)} · ${orderText[f.orders]}</small></span></button>`
+    <span class="force-title"><strong>${f.name}</strong><small>${armyUi.size} ${num(size)} / ${num(max)} · ${f.forced && itinerary ? 'Marcha forzada' : orderText[f.orders]}${itinerary ? ` hacia ${itinerary}${arrival ? ` · ${t.monthless(arrival)}` : ''}` : ''}</small></span></button>`
   const body = open ? `<div class="force-body">
     ${moraleBar(f.morale)}
+    ${itinerary ? `<p>Abastecimiento adicional por año: ${stockString(marchSupply(f, env.mods))}</p>` : ''}
     ${btn('Elegir destino de campaña', 'army-campaign', f.id, 'primary', 'pin')}
     <p>${armyUi.general}: <strong>${g ? (g.name ?? g.id) : f.general ? heroById[f.general]?.name ?? f.general : armyUi.noGeneral}</strong> · ${armyUi.location}: ${regionName(f.location)}</p>
-    <p>${armyUi.power}: <strong>${num(Math.round(armyPower(f.units, env.mods) * generalMod({ units: f.units, morale: f.morale, general: g }, true)))}</strong> <small>${g ? `×${generalMod({ units: f.units, morale: f.morale, general: g }, true).toFixed(2).replace('.', ',')}` : armyUi.noGeneral}</small></p>
+    <p>${armyUi.power}: <strong>${num(Math.round(armyPower(f.units, env.mods) * generalMod({ units: f.units, morale: f.morale, general: g }, true)))}</strong> <small>${g ? `×${numFixed(generalMod({ units: f.units, morale: f.morale, general: g }, true), 2)}` : armyUi.noGeneral}</small></p>
     <ul class="queue">${Object.entries(f.units).map(([id, n]) => `<li><span class="force-unit">${unitMark(id)} ${name(id)}${veteran(f.experience?.[id] ?? 0)}</span><span>${num(n)}</span></li>`).join('')}</ul>
     <h4>${armyUi.assign}</h4>
     <div class="button-row chips">${[btn(armyUi.none, 'army-general', `${f.id}:none`, `quiet ${f.general ? '' : 'on'}`),
@@ -236,7 +241,7 @@ export function armyPanel(slice: ArmyState, view: ArmyView, env: ArmyEnv) {
   const content = view.tab === 'garrison' ? garrisonTab(slice, view, env) : view.tab === 'recruit' ? recruitTab(slice, view, env) :
     view.tab === 'armies' ? forcesTab(slice, 'army', view, env) : forcesTab(slice, 'fleet', view, env)
   return `<div class="army"><div class="panel-top"><span class="overline">${armyUi.title}</span></div>
-    ${summary(slice, env.mods, env.militia)}
+    ${summary(slice, env.mods, env.caps.year ?? eras[env.era], env.militia)}
     <nav class="army-tabs" aria-label="${armyUi.title}">${tabs.map(([id, label]) => `<button type="button" data-action="army-tab" data-value="${id}" aria-pressed="${view.tab === id}">${label}</button>`).join('')}</nav>
     ${content}</div>`
 }
@@ -263,17 +268,17 @@ export function handleArmyAction(slice: ArmyState, view: ArmyView, action: strin
     case 'army-recruit': {
       const n = Math.max(1, stepOf(view, `r:${value}`))
       const r = recruit(slice, value, n, env.caps, env.stock, env.mods)
-      return r.ok ? { slice: r.slice, view: clearSteps('r:'), spend: r.cost, message: `${armyUi.train}: ${n} × ${name(value)} (${armyUi.years(1)})` } : fail(r.error)
+      return r.ok ? { slice: r.slice, view: clearSteps('r:'), spend: r.cost, message: `${armyUi.train}: ${num(n)} × ${name(value)} (${armyUi.years(1)})` } : fail(r.error)
     }
     case 'army-disband': {
       const n = stepOf(view, `g:${value}`)
       const r = disband(slice, { [value]: n })
-      return r.ok ? { slice: r.slice, view: clearSteps('g:'), released: r.released, message: `${armyUi.disband}: ${n} × ${name(value)}` } : fail(r.error)
+      return r.ok ? { slice: r.slice, view: clearSteps('g:'), released: r.released, message: `${armyUi.disband}: ${num(n)} × ${name(value)}` } : fail(r.error)
     }
     case 'army-retrain': {
       const n = stepOf(view, `g:${value}`)
       const r = retrain(slice, value, n, env.caps, env.stock, env.mods)
-      return r.ok ? { slice: r.slice, view: clearSteps('g:'), spend: r.cost, message: `${armyUi.retrain}: ${n} × ${name(value)} → ${name(r.to)}` } : fail(r.error)
+      return r.ok ? { slice: r.slice, view: clearSteps('g:'), spend: r.cost, message: `${armyUi.retrain}: ${num(n)} × ${name(value)} → ${name(r.to)}` } : fail(r.error)
     }
     case 'army-form': {
       const sel = selected('g:', slice.garrison)

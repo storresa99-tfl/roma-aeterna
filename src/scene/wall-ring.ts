@@ -1,3 +1,4 @@
+import { modelGrowth } from './models'
 import * as T from 'three'
 import type { State } from '../game/types'
 import { paint } from './models/materials'
@@ -108,6 +109,7 @@ export function wallRing(state: State, era: EraId): WallRing | undefined {
   const hits: T.Box3[] = []
   const ditch = makeDitch(ring, !wall)
   if (!wall) return { pieces, ditch, hits, ring, built }
+  const height = modelGrowth(wall.level)[1]
   const palisade = paletteFor(era).palisade
   const n = ring.points.length
   const place = (name: PieceName, x: number, z: number, tx: number, tz: number, stretch = 1) => {
@@ -116,11 +118,12 @@ export function wallRing(state: State, era: EraId): WallRing | undefined {
     holder.position.set(x, surface(x, z), z)
     holder.rotation.y = Math.atan2(-tz, tx)
     holder.scale.x = stretch
+    holder.scale.y = height
     for (const child of item.group.children) holder.add((child as T.Mesh).clone())
     pieces.add(holder)
   }
   const pad = (x0: number, z0: number, x1: number, z1: number, y: number) => {
-    hits.push(new T.Box3(new T.Vector3(Math.min(x0, x1) - 1.2, y - 0.6, Math.min(z0, z1) - 1.2), new T.Vector3(Math.max(x0, x1) + 1.2, y + 3.3, Math.max(z0, z1) + 1.2)))
+    hits.push(new T.Box3(new T.Vector3(Math.min(x0, x1) - 1.2, y - 0.6, Math.min(z0, z1) - 1.2), new T.Vector3(Math.max(x0, x1) + 1.2, y + 3.3 * height, Math.max(z0, z1) + 1.2)))
   }
   for (let i = 0; i < n; i++) {
     const p = ring.points[i]
