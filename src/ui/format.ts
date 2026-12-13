@@ -25,7 +25,7 @@ export const res = (r: Resource, amount: number, o: { have?: number; sign?: bool
 export const resLabel = (r: Resource) => `<span class="res-label">${icon(r)}<span>${resourceText[r]}</span></span>`
 /** Coste en chips de color. Con `have` (existencias), los recursos que faltan se marcan `.cost.lack` (rojo) y el resto `.cost.ok`. */
 export const stockString = (stock: Partial<Stock>, have?: Partial<Stock>) => resources.filter(r => stock[r]).map(r =>
-  res(r, stock[r]!, have ? { have: have[r] ?? 0 } : {})).join('') || t.none
+  res(r, stock[r]!, have ? { have: have[r] ?? 0,label:true } : {label:true})).join('') || t.none
 /** Etiqueta pequeña: kind = '' | 'gold' | 'good' | 'bad' | 'warn' | 'lock'. */
 export const chip = (label: string, kind = '', symbol?: Icon) =>
   `<span class="chip${kind ? ` ${kind}` : ''}">${symbol ? icon(symbol) : ''}${label}</span>`

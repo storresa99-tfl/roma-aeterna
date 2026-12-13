@@ -1,3 +1,4 @@
+import {citizenshipYear} from './chronology'
 import { velitesFrom } from './units'
 // Tecnologías de la Academia (§13 del diseño). Todo el contenido de la investigación vive aquí:
 // los textos en castellano están en text-research.ts y la lógica en game/research.ts.
@@ -162,32 +163,33 @@ export type TechId = keyof typeof defs
  * Fechas de referencia de uso común; las marcadas [VALIDAR] son aproximadas o de tradición y no están contrastadas.
  */
 export const techFrom: Partial<Record<TechId, number>> = {
-  serviusPhalanx: -578, servianCensus: -578, // reinado de Servio Tulio, según la tradición [VALIDAR]
+  serviusPhalanx: -578, servianCensus: -578, // reinado de Servio Tulio, según la tradición (docs/FONTS-JUGABILITAT.md)
   twelveTables: -450, // Ley de las XII Tablas
   plebTribunate: -494, // primera secesión de la plebe
   liciniaSextiae: -367, // leyes Licinias-Sextias
-  stoneWall: -378, // muralla serviana en piedra [VALIDAR]
+  stoneWall: -378, // muralla serviana en piedra (Oxford)
   roads: -312, aqueducts: -312, // vía Apia y acueducto Apia
-  manipularLegion: -340, // reforma manipular atribuida al s. IV a. C. [VALIDAR]
+  manipularLegion: -340, // s. IV a. C., turno de diseño (docs/REVISIO-HISTORICA-REFINAR.md)
   velites: velitesFrom, // Livio 26.4 (Capua); hito de juego
   silverDenarius: -211, // primer denario
   gladiusHispaniensis: -218, // guerras púnicas [VALIDAR]
-  cursusHonorum: -180, // ley Villia annalis [VALIDAR]
+  cursusHonorum: -180, // ley Villia annalis (Oxford)
   romanConcrete: -200, // opus caementicium, s. II a. C. [VALIDAR]
   libraries: -167, // biblioteca de Perseo traída a Roma
   marianReforms: -107, cohorts: -107, // reformas de Mario
   annona: -123, // ley frumentaria de Cayo Graco
-  italicCitizenship: -90, // guerra social y ley Julia
+  numidianCavalry: -206,
+  italicCitizenship: citizenshipYear, // guerra social y ley Julia
   constitutioAntoniniana: 212, // edicto de Caracalla
   aurelianWalls: 271, // muralla aureliana
   mobileCavalry: 260, vexillations: 260, // ejército móvil de Galieno [VALIDAR]
   aurelianReform: 274, solInvictus: 274, // reformas de Aureliano
   imperialBureaucracy: 284, cataphracts: 284, limes: 284, fortifiedCities: 284,
-  tetrarchy: 293, comitatenses: 300, // [VALIDAR]
+  tetrarchy: 293, comitatenses: 300, // tetrarquía documentada, [VALIDAR] año exacto del ejército móvil
   priceEdict: 301, solidus: 309,
   christianity: 313, // edicto de Milán
   councils: 325, // concilio de Nicea
-  foederati: 382, // tratado con los godos [VALIDAR]
+  foederati: 382, // tratado con los godos (Oxford)
 }
 /** Año a partir del cual puede investigarse la tecnología. */
 export const techFromYear = (id: TechId): number => techFrom[id] ?? eras[techs[id].era]

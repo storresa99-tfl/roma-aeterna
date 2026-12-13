@@ -1,5 +1,10 @@
+import {precinct,civicLife} from './splendor'
+import {detail,scaling} from '../ui/pixels'
+import {empire} from '../game/imperium'
+import { celebration } from './celebration'
 import * as T from 'three'
 import { photoRatio } from './photo'
+import {density,highQuality} from '../ui/pixels'
 import { adaptiveResolution } from './resolution'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import type { BuildingKind } from '../data/buildings'
@@ -8,7 +13,7 @@ import { nearestLanePoint, openLanes } from '../data/lanes'
 import { footprintOf, layout, slotAt } from '../data/layout'
 import { t } from '../data/text'
 import type { Plot, State } from '../game/types'
-import { forumLevel, hasBuilding } from '../game/city'
+import { duration, forumLevel, hasBuilding } from '../game/city'
 import { eraAt, model, setModelEra, type EraId } from './models'
 import { makeOutline, outlineUniforms, paint, smoothHull } from './models/materials'
 import { yardProps, yardSeeds } from './models/yard'
@@ -180,7 +185,7 @@ function batchCity(group: T.Group) {
 export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
   const renderer = new T.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' })
   const resolution = adaptiveResolution()
-  const pixelRatio = () => lowPower ? 1 : T.MathUtils.clamp(window.devicePixelRatio || 1, 1, 1.85)
+  const pixelRatio = () => lowPower || detail()==="0" ? 1 : detail()==="2"?density(parent.clientWidth,parent.clientHeight,window.devicePixelRatio,true,2.4,true):density(parent.clientWidth,parent.clientHeight,window.devicePixelRatio,highQuality(),1.85)
   renderer.setPixelRatio(pixelRatio())
   const canvas = Object.assign(renderer.domElement, { frameCount: 0 })
   renderer.info.autoReset = false
@@ -196,6 +201,8 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
   const terrainUniforms = terrain.userData.uniforms as { uTime: { value: number } }
   const water = makeWater()
   const life = createLife(scene)
+  const people=civicLife(scene)
+  const ceremony=celebration(scene)
   scene.add(terrain, makeBackdrop(), water.mesh)
   const camera = new T.PerspectiveCamera(42, 1, 1, 800)
   const target = new T.Vector3()
@@ -289,8 +296,10 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
     skipTour.hidden = false
     pendingTour = false
   }
+  let contextLost=false
   const frame = (now: number) => {
     pending = 0
+    if(contextLost)return
     if (lowPower && !animating && now - lastFrame < 32) { pending = requestAnimationFrame(frame); return }
     const elapsed = lastTick ? (now - lastTick) / 1000 : 1 / 60
     const dt = Math.min(0.1, elapsed)
@@ -306,10 +315,10 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
       if (tour.elapsed === 6) { rig.yaw = tour.yaw; stopTour(); scheduleFocus() }
     }
     const moving = rig.step(dt) || activeTour
-    const idle = animating && !dirty && !moving && now - lastFrame < 1000 / 24
+    const idle = animating && !dirty && !moving && now - lastFrame < 1000 / (detail()==="3"?45:detail()==="2"?30:20)
     if (!idle) {
       if (animating) {
-        const ratio = resolution.sample(now - lastFrame, pixelRatio())
+        const ratio = !scaling()?pixelRatio():resolution.sample(now - lastFrame, pixelRatio(), highQuality())
         if (renderer.getPixelRatio() !== ratio) renderer.setPixelRatio(ratio)
         animTime += Math.min(0.1, (now - lastFrame) / 1000)
       }
@@ -322,7 +331,7 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
   }
   const request = () => {
     dirty = true
-    if (!pending) pending = requestAnimationFrame(frame)
+    if (!contextLost && !pending) pending = requestAnimationFrame(frame)
   }
   const sync = () => {
     const ambient = ambientLifeOn() && !lowPower
@@ -366,6 +375,8 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
     const far = framedDistance > 62
     for (const plant of finePlants) plant.visible = !far
     life.update(animTime, far)
+    people.update(animating?animTime:0,far)
+    ceremony.update(animating?animTime:0)
     indicators.update(animTime, camera, uiTime)
     canvas.frameCount++
     renderer.info.reset()
@@ -378,8 +389,8 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
   document.addEventListener('visibilitychange', sync)
   ambientListeners.add(sync)
   powerListeners.add(() => { resolution.reset(); renderer.setPixelRatio(pixelRatio()); viewportWidth = 0; sync() })
-  canvas.addEventListener('webglcontextlost', e => e.preventDefault())
-  canvas.addEventListener('webglcontextrestored', () => { atmosphere.invalidateShadows(); request() })
+  canvas.addEventListener('webglcontextlost', e => {e.preventDefault();contextLost=true;cancelAnimationFrame(pending);pending=0})
+  canvas.addEventListener('webglcontextrestored', () => { contextLost=false;lastTick=0;atmosphere.invalidateShadows(); request() })
   sync()
 
   const intersection = new T.Vector3()
@@ -560,9 +571,37 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
       const luck = hash(slot.x, slot.z)
       const holder = new T.Group()
       holder.position.set(slot.x, top + 0.075, slot.z)
+      if(b.kind==='forum')ceremony.root.position.copy(holder.position)
       holder.rotation.y = slot.rot
       holder.scale.setScalar(b.kind === 'forum' ? 1 : 0.95 + luck * 0.11)
+      const project=state.works.find(w=>w.building===b.id&&!w.waiting)
       holder.add(model(b))
+      if(project){
+        const fraction=1-project.years/duration(b.kind,project.target)
+        if(!b.level&&fraction>0){
+          const walls=model({...b,level:project.target})
+          walls.scale.y=.25+fraction*.65
+          holder.add(walls)
+        }
+        const beams=new T.MeshStandardMaterial({color:0x9d6943})
+        const beam=(x:number,y:number,z:number,w:number,h:number,d:number)=>{
+          const item=new T.Mesh(new T.BoxGeometry(w,h,d),beams)
+          item.position.set(x,y,z);holder.add(item)
+        }
+        const height=1.2+fraction*2
+        for(const side of [-1,1])beam(r*.8*side,height/2,r,.075,height,.075)
+        for(let i=0;i<2+Math.floor(fraction*3);i++)beam(0,.35+i*.5,r,1.8*r,.08,.2)
+      }
+      if(b.level>0&&['forum','temple','market'].includes(b.kind)&&era>=2){
+        const stone=new T.MeshStandardMaterial({color:era>=4?0xf9e4b7:0xd9ba87})
+        const top=era>=4?1.18:.97
+        for(const side of [-1,1]){
+          const column=new T.Mesh(new T.CylinderGeometry(.085,.12,top,8),stone)
+          column.position.set(side*r*.54,top/2,r*.92);holder.add(column)
+        }
+        const lintel=new T.Mesh(new T.BoxGeometry(r*1.3,.16,.28),stone)
+        lintel.position.set(0,top,r*.92);holder.add(lintel)
+      }
       if (b.level > 0 && working.has(b.id)) {
         const materialSite = model({ ...b, level: 0 })
         materialSite.scale.setScalar(0.52)
@@ -573,6 +612,7 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
         const props = yardProps(b.kind, era, Math.floor(hash(slot.x, slot.z, 3) * yardSeeds), b.level > 16 ? 2 : b.level > 8 ? 1 : 0)
         if (props) holder.add(props)
       }
+      precinct(holder,b,r,era,empire(state).wear>65,state.people)
       holder.updateMatrixWorld(true)
       const bounds = new T.Box3().setFromObject(holder)
       const height = bounds.max.y - holder.position.y
@@ -726,13 +766,14 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
         if (ratio > initial) { renderer.setPixelRatio(initial); draw() }
       }
     },
+    panorama(){pendingTour=true;startTour();request()},
     setAmbientLife,
     setObscured(hidden: boolean) {
       obscured = hidden
       sync()
       if (!hidden) scheduleFocus()
     },
-    setNight(on: boolean) { night = on; if (lamps) lamps.visible = on; atmosphere.setNight(on); request() },
+    setNight(on: boolean) { if(night===on)return;night = on; if (lamps) lamps.visible = on; atmosphere.setNight(on); request() },
     /** Brings the camera to a district (smoothly, unless the player asked for less motion). */
     center(id: District = 'palatine') {
       if (!hasView) { rig.set(viewOfDistrict(id)); request(); return }
@@ -743,12 +784,13 @@ export function cityView(parent: HTMLElement, onPlot: (plot: Plot) => void) {
     focusBuilding(id: number) { focusNow(id) },
     update(state: State) {
       const era = eraAt(state.year)
-      const working = new Set(state.works.map(work => work.building))
       const monuments = visibleMonuments(state.year, state.districts, forumLevel(state)).map(m => m.id)
-      const key = JSON.stringify([state.buildings, state.districts, [...working], era, monuments])
+      const key = JSON.stringify([state.buildings, state.districts, state.works, era, Math.min(3,Math.floor(state.people/12000)), monuments,empire(state).wear>65])
       const before = currentState
       const yearChanged = before?.year !== state.year
       currentState = state
+      ceremony.set(state)
+      people.set(state,(x,z)=>groundUnder(x,z,.12).top)
       const routes = (state.systems.trade as { routes?: unknown[] } | undefined)?.routes?.length ?? 0
       life.setPopulation(state.people, hasBuilding(state, 'barracks'), hasBuilding(state, 'market') && routes > 0)
       const weather = cityWeather(state)

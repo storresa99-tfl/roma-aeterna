@@ -1,0 +1,89 @@
+{
+ "policy": "warmonger",
+ "rows": [
+  {
+   "seed": 1,
+   "finalYear": 476,
+   "held": {
+    "100": 23,
+    "300": 23,
+    "476": 17,
+    "-500": 8,
+    "-300": 10,
+    "-150": 11,
+    "-30": 18
+   },
+   "peak": 23,
+   "finalHeld": 17,
+   "first10": -488,
+   "first20": -20,
+   "revolts": 9,
+   "lostRegions": 10,
+   "attacksWon": 44,
+   "attacksLost": 13,
+   "defWon": 278,
+   "defLost": 26,
+   "meanRatio": 1.53,
+   "coins": 25065,
+   "minCoins": 59,
+   "score": 6831,
+   "romeFell": false
+  },
+  {
+   "seed": 2,
+   "finalYear": 476,
+   "held": {
+    "100": 21,
+    "300": 21,
+    "476": 21,
+    "-500": 8,
+    "-300": 13,
+    "-150": 14,
+    "-30": 16
+   },
+   "peak": 25,
+   "finalHeld": 21,
+   "first10": -453,
+   "first20": 14,
+   "revolts": 7,
+   "lostRegions": 7,
+   "attacksWon": 31,
+   "attacksLost": 13,
+   "defWon": 262,
+   "defLost": 16,
+   "meanRatio": 1.44,
+   "coins": 9931,
+   "minCoins": 59,
+   "score": 6895,
+   "romeFell": false
+  },
+  {
+   "seed": 3,
+   "finalYear": 476,
+   "held": {
+    "100": 22,
+    "300": 23,
+    "476": 21,
+    "-500": 9,
+    "-300": 9,
+    "-150": 13,
+    "-30": 19
+   },
+   "peak": 23,
+   "finalHeld": 21,
+   "first10": -490,
+   "first20": -105,
+   "revolts": 6,
+   "lostRegions": 6,
+   "attacksWon": 35,
+   "attacksLost": 11,
+   "defWon": 201,
+   "defLost": 19,
+   "meanRatio": 1.4,
+   "coins": 40449,
+   "minCoins": 59,
+   "score": 6867,
+   "romeFell": false
+  }
+ ]
+}

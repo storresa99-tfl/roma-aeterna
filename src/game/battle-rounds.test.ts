@@ -49,3 +49,44 @@ it('las tres posturas admiten contrarrestos distintos y el clima y la composici�
   expect(playRound('phalanx', 1, 'reserve', false, 'plain', 'clear', undefined, infantry).value)
     .toBeGreaterThan(playRound('phalanx', 1, 'reserve', false, 'plain', 'clear', undefined, mounted).value)
 })
+
+import {lineState} from './battle-rounds'
+it('conserva el despliegue, fatiga cada ala por separado y agota la reserva',()=>{
+ const start=startBattle(field,{units:{curiaWarrior:20},morale:65},environment)
+ const left=handleBattleAction(start,'battle-wing','0',environment)!.flow
+ const charge=handleBattleAction(left,'battle-round','charge',environment)!.flow
+ const lines=lineState(charge.rounds!,65,0)
+ expect(lines[0].fatigue).toBeGreaterThan(lines[1].fatigue)
+ const relief=handleBattleAction(charge,'battle-round','reserve',environment)!.flow
+ expect(lineState(relief.rounds!,65,0)[0].fatigue).toBe(0)
+ expect(handleBattleAction(relief,'battle-round','reserve',environment)).toBeUndefined()
+ expect(handleBattleAction(relief,'battle-auto','',environment)).toBeUndefined()
+ expect(handleBattleAction(relief,'battle-next','',environment)).toBeUndefined()
+})
+it('resuelve el mismo combate rápido y manual con la misma semilla',()=>{
+ const start=startBattle(field,{units:{curiaWarrior:20},morale:65},environment)
+ let manual=start
+ for(const order of ['hold','reserve','charge'])manual=handleBattleAction(manual,'battle-round',order,environment)!.flow
+ expect(handleBattleAction(start,'battle-auto','',environment)?.flow).toEqual(manual)
+})
+it('cambia fuerza y coste al adelantar la línea y mantiene las órdenes navales',()=>{
+ const flow=startBattle(field,{units:{curiaWarrior:20},morale:65},environment)
+ const phase=(v:string)=>{
+  const next=handleBattleAction(flow,'battle-depth',v,environment)!.flow
+  return handleBattleAction(next,'battle-round','charge',environment)!.flow.rounds![0]
+ }
+ expect(phase('2').value).toBeGreaterThan(phase('1').value)
+ expect(phase('2').loss).toBeGreaterThan(phase('0').loss)
+ expect(handleBattleAction({...flow,setup:{...field,naval:true}},'battle-depth','2',environment)).toBeUndefined()
+})
+it('conserva el resultado y las órdenes al alternar vista 3D y táctica',()=>{
+ const first=startBattle(field,{units:{curiaWarrior:20},morale:65},environment)
+ let a=first,b=handleBattleAction(first,'battle-3d','',environment)!.flow
+ for(const value of ['hold','reserve','charge']){
+  a=handleBattleAction(a,'battle-round',value,environment)!.flow
+  b=handleBattleAction(b,'battle-round',value,environment)!.flow
+ }
+ expect(b.mode3d).toBe(true)
+ expect(b.result).toEqual(a.result)
+ expect(b.rounds).toEqual(a.rounds)
+})

@@ -103,6 +103,7 @@ export type SubjectsFacts = {
   /** Héroes disponibles como gobernador, por id. */
   governors?: Record<string, GovernorInfo>
   /** Pérdida anual de lealtad: propaganda enemiga, derrotas cercanas. */
+  mandate?:number
   unrest?: Partial<Record<RegionId, number>>
   /** Templos y acueductos locales (número de edificios). */
   local?: Partial<Record<RegionId, number>>
@@ -213,6 +214,7 @@ export function loyaltyChange(city: Subject, facts: SubjectsFacts, overextended 
     governor: gov ? gov.skill * l.governor + (gov.corrupt ? l.corrupt : 0) : 0,
     local: Math.min(facts.local?.[city.region] ?? 0, l.localMax) * l.local,
     overextended: overextended ? l.overextended : 0,
+    mandate:facts.mandate??0,
     unrest: -(facts.unrest?.[city.region] ?? 0),
   }
   return { parts, total: Object.values(parts).reduce((a, b) => a + b, 0) }

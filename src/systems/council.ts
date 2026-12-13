@@ -1,3 +1,5 @@
+import { adviceCard } from '../ui/imperium'
+import { empire } from '../game/imperium'
 import { unlocks } from '../ui/unlocks'
 import '../ui/council.css'
 import { factions, isActive } from '../data/factions'
@@ -20,6 +22,8 @@ import { heldRegions, knownRegions } from '../game/world'
 import { morale } from '../game/year'
 import { esc } from '../ui/art/ornaments'
 import { btn, num } from '../ui/format'
+import {govern} from '../game/timeline'
+import {councilSeason} from '../ui/season'
 import { pendingDecisions, registerPage, registerSystem, seededRoll, withSlice } from './registry'
 import { campaignStrength, worldOf } from './world'
 
@@ -73,7 +77,7 @@ registerSystem({
     s.popularity = clamp(Math.round(s.popularity * 0.85 + morale(state).score * 0.15))
     for (const g of heroes(next).recruited.filter(g => g.role === 'general')) {
       const { value } = loyalty(next, g.id)
-      if (value >= 25 || senators(next).effects.some(e => e.flag === 'civilWar')) continue
+      if (empire(next).rivalry===g.id || value >= 25 || senators(next).effects.some(e => e.flag === 'civilWar')) continue
       if (roll() >= (25 - value) / 100) {
         if (ctx.year % 3 === 0) tell(heroById[g.id].name + ' cuestiona al Senado. Puedes concederle honores.', 'bad')
         continue
@@ -103,8 +107,8 @@ export function initiatives(state: State, f?: FactionId) {
     ${btn('Aceptar', 'council-accept', o.from)}${link('Rechazar', 'council-reject', o.from)}</article>`).join('')
   if (!f) return offers
   const until = s.embargo[f] ?? -Infinity
-  return offers + (until > state.year ? `<p>Embargo hasta ${yearName(until)}.</p>` : atWar(diplomacy(state), f) ?
-    '<p>La guerra interrumpe el comercio.</p>' : link('Embargo de 5 años · −10 de estima', 'council-embargo', f))
+  return offers + (until > state.year ? `<p>Roma ha suspendido el comercio hasta ${yearName(until)}. Años restantes: ${yearsBetween(state.year, until)}. Al imponer el embargo se pierden hasta 10 puntos de estima.</p>` : atWar(diplomacy(state), f) ?
+    '<p>La guerra interrumpe el comercio.</p>' : link('Imponer embargo · 5 años sin comercio y −10 de estima', 'council-embargo', f))
 }
 
 export function politicalPanel(state: State) {
@@ -139,7 +143,7 @@ function agenda(state: State) {
   }
   if (state.foodDeficit) rows.push(link('Escasez de trigo · Revisar cosechas', 'overview'))
   if (world.armies.length) rows.push(link('Ejércitos extranjeros · ' + num(world.armies.length), 'map', world.armies[0].at))
-  for (const p of s.plans) if (knownRegions(world).has(p.to)) rows.push(link(factions[p.leader].name + ' amenaza ' + regionName(p.to) + ' · Mediar', 'diplomacy', p.leader))
+  for (const p of s.plans) if (knownRegions(world).has(p.to)) rows.push(link('El ejército de '+factions[p.leader].name + ' amenaza ' + regionName(p.to) + ' · Mediar', 'diplomacy', p.leader))
   const endangered = provinces(state).filter(c => c.loyalty < 40).sort((a,b) => a.loyalty - b.loyalty)[0]
   if (endangered) rows.push(link('Lealtad baja · ' + regionName(endangered.region), 'civic-open', endangered.region))
   for (const f of factionIds) {
@@ -164,13 +168,13 @@ registerPage({
       const label = projects[kind][0] + ' · ' + planned.map(p => regionName(p.region)).join(', ') + ' · ' + num(price) + ' denarios'
       return [link(label, 'civic-group', [kind, price, ...planned.map(p => p.region)].join('/'))]
     })
-    return `<section class="council">${agenda(state)}
+    return `<section class="council">${councilSeason(state)}${link('Gobierno · orientación y hacienda','imp-open')}${adviceCard(state)}${agenda(state)}
       ${investments.length ? '<details><summary>Obras en varias ciudades</summary><p>Inicia hasta tres obras a la vez. Tienen prioridad las ciudades con menor lealtad.</p>' + investments.join('') + '</details>' : ''}
       ${provinces(state).length || s.reserve ? `<details><summary>Reserva provincial · ${num(s.reserve)} de trigo</summary>
       <p>Desde la República, distribuye lo que supere el 88 % del granero entre las ciudades. Capacidad actual · ${num(provinces(state).reduce((n,c) => n + Math.floor(townOf(c).population / 2), 0))}. Si Roma baja del 25 %, recibe trigo al cierre del año. Con los envíos activos, las ciudades con espacio para crecer consumen un trigo por cada 25 habitantes al año.</p>
       ${link(s.saveGrain ? 'Suspender envíos' : 'Reanudar envíos', 'council-grain')}
       ${s.reserve ? link('Traer trigo a Roma', 'council-return') : ''}</details>` : ''}
-      ${unlocks(state)['Legados de Roma'] ? `<h3>Legados de Roma</h3><p>Cada logro aporta 100 de gloria una sola vez. La campaña continúa hasta 476 d. C.</p>
+      ${unlocks(state)['Legados de Roma'] ? `<h3>Legados de Roma</h3><p>Cada logro aporta 100 de gloria una sola vez. El plazo depende de la campaña elegida.</p>
       ${legacyTracks(state).map(g => link((s.milestones.includes(g.id) ? '✓ ' : '') + g.name + ' · ' + num(g.count) + '/' + g.want + ' ' + g.unit, g.page)).join('')}
       ` : ''}
       ${unlocks(state)['Dificultad del Consejo'] ? `<details><summary>Dificultad · ${levels[s.difficulty]}</summary>
@@ -181,6 +185,10 @@ registerPage({
       </section>`
   },
   click(action, value, state) {
+    if(action==='council-policy'){
+      const next=govern(state,Number(value))
+      return next?{state:next,toast:{message:'Decisión aplicada.',kind:'ok'}}:{toast:{message:'Faltan recursos o ya hay un mandato vigente.',kind:'error'}}
+    }
     if (action === 'council-open') return { open: { page: 'council' } }
     if (action === 'council-go') {
       const d = pendingDecisions(state).find(d => d.page + '/' + (d.value ?? '') === value)

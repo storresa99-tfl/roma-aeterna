@@ -1,3 +1,4 @@
+import { scenario } from '../game/timeline'
 // Arnés del simulador: una partida real (motor, sistemas y páginas) manejada sin DOM.
 // Todo lo que hace el «jugador» pasa por las mismas funciones y páginas que la interfaz (dispatch, páginas del registro).
 import '../systems'
@@ -14,7 +15,7 @@ import { forumLevel } from '../game/city'
 import { tradeRules } from '../data/goods'
 import { capacityPool, usedCapacity, type TradeState } from '../game/trade'
 import type { DipView } from '../ui/diplomacy-panel'
-import { navalTactics, stances, tacticIds, type TacticId } from '../data/tactics'
+import { tactics,navalTactics, stances, tacticIds, type TacticId } from '../data/tactics'
 import { units as unitData } from '../data/units'
 import { dispatch, GameError, startGame } from '../game/city'
 import type { Action, State } from '../game/types'
@@ -24,7 +25,7 @@ import { resolveBattle, type BattleResult } from '../game/combat'
 import { countUnits, armyPower, legacyTroops, allUnits, mergeForces, type ArmyState } from '../game/army'
 import { heldRegions, type WorldState, type ForeignArmy } from '../game/world'
 import type { RegionId } from '../game/contracts'
-import { attackRequest, campaignStrength, defendRequest, endFacts, eventsOf, worldOf } from '../systems/world'
+import { gameEnded, attackRequest, campaignStrength, defendRequest, eventsOf, worldOf } from '../systems/world'
 import { pageById, pendingDecisions, seededRoll, type BattleRequest, type PageResult, type UiContext } from '../systems/registry'
 import { isRelevant } from '../data/regions'
 import type { BattleFlow } from '../ui/battle-panel'
@@ -64,6 +65,8 @@ export type Counters = {
 }
 
 export class Sim {
+  disableCessions=false
+  claims=0
   state: State
   ui: UiContext
   battles: BattleLog[] = []
@@ -76,7 +79,7 @@ export class Sim {
   /** Acciones hechas en el turno en curso (la política las suma; el bucle las lee y las pone a cero). */
   turnActions = 0
 
-  constructor(public readonly seed: number) {
+  constructor(public readonly seed: number, readonly routeLimit = 5) {
     this.state = startGame(seed)
     this.ui = { view: {}, year: this.state.year, era: this.era, roll: seededRoll(seed).roll }
   }
@@ -95,7 +98,13 @@ export class Sim {
     const def = pageById(page)
     if (!def?.click) return undefined
     const result = def.click(action, value, this.state, this.ui, {} as HTMLElement)
-    if (result?.state) this.state = result.state
+    if (result?.state) {
+      this.state = result.state
+      if (page === 'festival' && action === 'festival-celebrate') {
+        this.counters.festivals++
+        this.did()
+      }
+    }
     return result
   }
   private ok(result: PageResult | undefined) {
@@ -135,11 +144,12 @@ export class Sim {
       const known = visibility(this.state)
       const candidates = actorsOf(this.era).filter(f => isActive(f, year) && !atWar(dip, f) && strategyOf(this.state).signed[f] !== year)
         .map(f => ({ f, ask: territoryOptions(this.state, f, known).receive[0]?.id }))
-      const target = (year % 35 === 0 && candidates.find(c => c.ask)) || candidates.find(c => !hasTradeRights(dip, c.f, year))
+      const target = (!this.disableCessions && year % 35 === 0 && candidates.find(c => c.ask)) || candidates.find(c => !hasTradeRights(dip, c.f, year))
       if (target) {
         const { f, ask } = target
         this.click('diplomacy','diplo-negotiate', f + '/exchange')
-        if (ask && year % 35 === 0) {
+        if (!this.disableCessions && ask && year % 35 === 0) {
+          this.claims++
           pageById('diplomacy')!.change!('diplo-territory', { value: ask, dataset: { direction: 'receive' } } as unknown as HTMLSelectElement, this.state, this.ui)
           this.click('diplomacy','diplo-clause', f + '/pay')
         }
@@ -158,7 +168,11 @@ export class Sim {
       }
     }
     if (this.state.stock.coins >= 600) {
-      for (const city of syncSubjects(this.state).cities) {
+      // En campañas cortas, inspeccionar primero la región que decide el resultado.
+      const objective = scenario(this.state)?.target
+      const cities = syncSubjects(this.state).cities
+      const order = objective ? [...cities].sort((a,b) => Number(b.region === objective) - Number(a.region === objective)) : cities
+      for (const city of order) {
         const town = townOf(city)
         if (town.militia < (policy === 'warmonger' ? 50 : 20) && town.population >= 160 &&
           this.click('town', 'civic-levy', city.region)?.state) { this.counters.levies++; this.did(); break }
@@ -194,7 +208,7 @@ export class Sim {
     if (trade.contract) {
       if (this.click('trade','trade-contract-deliver','coins')?.state) { this.counters.contracts++; this.did() }
     } else if (year % 4 === 0 && this.click('trade','trade-contract-accept')?.state) this.did()
-    if (year % 5 || trade.routes.length >= 5 || this.state.stock.coins < 500) return
+    if (year % 5 || trade.routes.length >= this.routeLimit || this.state.stock.coins < 500) return
     const facts = tradeFacts(this.state)
     const to = regionIds.find(id => id !== 'roma' && facts.regions[id] && !facts.regions[id]?.embargo && !facts.regions[id]?.needsRights && !trade.routes.some(r => r.to === id))
     if (!to || !facts.marketLevel) return
@@ -315,10 +329,12 @@ export class Sim {
       let weight = 0
       for (const stance of stances) {
         const w = flow.report.stances[stance]
-        ratio += w * resolveBattle({
+        const risk=tactics[tactic].risk
+        const power=resolveBattle({
           player: now.player, enemy: now.setup.enemy, tactic, stance, terrain: now.setup.terrain,
           walls: now.setup.walls, playerDefends: now.setup.playerDefends, roll: () => 0.5,
         }).ratio
+        ratio+=w*power*(risk?1-risk.chance*(1-risk.mult):1)
         weight += w
       }
       ratio /= Math.max(1, weight)
@@ -456,7 +472,8 @@ export class Sim {
     this.counters.armiesSpawned += after.armies.filter(a => !idsBefore.has(a.id)).length
     this.counters.lostRegions += Math.max(0, lostBefore - heldRegions(after).length)
   }
+  get romeFell() { return this.world.regions.roma.owner !== 'rome' }
   get ended() {
-    return this.state.journal.at(-1)?.year === 476 || endFacts(this.state).held.length === 0 || this.state.people <= 0
+    return this.romeFell || this.state.people <= 0 || gameEnded(this.state)
   }
 }

@@ -330,7 +330,7 @@ export type UnitArtOpts = { faction?: FactionId; culture?: Culture }
 /** Tarjeta de unidad (viewBox 200×150). `faction`/`culture` dibujan la variante enemiga; sin ellos, ejército romano. */
 export const unitArt = (category: UnitCategory, era: Era, o: UnitArtOpts = {}): string => {
   const culture: Culture = o.culture ?? (o.faction ? cultureOfFaction(o.faction) : 'rome')
-  const title = `${catName[category]} ${cultureName[culture]} (época ${era + 1})`
+  const title = `${catName[category]} · ejército ${cultureName[culture]} (época ${era + 1})`
   const key = unitPaintedKey(category, era, culture), img = key && painted(key, title)
   if (img) return img
   const s = new Svg('un', 200, 150, title)

@@ -72,7 +72,7 @@ export const wt = {
     unlock: 'Se desbloquea', none: 'Sin consecuencias directas',
   },
   event: {
-    legend: 'Según la tradición', historic: 'Hito histórico', random: 'Suceso', choose: 'Elige', adapted: 'La historia ya ha cambiado',
+    legend: 'Según la tradición', historic: 'Contexto histórico', random: 'Ficción del juego', choose: 'Elige', adapted: 'La historia ya ha cambiado',
     cantAfford: 'No te alcanza', pending: 'Decisión pendiente', read: 'Entendido', year: 'Año',
   },
   // Final (§15)
@@ -99,11 +99,11 @@ export type EventCopy = {
   options?: Record<string, readonly [label: string, detail: string]>
 }
 export const eventText: Record<string, EventCopy> = {
-  'camillus-pay': { title: 'La paga del ejército', text: 'Una campaña prolongada reabre el debate sobre compensar a quienes dejan sus campos. Camilo apoya la paga regular.',
+  'camillus-pay': { title: 'La paga del ejército', text: 'Según la tradición, la guerra contra Veyes impulsó la paga militar. ¿Cómo compensar a quienes dejan sus campos?',
     options: { pay: ['Aprobar la soldada', 'Mejora la moral militar durante 18 años. Sube el mantenimiento.'], levy: ['Mantener la leva', 'Aumenta la influencia y baja la felicidad.'] } },
-  'manipular-reform': { title: 'La reforma manipular', text: 'Los capitanes ensayan tres hileras de manípulos para combatir en terreno quebrado.',
+  'manipular-reform': { title: 'La reforma manipular', text: 'En el siglo IV a. C., la legión se organiza en manípulos. Tus mandos proponen ensayar tres líneas en terreno quebrado.',
     options: { reorganize: ['Ensayar la nueva formación', 'La infantería gana ataque y exploración durante 28 años.'], keep: ['Mantener la formación cerrada', 'Mejora la defensa durante 12 años.'] } },
-  'marian-mules': { title: 'Los soldados de Mario', text: 'Mario propone ampliar el reclutamiento y repartir el equipo de marcha entre los soldados.',
+  'marian-mules': { title: 'Los soldados de Mario', text: 'Mario recluta voluntarios, muchos sin propiedades. ¿Cómo organizarás a los nuevos soldados?',
     options: { professional: ['Profesionalizar el ejército', 'Crece la capacidad de los ejércitos y baja el mantenimiento durante 25 años.'], seasonal: ['Mantener la leva estacional', 'Ganas un poco de influencia y felicidad.'] } },
 
   ...nightThreatCopy,
@@ -133,7 +133,7 @@ export const eventText: Record<string, EventCopy> = {
   veii: { title: 'Asedio de Veyes (396 a. C.)', text: 'Veyes, la gran ciudad etrusca vecina, resiste desde hace años. Según la tradición, Camilo propone un asedio sostenido y un túnel bajo las murallas.',
     adapt: 'En tu historia Veyes ya es romana. Los vecinos celebran el triunfo sobre los etruscos.',
     options: { siege: ['Asedio y túnel', 'Cuesta trigo y madera, y algunas bajas. Veyes será tuya.'], delay: ['Aplazar', 'Veyes seguirá en pie, amenazando tu frontera.'] } },
-  'gaul-sack': { title: 'Saqueo galo de Roma (390 a. C.)', text: 'Una gran hueste gala llega del norte y avanza hacia Roma. El saqueo de la ciudad quedó en la memoria romana durante siglos.',
+  'gaul-sack': { title: 'Saqueo galo de Roma (390 a. C. según la tradición)', text: 'Una gran hueste gala llega del norte y avanza hacia Roma. El saqueo de la ciudad quedó en la memoria romana durante siglos.',
     adapt: 'Los galos de la Cisalpina ya son tuyos: ninguna hueste gala puede llegar del norte hacia Roma.',
     options: { ransom: ['Pagar un rescate', 'Los galos se retiran a cambio de oro. Humillante.'], resist: ['Resistir', 'Tus defensas se preparan; la hueste gala avanza hacia ti.'] } },
   'caudine-forks': { title: 'Las Horcas Caudinas (321 a. C.)', text: 'Un ejército romano queda atrapado por los samnitas en un desfiladero y debe aceptar un tratado humillante.',
@@ -311,8 +311,8 @@ export const worldUi = {
   badRequest: 'Ese ejército ya no está en el mapa.',
   threat: {
     title: 'Ejército enemigo', kicker: 'Plaza asediada',
-    text: (faction: string, region: string, lo: number, hi: number, men?: number) =>
-      `El ejército de ${faction}, de fuerza estimada ${lo === hi ? num(lo) : `${num(lo)}–${num(hi)}`}${men ? ` (unos ${men} soldados)` : ''}, asedia ${region}.`,
+    text: (faction: string, region: string, lo: number, hi: number, men?: number, siege = true) =>
+      `El ejército de ${faction}, de fuerza estimada ${lo === hi ? num(lo) : `${num(lo)}–${num(hi)}`}${men ? ` (unos ${men} soldados)` : ''}, ${siege ? 'asedia' : 'amenaza'} ${region}.`,
     auto: 'Si no actúas, tu guarnición resistirá por su cuenta y el resultado quedará en manos del azar.',
     defend: 'Defender la plaza', ignore: 'Dejar que se resuelva solo',
   },

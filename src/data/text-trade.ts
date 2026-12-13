@@ -32,6 +32,7 @@ export const statusText = {
 } as const
 export const tributeText = ['Tributo bajo', 'Tributo normal', 'Tributo alto'] as const
 export const loyaltyText = {
+  mandate:'Mandato civil',
   status: 'Estatus', garrison: 'Guarnición', time: 'Antigüedad', tribute: 'Tributo', governor: 'Gobernador',
   local: 'Templos y acueductos', overextended: 'Imperio sobreextendido', unrest: 'Propaganda enemiga',
 } as const
@@ -122,5 +123,5 @@ export const tt = {
   cultureUp: (level: number) => `Tu cultura alcanza el nivel ${level}: Roma puede gobernar ${level} ${level === 1 ? 'ciudad' : 'ciudades'}.`,
   storageFull: 'No hay sitio en los almacenes para esa carga.',
   adminLine: (n: number) => `Administrar las provincias lejanas cuesta ${n} denarios más de lo que pagan.`,
-  tributeLine: (n: number) => `Tributo de las ciudades sometidas: ${n} denarios.`,
+  tributeLine: (n: number) => `Tributo de las ciudades sometidas: ${n.toLocaleString('de-DE')} denarios.`,
 }

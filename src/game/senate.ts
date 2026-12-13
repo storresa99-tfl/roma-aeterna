@@ -1,5 +1,6 @@
 import { lawById, laws, type Law } from '../data/laws'
-import { succession, type HeirKind, type Named } from '../data/heroes'
+import {rules} from "../data/rules"
+import { shiftYear,yearsBetween,succession, type HeirKind, type Named } from '../data/heroes'
 import {
   eraFactions, missions, rivalRules, rivals as rivalDefs, responses, senateRules,
   type MissionGoal, type RivalAction, type RivalResponse, type SenateFactionId,
@@ -66,8 +67,8 @@ export function startSenate(year: number, era: Era): SenateState {
   return {
     era, influence: senateRules.startInfluence,
     sympathy: Object.fromEntries(eraFactions[era].map(f => [f.id, f.start])),
-    laws: [], proposed: {}, done: [], failed: [], nextMission: year + senateRules.firstMissionYear,
-    rivals: [], threats: [], nextThreat: 1, vetoUntil: -Infinity, effects: [],
+    laws: [], proposed: {}, done: [], failed: [], nextMission: shiftYear(year,senateRules.firstMissionYear),
+    rivals: [], threats: [], nextThreat: 1, vetoUntil: rules.firstYear-1, effects: [],
     ruler: { age: succession.startAge, crisis: 0 },
   }
 }
@@ -97,17 +98,19 @@ export function spendToPass(s: SenateState, lawId: string, era: Era) {
   const gap = f.needed + senateRules.noise - f.base
   return gap <= 0 ? 0 : gap > senateRules.influenceCap ? Infinity : Math.ceil(gap / senateRules.influencePerPoint)
 }
-export type LawStatus = 'ok' | 'enacted' | 'early' | 'retry' | 'needs' | 'veto'
+const expires:Record<string,number>={censo:-367,tribunado:-27,doceTablas:-27,liciniasSextias:-27,hortensia:-27,gabinia:-27,agraria:-27,italicos:212}
+export type LawStatus = 'expired' | 'ok' | 'enacted' | 'early' | 'retry' | 'needs' | 'veto'
 export function lawStatus(s: SenateState, lawId: string, year: number): LawStatus {
   const law = lawById[lawId]
   if (s.laws.some(l => l.id === lawId)) return 'enacted'
+  if (year >= (expires[lawId]??Infinity)) return 'expired'
   if (year < law.from) return 'early'
   if (year < s.vetoUntil) return 'veto'
   if (law.needs?.some(n => !s.laws.some(l => l.id === n))) return 'needs'
-  if (lawId in s.proposed && year - s.proposed[lawId] < senateRules.retryYears) return 'retry'
+  if (lawId in s.proposed && yearsBetween(s.proposed[lawId],year) < senateRules.retryYears) return 'retry'
   return 'ok'
 }
-export const availableLaws = (s: SenateState, year: number) => laws.filter(l => l.from <= year && !s.laws.some(x => x.id === l.id))
+export const availableLaws = (s: SenateState, year: number) => laws.filter(l => l.from <= year && year<(expires[l.id]??Infinity) && !s.laws.some(x => x.id === l.id))
 
 export function proposeLaw(s: SenateState, lawId: string, spend: number, ctx: Ctx): SenateResult {
   const law = lawById[lawId]
@@ -171,8 +174,8 @@ export function respondRival(s: SenateState, rivalId: string, response: RivalRes
   }
   let slice = withSympathy(base, senate, rule.senateOnSuccess)
   const set = (patch: Partial<RivalState>) => ({ ...slice, rivals: slice.rivals.map(x => x.id === rivalId ? { ...x, ...patch } : x) })
-  if (rule.effect === 'allied') slice = set({ status: 'allied', until: ctx.year + rivalRules.alliedYears })
-  else if (rule.effect === 'away') slice = set({ status: 'away', until: ctx.year + rivalRules.awayYears })
+  if (rule.effect === 'allied') slice = set({ status: 'allied', until: shiftYear(ctx.year,rivalRules.alliedYears) })
+  else if (rule.effect === 'away') slice = set({ status: 'away', until: shiftYear(ctx.year,rivalRules.awayYears) })
   else if (rule.effect === 'removed') slice = set({ status: 'gone' })
   else slice = set({ power: Math.max(5, r.power - rivalRules.weakenBy) })
   let message = tx.responseDone(def.name, response)
@@ -250,12 +253,18 @@ function rivalActions(s: SenateState, ctx: YearContext, chronicle: Chronicle[], 
     else if (have && have.status !== 'gone' && year > d.to) slice = { ...slice, rivals: slice.rivals.map(r => r === have ? { ...r, status: 'gone' } : r) }
   }
   slice = { ...slice, rivals: slice.rivals.map(r => (r.status === 'allied' || r.status === 'away') && r.until !== undefined && year >= r.until ? { ...r, status: 'active', until: undefined } : r) }
+  slice={...slice,threats:slice.threats.filter(t=>!slice.rivals.some(r=>r.id===t.rival&&r.status==='gone'))}
   // amenazas sin respuesta surten efecto
   for (const t of slice.threats.filter(x => year >= x.deadline)) {
-    const name = rivalDefs.find(d => d.id === t.rival)!.name
+    const rival = rivalDefs.find(d => d.id === t.rival)!
+    const name = rival.name
     const ids = factionsOf(ctx.era)
     slice = { ...slice, threats: slice.threats.filter(x => x !== t) }
-    if (t.action === 'veto') slice = { ...slice, vetoUntil: year + rivalRules.vetoYears }
+    if (t.action === 'veto') {
+      // Un veto no sobrevive al mandato de quien lo impone ni acorta otro veto.
+      const expires = Math.min(shiftYear(year, rivalRules.vetoYears), shiftYear(rival.to, 1))
+      slice = { ...slice, vetoUntil: Math.max(slice.vetoUntil, expires) }
+    }
     else if (t.action === 'trial') slice = withSympathy(addInfluence(slice, -rivalRules.trialInfluence), ids.slice(0, 1), -rivalRules.trialLoss)
     else if (t.action === 'sabotage') slice = { ...slice, effects: [...slice.effects, { flag: 'sabotageRoutes', years: rivalRules.sabotageYears, mods: rivalRules.sabotageMods }] }
     else if (t.action === 'buyVotes') slice = withSympathy(slice, ids, -rivalRules.buyVotesLoss)
@@ -267,15 +276,16 @@ function rivalActions(s: SenateState, ctx: YearContext, chronicle: Chronicle[], 
   // nuevas acciones
   for (const r of slice.rivals.filter(x => x.status === 'active')) {
     const d = rivalDefs.find(x => x.id === r.id)!
-    if (year - r.lastAction < rivalRules.minGapYears || slice.threats.some(t => t.rival === r.id)) continue
+    if (yearsBetween(r.lastAction,year) < rivalRules.minGapYears || slice.threats.some(t => t.rival === r.id)) continue
     const feel = 1 + clamp(-meanSympathy(slice), 0, 100) / 200
     if (ctx.roll() >= (rivalRules.baseChance + r.power * rivalRules.powerChance) * feel) continue
     const allowed = d.actions.filter(a => a !== 'usurp' || ctx.era >= succession.fromEra)
     if (!allowed.length) continue
     const action = pick(allowed, ctx.roll)
+    if (shiftYear(year, rivalRules.answerYears) > d.to) continue
     slice = { ...slice, nextThreat: slice.nextThreat + 1,
       rivals: slice.rivals.map(x => x === r ? { ...x, lastAction: year } : x),
-      threats: [...slice.threats, { id: slice.nextThreat, rival: r.id, action, year, deadline: year + rivalRules.answerYears }] }
+      threats: [...slice.threats, { id: slice.nextThreat, rival: r.id, action, year, deadline: shiftYear(year,rivalRules.answerYears) }] }
     chronicle.push({ text: tx.threat(d.name, action), tone: 'bad' })
     signals.push('senate')
     if (action === 'raiseArmy' || action === 'usurp') signals.push('choice')
@@ -289,22 +299,22 @@ function missionStep(s: SenateState, ctx: YearContext, f: Facts, chronicle: Chro
   if (m && goalDone(m.goal, f)) {
     const def = missions.find(x => x.id === m.id)!
     slice = { ...addInfluence(slice, def.reward.influence), mission: undefined, done: [...slice.done, m.id],
-      nextMission: ctx.year + between(senateRules.missionEvery, ctx.roll) }
+      nextMission: shiftYear(ctx.year,between(senateRules.missionEvery, ctx.roll)) }
     glory = def.reward.glory; coins = def.reward.coins; influence = def.reward.influence
     chronicle.push({ text: tx.missionDone(m.goal, def.reward), tone: 'good' })
     signals.push('senate')
   } else if (m && f.canContinue?.(m.goal, m.deadline) === false) {
-    slice = { ...slice, mission: undefined, nextMission: ctx.year + between(senateRules.missionEvery, ctx.roll) }
+    slice = { ...slice, mission: undefined, nextMission: shiftYear(ctx.year,between(senateRules.missionEvery, ctx.roll)) }
     chronicle.push({ text: tx.missionWithdrawn(m.goal), tone: 'neutral' })
     signals.push('senate')
   } else if (m && ctx.year >= m.deadline) {
     const def = missions.find(x => x.id === m.id)!
     slice = withSympathy(addInfluence({ ...slice, mission: undefined, failed: [...slice.failed, m.id],
-      nextMission: ctx.year + between(senateRules.missionEvery, ctx.roll) }, -def.penalty.influence), factionsOf(ctx.era), -def.penalty.sympathy)
+      nextMission: shiftYear(ctx.year,between(senateRules.missionEvery, ctx.roll)) }, -def.penalty.influence), factionsOf(ctx.era), -def.penalty.sympathy)
     influence = -def.penalty.influence
     chronicle.push({ text: tx.missionFailed(m.goal, def.penalty), tone: 'bad' })
     signals.push('senate')
-  } else if (m && ctx.year === m.deadline - 1) {
+  } else if (m && ctx.year === shiftYear(m.deadline, -1)) {
     // Aviso un año antes del plazo: la misión sin cumplir cuesta influencia y simpatía.
     const def = missions.find(x => x.id === m.id)!
     chronicle.push({ text: tx.missionWarn(m.goal, def.penalty), tone: 'bad' })
@@ -314,10 +324,10 @@ function missionStep(s: SenateState, ctx: YearContext, f: Facts, chronicle: Chro
     const fresh = pool.filter(x => !s.done.includes(x.id) && !s.failed.includes(x.id))
     const def = pick(fresh.length ? fresh : pool, ctx.roll)
     if (def) {
-      slice = { ...slice, mission: { id: def.id, since: ctx.year, deadline: ctx.year + def.years, goal: def.goal } }
+      slice = { ...slice, mission: { id: def.id, since: ctx.year, deadline: shiftYear(ctx.year,def.years), goal: def.goal } }
       chronicle.push({ text: tx.missionNew(def.goal, def.years, def.penalty), tone: 'neutral' })
       signals.push('senate')
-    } else slice = { ...slice, nextMission: ctx.year + senateRules.missionEvery[1] }
+    } else slice = { ...slice, nextMission: shiftYear(ctx.year,senateRules.missionEvery[1]) }
   }
   return { slice, glory, coins, influence }
 }
@@ -338,7 +348,7 @@ export function resolveSenateYear(ctx: YearContext, s: SenateState, facts: Facts
   slice = addInfluence(slice, income)
   const imperial = ctx.era >= succession.fromEra
   slice = { ...slice, sympathy: Object.fromEntries(Object.entries(slice.sympathy).map(([id, v]) => {
-    const d = imperial && id === 'pretorianos' ? -1 : v > 0 ? -senateRules.driftToZero : v < 0 ? senateRules.driftToZero : 0
+    const d = imperial && id === 'pretorianos' && v > -20 ? -1 : v > 0 ? -senateRules.driftToZero : v < 0 ? senateRules.driftToZero : 0
     return [id, clamp(v + d, -senateRules.maxSympathy, senateRules.maxSympathy)]
   })) }
   slice = { ...slice, effects: slice.effects.map(e => ({ ...e, years: e.years - 1 })).filter(e => e.years > 0) }

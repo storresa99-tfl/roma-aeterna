@@ -6,7 +6,7 @@ export type Slot = typeof rules.slots[number]
 export type Variant = 0 | 1 | 2
 export type Plot = { district: District; x: number; z: number }
 export type Building = Plot & { id: number; kind: BuildingKind; level: number; variant: Variant }
-export type Work = { building: number; target: number; years: number; waiting?: boolean; paid?: Stock }
+export type Work = { ordered?:number; building: number; target: number; years: number; waiting?: boolean; paid?: Stock }
 export type Signal = 'research' | 'hostileArmy' | 'senate' | 'choice' | 'subjectRevolt' | 'heroAppeared' | 'heroDied'
 export type Stop =
   | { kind: Signal | 'era' | 'limit' | 'revolt' | 'end' | 'manual' | 'work' }

@@ -1,0 +1,25 @@
+.imp,.rome-watch,.imp-story{display:grid;gap:12px;min-width:0}
+.imp header,.imp-story header{background:linear-gradient(115deg,#49211e,#802f29);color:#fff3d4;border-radius:12px;padding:17px;border-bottom:3px solid #c5a366}
+.imp header small,.imp-story header small{font-weight:600;letter-spacing:.08em;text-transform:uppercase}
+.imp header h3,.imp-story header h3{color:inherit;font:600 1.35rem Georgia,serif;margin:7px 0}
+.imp header p,.imp-story header p{margin:0;color:inherit}
+.imp article,.imp details,.rome-advice,.rome-watch,.imp-story article,.imp-story details{border:1px solid #aa855969;border-radius:12px;padding:12px;line-height:1.45;overflow-wrap:anywhere;min-width:0}
+.imp summary,.rome-watch summary,.imp-story summary,.imp-extra summary{min-height:44px;align-content:center;cursor:pointer;font-weight:650}
+.imp button,.rome-advice button,.rome-watch button,.imp-story button,.imp-open{width:100%;min-height:44px;margin:4px 0}
+.imp .imp-option{display:grid;gap:3px;text-align:start;justify-items:start;justify-content:stretch;white-space:normal;padding:11px 13px}
+.imp .imp-option span{font-size:.87rem;font-weight:400;line-height:1.4}
+.imp-risk,.rome-advice{border-left:4px solid #b88946;background:#b8894610}
+.imp p,.rome-advice p,.imp-story p{margin:6px 0 10px}
+.imp-story svg{width:100%;display:block;max-height:34vh;border-radius:9px}
+.imp-story input{width:100%;min-height:44px}
+.imp-story .era-route{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.imp-story li{margin:8px 0}
+.imp-story ol{padding-left:20px}
+.imp-wing{margin:8px 0}
+.imp-wing>div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.imp-wing button{display:block;min-width:0;font-size:.81rem;padding:6px 1px;min-height:48px}
+.imp-wing button small{display:block;font-size:.72rem}
+.imp-wing>small{font-size:.77rem}
+.imp-story [data-atlas] svg{width:100%;height:min(calc(70vw - 42px),34vh);aspect-ratio:1000/702;max-height:34vh}
+.nx progress{width:100%;accent-color:#a34c30}.nx summary{line-height:1.45}.nx .imp-option span{font-size:.92rem}.nx .imp-option strong{font-size:1rem}.nx details details{padding:7px;margin:6px 0}
+.imp-wing .depth{margin:6px 0}.imp-wing .depth button{min-height:44px}

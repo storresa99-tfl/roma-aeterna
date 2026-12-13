@@ -168,13 +168,15 @@ export function resolveEventsYear(ctx: YearContext, previous: EventsState, facts
 }
 
 // ── Decisiones ──────────────────────────────────────────────────────────────
+import {tradeoffs} from './choices'
 export function describeEvent(pending: PendingEvent, stock?: Partial<Stock>): EventView {
   const def = eventById(pending.id)
   if (!def) throw new Error(`evento desconocido: ${pending.id}`)
   const c = copy(def, pending.adapted)
   const era = eraAtYear(pending.year)
-  const options: EventOptionView[] = def.options.map(o => {
-    const effects = pricedEffects(o.effects, era, pending.treasury)
+  const adjusted=tradeoffs(def.options.map(o=>pricedEffects(o.effects,era,pending.treasury)))
+  const options: EventOptionView[] = def.options.map((o,i) => {
+    const effects = adjusted[i]
     const followup = o.followup && { title: eventText[o.followup.id].title, years: o.followup.years }
     const [label, detail] = eventText[def.id].options?.[o.id] ?? [o.id, '']
     return { id: o.id, label, detail, effects, followup, affordable: stock ? affordable(effects, stock) : true }

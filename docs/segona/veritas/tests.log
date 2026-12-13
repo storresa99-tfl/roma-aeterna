@@ -1,0 +1,9 @@
+
+ RUN  v4.1.12 projecte
+
+
+ Test Files  79 passed (79)
+      Tests  876 passed (876)
+   Start at  00:02:19
+   Duration  25.36s (transform 4.56s, setup 0ms, import 15.81s, tests 32.86s, environment 7ms)
+

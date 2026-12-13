@@ -1,3 +1,4 @@
+import { measures,compare,type Ledger } from '../game/ledger'
 import type { Rout } from '../game/combat'
 // Registro de sistemas: el motor, el guardado y la interfaz recorren esta lista.
 // Cada sistema se conecta desde su propio fichero en src/systems/ y llama a `registerSystem` / `registerPage`.
@@ -49,6 +50,7 @@ export type BattleRequest = {
 export type BattleOutcome = BattleRequest & {
   result: 'crushing' | 'victory' | 'defeat' | 'disaster'
   won: boolean
+  landingFailed?: boolean
   settlement?: 'ally'
   general?: string
   generalFate?: 'safe' | 'wounded' | 'captured' | 'dead'
@@ -104,16 +106,20 @@ export function seededRoll(seed: number) {
 }
 
 /** Resuelve todos los sistemas del año. Lo llama advanceYear. */
-export function resolveSystems(state: State, year: number): SystemYear & { chronicle: Chronicle[]; signals: Signal[]; news: NewsItem[] } {
+export function resolveSystems(state: State, year: number,book:Ledger={}): SystemYear & { chronicle: Chronicle[]; signals: Signal[]; news: NewsItem[] } {
   const chronicle: Chronicle[] = []
   const news: NewsItem[] = []
   const signals: Signal[] = []
-  const rng = seededRoll(state.seed ^ 0x9e3779b9)
+  const seed = state.seed ^ 0x9e3779b9
   let current = state
   for (const s of systems) {
     if (!s.year || current.systems[s.key] === undefined) continue
+    // El orden y el consumo de tiradas de otros sistemas no desplazan esta secuencia.
+    const rng=seededRoll(Array.from(s.key).reduce((h,ch)=>Math.imul(h^ch.charCodeAt(0),16777619),seed))
     const ctx: YearContext = { state: current, era: eraIndex(year), year, mods: globalMods(current), roll: rng.roll }
+    const before=measures(current)
     const out = s.year(current, ctx)
+    compare(book,before,out.state,s.key)
     current = out.state
     chronicle.push(...(out.chronicle ?? []))
     news.push(...(out.chronicle ?? []).map(line => chronicleNews(s.key, line)))

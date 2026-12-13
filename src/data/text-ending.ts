@@ -8,11 +8,11 @@ export const endingUi = {
     `Tu guarnición en ${region} (≈ ${defense}) no alcanza la fuerza estimada del enemigo (${lo === hi ? lo : `${lo}–${hi}`}).`,
   chip: {
     siege: (region: string) => `Asedio de ${region}`,
-    approach: (faction: string, region: string) => `${faction} avanza hacia ${region}`,
+    approach: (faction: string, region: string) => `El ejército de ${faction} avanza hacia ${region}`,
     open: 'Ver amenaza',
   },
   confirm: {
-    title: 'Ejército ante Roma',
+    title: 'Amenaza de asedio',
     text: (faction: string, region: string) => `Hay un ejército de ${faction} ante ${region}. Si pasas el año sin defender, la plaza se resolverá por su cuenta.`,
     defend: 'Defender', pass: 'Pasar el año',
   },

@@ -66,12 +66,13 @@ describe('service worker (public/sw.js)', () => {
       clone() { return this }
       static error() { return { ok: false, type: 'error' } }
     })
+    const updates: Promise<unknown>[] = []
     const respond = async (request: Record<string, unknown>) => {
       let answer: Promise<Response> | undefined
-      handlers.fetch({ request, respondWith: (p: Promise<Response>) => { answer = p } })
+      handlers.fetch({ request, waitUntil: (p: Promise<unknown>) => updates.push(p), respondWith: (p: Promise<Response>) => { answer = p } })
       return answer
     }
-    return { handlers, stores, respond }
+    return { handlers, stores, respond, updates }
   }
   const page = (body: string) => ({ ok: true, type: 'basic', clone() { return this }, body }) as unknown as Response
   const get = (url: string, mode = 'cors') => ({ method: 'GET', url, mode })
@@ -113,6 +114,22 @@ describe('service worker (public/sw.js)', () => {
     const worker = boot([], url => page(url))
     expect(await worker.respond({ method: 'POST', url: 'https://juego.test/roma-aeterna/x', mode: 'cors' })).toBeUndefined()
     expect(await worker.respond(get('https://otro.test/lib.js'))).toBeUndefined()
+  })
+
+  it('guarda el relieve antes de que el cliente consuma la respuesta y lo recupera sin red', async () => {
+    let online = true
+    const worker = boot([], async () => {
+      if (!online) throw new Error('sin red')
+      return new Response('relieve')
+    })
+    const url = 'https://juego.test/roma-aeterna/art/map/campaign/relief.webp'
+    const first = await worker.respond(get(url))
+    expect(await first!.text()).toBe('relieve')
+    expect(worker.updates).toHaveLength(1)
+    await Promise.all(worker.updates)
+    online = false
+    const cached = await worker.respond(get(url))
+    expect(await cached!.text()).toBe('relieve')
   })
 
   it('las ilustraciones se sirven de la caché y se refrescan en segundo plano', async () => {

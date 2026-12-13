@@ -46,10 +46,11 @@ function researchEta(state: State): { count: number; years: number | undefined }
   return { count: slice.queue.length, years }
 }
 
+import {previousOrders} from '../game/actions-review'
 export function queuesPanel(state: State) {
   const army = (state.systems.army as ArmyState | undefined) ?? emptyArmy()
   const waiting = state.works.filter(work => work.waiting)
-  return `<section class="queue-sheet">
+  return `<section class="queue-sheet">${previousOrders(state).map(o=>btn('Deshacer marcha · '+o.id,'undo-march',o.id,'quiet')).join('')}
     <h3>Obras · ${activeWorkCount(state)}/${builderCount(state)}</h3>
     ${state.works.length ? state.works.map(work => {
       const building = state.buildings.find(b => b.id === work.building)!
@@ -59,7 +60,7 @@ export function queuesPanel(state: State) {
         <div class="button-row">
         ${position > 0 ? btn('Subir', 'work-reorder', `${work.building}/-1`, 'quiet') : ''}
         ${position >= 0 && position + 1 < waiting.length ? btn('Bajar', 'work-reorder', `${work.building}/1`, 'quiet') : ''}
-        </div><details><summary>Cancelar obra</summary><p>Recuperas el 80 % hasta el tope de tus reservas.</p>
+        </div><details><summary>${work.ordered===state.year?'Deshacer obra':'Cancelar obra'}</summary><p>Recuperas el ${work.ordered===state.year?100:80} % hasta el tope de tus reservas.</p>
         <div class="costs">${stockString(workRefund(state, work))}</div>
         ${btn('Confirmar cancelación', 'work-cancel', String(work.building), 'quiet danger')}</details>
       </article>`

@@ -1,3 +1,5 @@
+> Mesures històriques del lliurament anterior. Per als resultats actuals, vegeu [la nova comparativa](RENDIMENT-JUGABILITAT.md).
+
 # Mapa de campanya · Rendiment i proves
 
 La vista 3D es carrega sobre el mapa 2D funcional. El control de referència és el mode 2D del mateix paquet, amb l’SVG i la pintura de la versió publicada. Això permet fer les dues passades amb el mateix navegador i les mateixes dades. No és una compilació independent del commit anterior.
@@ -44,14 +46,4 @@ Per regenerar les textures després d’editar el relleu o la pintura, executar 
 
 ## Captures
 
-Cada enllaç obre el diàleg del mapa capturat dins de la pantalla emulada, a DPR 1,5. El guió comprova els WebP d’alçada als Alps, al Mediterrani i a Roma, el context WebGL, el límit del 52 % i el desbordament horitzontal del diàleg. Les 24 imatges inclouen les cinc dates i una segona vista del 44 aC amb la fitxa de ruta oberta. Són proves de presentació amb dades controlades. S’hi han afegit tropes i situacions per fer visibles les capes. Les dates no acrediten la precisió històrica de les posicions.
-
-
-| Escena | 375 × 812 clar | 375 × 812 fosc | 360 × 740 clar | 360 × 740 fosc |
-|---|---|---|---|---|
-| 753 aC · Roma i la guarnició inicial | [Veure](mapa-3d/375-light--753.jpg) | [Veure](mapa-3d/375-dark--753.jpg) | [Veure](mapa-3d/360-light--753.jpg) | [Veure](mapa-3d/360-dark--753.jpg) |
-| 264 aC · Sicília i la flota | [Veure](mapa-3d/375-light--264.jpg) | [Veure](mapa-3d/375-dark--264.jpg) | [Veure](mapa-3d/360-light--264.jpg) | [Veure](mapa-3d/360-dark--264.jpg) |
-| 44 aC · La marxa de la legió | [Veure](mapa-3d/375-light--44.jpg) | [Veure](mapa-3d/375-dark--44.jpg) | [Veure](mapa-3d/360-light--44.jpg) | [Veure](mapa-3d/360-dark--44.jpg) |
-| 44 aC · Etapes i subministraments | [Veure](mapa-3d/375-light--44-ruta.jpg) | [Veure](mapa-3d/375-dark--44-ruta.jpg) | [Veure](mapa-3d/360-light--44-ruta.jpg) | [Veure](mapa-3d/360-dark--44-ruta.jpg) |
-| 117 dC · Rutes comercials | [Veure](mapa-3d/375-light-117.jpg) | [Veure](mapa-3d/375-dark-117.jpg) | [Veure](mapa-3d/360-light-117.jpg) | [Veure](mapa-3d/360-dark-117.jpg) |
-| 400 dC · El relleu dels Alps | [Veure](mapa-3d/375-light-400.jpg) | [Veure](mapa-3d/375-dark-400.jpg) | [Veure](mapa-3d/360-light-400.jpg) | [Veure](mapa-3d/360-dark-400.jpg) |
+La galeria CAPTURES-JUGABILITAT.html es lliura separadament.

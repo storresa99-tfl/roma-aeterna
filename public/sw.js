@@ -16,7 +16,12 @@ const assetsPath = new URL('assets/', scope).pathname
 
 const store = async (name, request, response) => {
   if (!response || !(response.ok || response.type === 'opaque')) return
-  try { await (await caches.open(name)).put(request, response.clone()) } catch { /* cuota llena: se sigue sin guardar */ }
+  // Clonar antes del primer await: el navegador puede consumir la respuesta en cuanto se entrega.
+  try {
+    const copy = response.clone()
+    const cache = await caches.open(name)
+    await cache.put(request, copy)
+  } catch { /* cuota llena: se sigue sin guardar */ }
 }
 
 self.addEventListener('install', event => {
@@ -40,10 +45,11 @@ self.addEventListener('message', event => { if (event.data === 'SKIP_WAITING') s
 
 const timeout = (ms) => new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), ms))
 
-async function networkFirst(request, fallbackUrl) {
+async function networkFirst(event, fallbackUrl) {
+  const { request } = event
   try {
     const response = await Promise.race([fetch(request), timeout(4000)])
-    store(APP, fallbackUrl ?? request, response)
+    event.waitUntil(store(APP, fallbackUrl ?? request, response))
     return response
   } catch {
     return (await caches.match(fallbackUrl ?? request, { ignoreSearch: true })) ?? Response.error()
@@ -58,23 +64,25 @@ async function cacheFirst(request) {
   return response
 }
 
-async function staleWhileRevalidate(request) {
+async function staleWhileRevalidate(event) {
+  const { request } = event
   const hit = await caches.match(request)
-  const refresh = fetch(request).then(response => { store(MEDIA, request, response); return response }).catch(() => undefined)
-  if (hit) { refresh.catch(() => undefined); return hit }
-  return (await refresh) ?? Response.error()
+  const refresh = fetch(request).catch(() => undefined)
+  // Mantener activo el worker hasta completar la escritura sin retrasar la imagen.
+  event.waitUntil(refresh.then(response => store(MEDIA, request, response)))
+  return hit ?? (await refresh) ?? Response.error()
 }
 
 self.addEventListener('fetch', event => {
   const { request } = event
   if (request.method !== 'GET') return
   const url = new URL(request.url)
-  if (request.mode === 'navigate') { event.respondWith(networkFirst(request, abs(''))); return }
+  if (request.mode === 'navigate') { event.respondWith(networkFirst(event, abs(''))); return }
   if (url.origin === self.location.origin) {
     if (url.pathname.startsWith(assetsPath)) event.respondWith(cacheFirst(request))
-    else if (/\/(art|icons)\//.test(url.pathname) || url.pathname.endsWith('icon.svg')) event.respondWith(staleWhileRevalidate(request))
-    else event.respondWith(networkFirst(request))
+    else if (/\/(art|icons)\//.test(url.pathname) || url.pathname.endsWith('icon.svg')) event.respondWith(staleWhileRevalidate(event))
+    else event.respondWith(networkFirst(event))
     return
   }
-  if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') event.respondWith(staleWhileRevalidate(request))
+  if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') event.respondWith(staleWhileRevalidate(event))
 })

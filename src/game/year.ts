@@ -1,3 +1,8 @@
+import {program} from './aerarium'
+import {familySuccession} from './destiny'
+import {citiesOf,archiveYear} from './imperium'
+import { record,provinces,type Ledger } from './ledger'
+import { deadline,run,scenario } from './timeline'
 import { num } from '../data/numbers'
 import { buildings, levelUnits, type BuildingKind } from '../data/buildings'
 import { districts } from '../data/districts'
@@ -13,7 +18,7 @@ import { baseGoods } from '../data/goods'
 
 export const eraOf = (year: number) => eras.findLastIndex(start => year >= start)
 const clampHappiness = (n: number) => Math.max(0, Math.min(100, n))
-const housing = (state: State) => state.buildings.reduce((sum, b) => sum + (buildings[b.kind].housing ?? 0) * levelUnits(b.kind, b.level), 0)
+export const housing = (state: State) => state.buildings.reduce((sum, b) => sum + (buildings[b.kind].housing ?? 0) * levelUnits(b.kind, b.level), 0) + Math.max(0,citiesOf(state).length-1)*180 + (program(state).focus===0?450*program(state).level:0)
 export const happinessFactor = (score: number) => rules.happinessGrowthMin + score / 100
 
 export function morale(state: State, people = state.people, deficit = state.foodDeficit) {
@@ -38,7 +43,7 @@ export function economy(state: State) {
   const workers = Math.max(0, state.people - soldiers)
   let jobs = 0
   const era = eraOf(state.year)
-  const administration = Math.round(state.people * rules.administrationPerPerson * (1 + state.people / rules.administrationScale) *
+  const administration = Math.round(state.people * rules.administrationPerPerson * (1 + Math.min(state.people,28000) / rules.administrationScale + Math.max(0,state.people-28000)/30000) *
     (rules.lateAdministration[era] ?? 1))
   let upkeep = soldiers * soldierUpkeep(state.year) + administration
   const base = zeroStock()
@@ -73,7 +78,7 @@ export function economy(state: State) {
   const taxes = Math.round(state.people * taxBase * taxRate * Math.max(0, 1 + (mods.taxes ?? 0)))
   // La corrupción crece con el tamaño de la ciudad (más funcionarios, más fugas) y se agrava con los impuestos al máximo.
   const corruptionRate = (state.tax === taxBands.length - 1 ? rules.corruption : 0) + Math.min(rules.corruptionMax, state.people * rules.corruptionPerPerson)
-  const corruption = Math.round(taxes * corruptionRate)
+  const corruption = Math.round(taxes * corruptionRate * Math.max(0,1-(mods.corruptionCut??0)))
   return { housing: housing(state), base, gross, grain, workers, soldiers, jobs, cover, mood, taxBase, taxRate,
     taxes, corruption, netTaxes: taxes - corruption, administration, upkeep: Math.round(upkeep * Math.max(0, 1 + (mods.upkeep ?? 0))), mods, caps, wheatPotential, wheatForMarket }
 }
@@ -96,9 +101,14 @@ export function nextRandom(seed: number) {
 }
 
 export function advanceYear(previous: State, signals: readonly Signal[] = []): State {
+  if(!previous.buildings.some(b=>b.kind==='forum'&&b.level>0))throw new GameError('invalidSave')
+  if(resources.some(k=>!Number.isFinite(previous.stock[k])))throw new GameError('invalidSave')
   if (previous.revolt) throw new GameError('decision')
-  if (previous.journal.at(-1)?.year === rules.lastYear) throw new GameError('end')
+  const short=scenario(previous)
+  if (run(previous).failed || previous.journal.at(-1)?.year === (short?deadline(short):rules.lastYear)) throw new GameError('end')
   const state = structuredClone(previous)
+  delete state.systems.marchUndo
+  const book:Ledger={}
   const stops: Stop[] = []
   const finished: { id: number; kind: Building['kind']; level: number }[] = []
   startWaitingWorks(state)
@@ -164,6 +174,10 @@ export function advanceYear(previous: State, signals: readonly Signal[] = []): S
     entry.delta[r] = state.stock[r] - old
     entry.wasted[r] = Math.max(0, balance - cap)
     entry.unmet[r] = Math.max(0, -balance)
+    record(book,r,'production',report.gross[r])
+    if(r==='coins'){record(book,r,'tax',report.netTaxes);record(book,r,'costs',-report.upkeep);record(book,r,'sales',sales)}
+    if(r==='wheat')record(book,r,'food',-report.grain)
+    record(book,r,'sales',-sold);record(book,r,'missing',entry.unmet[r]);record(book,r,'overflow',-entry.wasted[r])
     if (old > 0 && state.stock[r] === 0) stops.push({ kind: 'zero', resource: r })
     // Aviso de «almacén lleno» solo si se pierde algo apreciable y no se avisó en los últimos 4 años (antes salía todos los años).
     const warned = previous.journal.slice(-4).some(e => e.stops.some(s => s.kind === 'full' && s.resource === r))
@@ -178,16 +192,27 @@ export function advanceYear(previous: State, signals: readonly Signal[] = []): S
     }
   }
   const beforeSystems = { ...state.stock }
-  const systemsYear = resolveSystems(state, entry.year)
+  record(book,'population','growth',state.people-previous.people)
+  if(state.systems.timeline&&entry.unmet.coins){
+    const r=run(state)
+    r.arrears=Math.min(100000000,(r.arrears??0)+entry.unmet.coins)
+    if(!previous.journal.at(-1)?.unmet.coins)chronicle.push({text:'Mantenimiento pendiente · '+r.arrears+' denarios. Se pagará con la próxima recaudación.',tone:'bad'})
+  }
+  const systemsYear = resolveSystems(state, entry.year,book)
   Object.assign(state, systemsYear.state)
+  archiveYear(previous,state,finished)
+  familySuccession(previous,state)
   for (const resource of resources) entry.delta[resource] += state.stock[resource] - beforeSystems[resource]
   entry.populationAfter = state.people
   entry.population = state.people - previous.people
   entry.happinessAfter = morale(state).score
   entry.happiness = entry.happinessAfter - initialMood
+  record(book,'happiness','mood',entry.happiness)
+  provinces(book,previous,state)
+  state.systems.balance=book
   if (systemsYear.chronicle.length || chronicle.length) entry.chronicle = [...chronicle, ...systemsYear.chronicle]
   for (const kind of new Set([...signals, ...systemsYear.signals])) stops.push({ kind })
-  if (state.year === rules.lastYear) stops.push({ kind: 'end' })
+  if (run(state).failed || state.year === (short?deadline(short):rules.lastYear)) stops.push({ kind: 'end' })
   else {
     state.year = state.year === -1 ? 1 : state.year + 1
     if (eraOf(state.year) !== eraOf(entry.year)) stops.push({ kind: 'era' })

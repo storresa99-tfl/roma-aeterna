@@ -1,4 +1,5 @@
-import { detailedYears } from '../game/save'
+import {projection} from '../game/veritas'
+import { detailedYears, type StorageStatus } from '../game/save'
 import { buildings, effectLevels, levelUnits, type BuildingKind } from '../data/buildings'
 import { districts } from '../data/districts'
 import { resources, rules, taxBands, type Resource } from '../data/rules'
@@ -93,7 +94,7 @@ export function buildingPanel(state: State, id: number, confirm: boolean) {
       <div class="sub">${t.cost}</div>${costChips(cost(b.kind, next, state), state.stock)}
       <div class="sub">${t.duration}</div><div class="chips">${timeChip(duration(b.kind, next))}</div>
       ${problem && !reqs.some(r => !r.met) ? `<p class="blocked why">${icon('alert')}${errors[problem]}</p>` : ''}
-      ${problem ? `<button type="button" class="cta primary" disabled>${icon('build')}<span>${w.toLevel(next)}</span></button>`
+      ${problem ? `<button type="button" class="cta primary" disabled>${icon('build')}<span>${w.toLevel(next)} · ${reqs.some(r=>!r.met)?'Faltan requisitos':errors[problem]}</span></button>`
         : btn(w.toLevel(next), 'upgrade', String(id), 'primary cta', 'upgrade')}
     </section>`
   return `<div class="window building-window">
@@ -111,7 +112,7 @@ export function buildingPanel(state: State, id: number, confirm: boolean) {
 
 export function taxes(state: State) {
   const e = economy(state)
-  return `<label class="control tax-control">${taxText[state.tax]}
+  return `<p class="notice">Impuestos mínimos reducen la recaudación. Los máximos aumentan la corrupción y el riesgo de revuelta. Saldo previsto al cierre · ${delta(projection(state).state.stock.coins-state.stock.coins)}</p><label class="control tax-control">${taxText[state.tax]}
     <input type="range" min="0" max="${taxBands.length - 1}" step="1" value="${state.tax}" data-change="tax" aria-label="${t.taxation}">
   </label>
   <div class="tax-options">${taxText.map((name, i) => `<button data-action="tax" data-value="${i}" aria-pressed="${i === state.tax}">
@@ -173,12 +174,20 @@ export function metric(state: State, id: string) {
   ])
   if (id === 'year') return breakdown([line(t.currentYear, t.monthless(state.year)), line(t.era, eraText[eraOf(state.year)]),
     line(t.elapsed, state.journal.length)])
+  const source: Record<Resource, string> = {
+    wheat: 'La Granja produce trigo. Su cosecha depende de los trabajadores disponibles y la felicidad.',
+    wood: 'La Serrería produce madera para obras y reclutamiento.',
+    stone: 'La Cantera produce piedra. Puedes construir la primera sin gastar piedra.',
+    iron: 'Compra hierro en el Mercado o impórtalo por una ruta desde Etruria. También puedes obtenerlo si surge la oportunidad de explotar una mina.',
+    coins: 'Los impuestos y las ventas aportan denarios. El mantenimiento y la administración los consumen.',
+  }
   const r = id as Resource
   const split = upkeepSplit(state, e)
   const forecastNet = e.gross[r] + (r === 'coins' ? e.netTaxes - split.coins : r === 'wheat' ? -e.grain - e.wheatForMarket : 0)
   const afterStorage = Math.min(e.caps[r], Math.max(0, state.stock[r] + forecastNet))
-  const projectedStock = r === 'wheat' ? Math.max(0, afterStorage - split.units.wheat) : afterStorage
-  return breakdown([
+  const projected=projection(state)
+  const projectedStock = projected.count?projected.state.stock[r]:r === 'wheat' ? Math.max(0, afterStorage - split.units.wheat) : afterStorage
+  return `<p class="notice">${source[r]}</p>` + breakdown([
     line(resLabel(r), `${num(state.stock[r])} / ${num(e.caps[r])}`),
     line(t.lastChange, last ? delta(last.delta[r]) : t.none),
     line(t.basicProduction, e.base[r]), line(t.productivity, `×${num(e.mood.productivity)}`),
@@ -219,12 +228,26 @@ export function journal(state: State, advance: { count: number; stops: Stop[] } 
     ${all ? state.journal.slice(0, -1).reverse().map(entry =>
       `<details><summary>${t.monthless(entry.year)}</summary>${yearEntry(entry)}${chronicle(entry)}</details>`).join('') : ''}`
 }
-export function slotPanel(states: Map<Slot, State>, selected: Slot) {
-  return rules.slots.map(slot => {
+export function slotPanel(states: Map<Slot, State>, selected: Slot,
+  protectedSlots: ReadonlyMap<Slot, string | undefined> = new Map(),
+  status: (slot: Slot) => StorageStatus | 'saving' = () => 'saved') {
+  const temporary = protectedSlots.has(selected)
+  const intro = temporary
+    ? '<div class="notice" role="alert">No hay ranuras disponibles. Esta partida es temporal. Exporta una copia antes de cerrar.' +
+      btn('Exportar partida temporal', 'export', 'session', 'quiet') + '</div>'
+    : '<p class="notice" role="status">' + t[status(selected)] + ' · ' + t.slot + ' ' + selected + '</p>'
+  return intro + rules.slots.map(slot => {
+    if (protectedSlots.has(slot)) {
+      return `<div class="card slot"><h3>${t.slot} ${slot} · No se puede leer</h3>
+        <p>La ranura está protegida. No se modificará su contenido.</p>
+        ${protectedSlots.get(slot) !== undefined ? btn('Exportar texto original', 'export', String(slot), 'quiet') : ''}</div>`
+    }
     const saved = states.get(slot)
     return `<div class="card slot"><h3>${t.slot} ${slot} · ${saved ? slot === selected ? t.current : t.monthless(saved.year) : t.empty}</h3>
       ${saved ? `<p>${t.monthless(saved.year)} · ${num(saved.people)} ${t.population.toLowerCase()}</p>` : ''}
+      ${saved && slot !== selected && status(slot) !== 'saved' ? '<p>' + t[status(slot)] + '</p>' : ''}
       <div class="button-row">
+      ${!saved && !temporary ? btn('Guardar copia aquí', 'save-copy', String(slot), 'quiet') : ''}
       ${!saved ? btn(t.foundIn, 'new-slot', String(slot), 'primary') : slot !== selected ? btn(t.play, 'load-slot', String(slot), 'primary') : ''}
       ${saved ? btn(t.export, 'export', String(slot), 'quiet') : ''}
       ${btn(t.import, 'import', String(slot), 'quiet')}</div></div>`

@@ -11,7 +11,7 @@ const commanders: readonly Commander[] = [
 ]
 
 export function enemyCommander(faction: FactionId | undefined, armyName: string | undefined, region: RegionId, year: number) {
-  // El episodio galo se limita a su región y año. [VALIDAR] Fecha y perfiles tácticos como abstracción de juego.
+  // El episodio galo se limita a su región y año. Alésia, 52 a. C. (MuséoParc, enlace en DECISIONES-NOCHE.md). Perfiles de juego.
   const atAlesia = faction === 'gauls' && region === 'gallia' && year === -52
   return commanders.find(commander => commander.faction === faction &&
     (armyName?.includes(commander.name) || atAlesia && commander.name === 'Vercingétorix'))

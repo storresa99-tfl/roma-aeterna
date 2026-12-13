@@ -12,7 +12,9 @@ const server = await createServer({ root, plugins: [stubCss], logLevel: 'error',
 try {
   const { playCampaign } = await server.ssrLoadModule('/src/sim/campaign.ts')
   const policy = flag('policy', 'balanced'); const seed = Number(flag('seed', '1'))
-  const r = playCampaign(policy, seed, { cadence: 'turn', keepHistory: !!flag('save'), until: Number(flag('until', '476')) })
+  const routeLimit = Number(flag('route-limit', '5'))
+  if (!Number.isSafeInteger(routeLimit) || routeLimit < 0) throw new Error('El límit de rutes ha de ser un enter no negatiu.')
+  const r = playCampaign(policy, seed, { routeLimit, cadence: 'turn', keepHistory: !!flag('save'), until: Number(flag('until', '476')) })
   if (flag('save')) {
     const { encode, decode } = await server.ssrLoadModule('/src/game/save.ts')
     const { writeFileSync } = await import('node:fs')
@@ -23,7 +25,7 @@ try {
   const kinds = {}
   for (const b of r.state.buildings) (kinds[b.kind] ??= []).push(b.level)
   const sum = k => rows.reduce((n, x) => n + x[k], 0)
-  const out = { full: rows.filter(x=>x.wheat>=x.wheatCap).length, near:rows.filter(x=>x.wheat>=.95*x.wheatCap).length, years: rows.length, empty: sum('idle'), early: rows.slice(0,60).filter(x=>x.idle).length, uses:r.counters, policy, seed, finalYear: r.finalYear, romeFell: r.finalYear < 476 || last?.territories === 0, error: r.error ? r.error.split('\n')[0] : undefined,
+  const out = { full: rows.filter(x=>x.wheat>=x.wheatCap).length, near:rows.filter(x=>x.wheat>=.95*x.wheatCap).length, years: rows.length, empty: sum('idle'), early: rows.slice(0,60).filter(x=>x.idle).length, uses:r.counters, policy, seed, finalYear: r.finalYear, romeFell: r.romeFell, routeLimit: r.routeLimit, error: r.error ? r.error.split('\n')[0] : undefined,
     people: last.people, housing: last.housing, peak: Math.max(...rows.map(x => x.people)),
     pop: Object.fromEntries([-700, -500, -264, 0, 200, 400].map(y => [y, at(y).people])),
     coins: Math.round(last.coins), minCoins: Math.round(Math.min(...rows.map(x => x.coins))), score: Math.round(last.score), terr: last.territories,

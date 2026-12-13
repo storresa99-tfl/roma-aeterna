@@ -1,4 +1,6 @@
 import * as T from 'three'
+import {density,highQuality} from '../ui/pixels'
+import {powerSaver} from '../ui/settings-power'
 import { humanParts } from './models/actors'
 
 /** One short battle scene. The caller owns its lifetime and can keep the painted fallback. */
@@ -6,7 +8,7 @@ export function mountClash(host: HTMLElement, won: boolean, start: number, durat
   const width = host.clientWidth, height = host.clientHeight
   if (!width || !height || performance.now() - start > 1200) return
   const renderer = new T.WebGLRenderer({ alpha: true, antialias: true, powerPreference: 'low-power' })
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(900_000 / (width * height))))
+  renderer.setPixelRatio(powerSaver.get()?1:density(width,height,window.devicePixelRatio,highQuality(),2))
   renderer.setSize(width, height)
   renderer.domElement.className = 'clash-diorama'
   renderer.domElement.setAttribute('aria-hidden', 'true')

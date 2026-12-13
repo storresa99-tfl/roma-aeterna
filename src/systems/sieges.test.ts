@@ -19,6 +19,8 @@ describe('asedios en campaña', () => {
     const troops = formArmy(addRecruits(emptyArmy(), { curiaWarrior: 32 }), 'Primera', { curiaWarrior: 32 })
     if (!troops.ok) throw new Error(troops.error)
     let state = withSlice(startGame(5), 'army', troops.slice)
+    expect(click('siege-start',`latium:${troops.id}`,state)?.open?.page).toBe('attack-gate')
+    state=click('gate-confirm','latium',state)!.state!
     const result = click('siege-start', `latium:${troops.id}`, state)
     expect(result?.state).toBeDefined()
     state = decode(encode(result!.state!))

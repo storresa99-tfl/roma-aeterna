@@ -40,7 +40,7 @@ export const tactics: Record<TacticId, TacticData> = {
   feignedRetreat: { id: 'feignedRetreat', naval: false, base: false, good: ['charge'], bad: ['ambush'], risk: { chance: 0.2, mult: 0.8 }, req: { any: ['tactics.feignedRetreat', 'talent.feignedRetreat'] } },
   starvationSiege: { id: 'starvationSiege', naval: false, base: false, good: [], bad: [], siege: true, req: { any: ['siege.circumvallation', 'talent.starvationSiege'], walls: true, era: 1 } },
   nightAssault: { id: 'nightAssault', naval: false, base: false, good: [], bad: [], bonus: 1.2, risk: { chance: 0.3, mult: 0.7 }, req: { any: ['tactics.nightAssault', 'talent.nightAssault'] } },
-  encirclement: { id: 'encirclement', naval: false, base: false, good: ['charge', 'ambush', 'phalanx'], bad: [], req: { any: ['tactics.encirclement', 'talent.encirclement'], cavalryRatio: 1.5 } },
+  encirclement: { id: 'encirclement', naval: false, base: false, good: ['charge', 'phalanx'], bad: ['ambush'], req: { any: ['tactics.encirclement', 'talent.encirclement'], cavalryRatio: 1.5 } },
   ram: { id: 'ram', naval: true, base: true, good: ['phalanx'], bad: ['ambush'], req: {} },
   boarding: { id: 'boarding', naval: true, base: true, good: ['ambush'], bad: ['charge'], req: {} },
   maneuver: { id: 'maneuver', naval: true, base: true, good: ['charge'], bad: ['phalanx'], req: {} },
@@ -80,7 +80,7 @@ export const combat = {
   /** Desastre: probabilidad de morir / ser capturado el general. */
   generalFate: { dead: 0.2, captured: 0.2 },
   /** Asedio por hambre: bajas propias y cociente mínimo para que funcione. */
-  starvation: { own: [0.01, 0.03], minRatio: 0.5, yearsPerWall: 3 },
+  starvation: { own: [0.01, 0.03], minRatio: 0.9, yearsPerWall: 3 },
   loot: { coins: 0.25, wheat: 0.12, iron: 0.06 },
   /** Flota que defiende una costa: fracción de la fuerza terrestre de la región, con suelo y techo (una flota no es un ejército). */
   navalEnemy: { share: 0.12, min: 60, max: 900 },

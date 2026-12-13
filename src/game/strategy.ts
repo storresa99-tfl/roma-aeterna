@@ -118,8 +118,8 @@ export function foreignYear(state: State, ctx: YearContext, s: Strategy) {
     const defense = b.strength * (factions[p.defender].tendency === 'defensive' ? 1.16 : 1)
     if (attack > defense) {
       world.regions[p.to] = { owner: p.leader, status: 'independent', strength: Math.max(1, Math.round(b.strength * 0.72)) }
-      if (known.has(p.to)) tell(`${factions[p.leader].name} toma ${regionName(p.to)} a ${factions[p.defender].name}.`)
-      if (!regionIds.some(id => world.regions[id].owner === p.defender)) tell(`${factions[p.defender].name} pierde su última plaza.`)
+      if (known.has(p.to)) tell(`El ejército de ${factions[p.leader].name} toma ${regionName(p.to)} a ${factions[p.defender].name}.`)
+      if (!regionIds.some(id => world.regions[id].owner === p.defender)) tell(`La facción de ${factions[p.defender].name} pierde su última plaza.`)
     } else {
       world.regions[p.from] = { ...a, strength: Math.max(1, Math.round(a.strength * 0.8)) }
       if (known.has(p.to)) tell(`${regionName(p.to)} resiste la ofensiva de ${factions[p.leader].name}.`)
@@ -135,7 +135,7 @@ export function foreignYear(state: State, ctx: YearContext, s: Strategy) {
   }
   const held = heldRegions(world)
   const civil = (state.systems.senate as SenateState).effects.some(e => e.flag === 'civilWar')
-  if (year % 4 === 0 && s.plans.length < 2) {
+  if (year % 3 === 0 && s.plans.length < 3) {
     const candidates: (Plan & { score: number })[] = []
     for (const from of regionIds) {
       const leader = world.regions[from].owner
@@ -149,15 +149,16 @@ export function foreignYear(state: State, ctx: YearContext, s: Strategy) {
         const tie = tieOf(dip, leader, defender)
         if (tie?.kind === 'ally' || (!tie && f.tendency !== 'aggressive')) continue
         const ratio = world.regions[from].strength / Math.max(1, world.regions[to].strength)
-        const score = Math.min(2, ratio) + roll() + (tie ? 0.8 : 0) + (f.tendency === 'merchant' && regions[to].coast ? 0.6 : 0)
+        const support=landLinks[to].filter(id=>world.regions[id].owner===leader).length
+        const score = Math.min(2, ratio)+support*.29+(f.home.includes(to)?.52:0) + roll() + (tie ? 0.8 : 0) + (f.tendency === 'merchant' && regions[to].coast ? 0.6 : 0)
         if (ratio > 0.65) candidates.push({ from, to, leader, defender, due: shiftYear(year, 2), score })
       }
     }
     const plan = candidates.sort((a,b) => b.score - a.score)[0]
-    if (plan && roll() < 0.48) {
+    if (plan && roll() < 0.65) {
       dip = setTie(dip, plan.leader, plan.defender, { kind: 'enemy', since: year })
       s.plans.push(plan)
-      if (known.has(plan.to)) tell(`${factions[plan.leader].name} prepara una campaña contra ${regionName(plan.to)}. Roma puede mediar.`)
+      if (known.has(plan.to)) tell(`El ejército de ${factions[plan.leader].name} prepara una campaña contra ${regionName(plan.to)}. Roma puede mediar.`)
     }
     // Una potencia extensa puede perder una plaza aislada, nunca su núcleo histórico.
     if (year % 12 === 0) for (const f of actors) {
@@ -187,7 +188,7 @@ export function foreignYear(state: State, ctx: YearContext, s: Strategy) {
     const from = partners[Math.floor(roll() * partners.length)]
     if (from) {
       s.offers.push({ from, expires: shiftYear(year, 5), price: (era + 1) * (factions[from].tendency === 'merchant' ? 4 : 9) })
-      tell(`${factions[from].name} propone abrir sus mercados. Consulta Diplomacia.`)
+      tell(`La delegación de ${factions[from].name} propone abrir sus mercados. Consulta Diplomacia.`)
     }
   }
   return { dip, world, lines }

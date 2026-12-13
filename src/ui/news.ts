@@ -2,6 +2,7 @@ import './news.css'
 // «Novedades del año»: hoja de avisos al terminar el turno (estilo Total War). Página registrada `news`.
 // El motor deja las noticias en `YearReport.news`; main.ts guarda en ui.view.news qué años mostrar.
 import { t } from '../data/text'
+import { quickLimit, quickPause, watches } from '../systems/quick-years'
 import { normalizeNews, newsRank, sortNews, chronicleNews, type NewsItem } from '../game/news'
 import type { State, Stop, YearReport } from '../game/types'
 import { pageById, pendingDecisions, registerPage } from '../systems/registry'
@@ -9,7 +10,7 @@ import { delta, num, res, stopLabel } from './format'
 import { icon, icons, type Icon } from './icons'
 
 /** Paradas del avance y «ver todo»; el número de años va en el `value` de la hoja. */
-export type NewsView = { count: number; stops: Stop[]; all?: boolean }
+export type NewsView = { count: number; stops: Stop[]; reason?: string; all?: boolean }
 
 const VISIBLE = 8
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
@@ -47,9 +48,15 @@ function decisions(state: State) {
   if (state.revolt) list.unshift({ page: 'revolt', value: '', label: 'Revuelta en la ciudad' })
   return list
 }
-function decisionHtml(state: State) {
+import {losses} from '../game/ledger'
+import type {UiContext} from '../systems/registry'
+function decisionHtml(state: State,ui?:UiContext) {
   const list = decisions(state)
   if (!list.length) return ''
+  if(ui&&list.length===1&&['event','campaign-step'].includes(list[0].page)){
+   const d=list[0],page=pageById(d.page)
+   if(page)return '<h3>'+esc(page.title(state,d.value))+'</h3>'+page.render(state,d.value,ui)
+  }
   return `<section class="news-block"><h3>${list.length === 1 ? 'Requiere tu decisión' : `Requieren tu decisión · ${num(list.length)}`}</h3>
     <ul class="news-list">${list.map(d => `<li><button type="button" class="news-card decision" data-action="news-go" data-value="${esc(`${d.page}|${d.value}`)}">
       <span class="news-ico">${icon(decisionIcon[d.page] ?? 'bell')}</span>
@@ -70,10 +77,12 @@ function summary(entries: YearReport[]) {
 export function newsTitle(state: State, view: NewsView) {
   const entries = entriesOf(state, view)
   if (!entries.length) return 'Novedades'
-  return entries.length === 1 ? `Año ${yearLabel(entries[0].year)}` : `Novedades · ${t.turns(entries.length)}`
+  return entries.length === 1 ? `Balance del ${yearLabel(entries[0].year)}` : `Novedades · ${t.turns(entries.length)}`
 }
 
-export function newsPanel(state: State, view: NewsView) {
+import {goal,chapter} from '../game/timeline'
+import {summarySeason,queueNotice} from './season'
+export function newsPanel(state: State, view: NewsView,ui?:UiContext) {
   const entries = entriesOf(state, view)
   const multi = entries.length > 1
   const works = multi ? entries.flatMap(entry => newsOf(entry).filter(item => item.kind === 'construction')) : []
@@ -97,17 +106,24 @@ export function newsPanel(state: State, view: NewsView) {
     }
     if (quiet) body += `<p class="news-quiet">${quiet === 1 ? '1 año sin novedades.' : `${num(quiet)} años sin novedades.`}</p>`
   } else body = newsList(flat.filter(f => shown.has(f)).map(f => f.item))
-  return `${head}${decisionHtml(state)}${body && decisions(state).length ? `<h3 class="news-sub">Novedades</h3>` : ''}${worksHtml}${body}
+  const pause = view.reason && !(multi && view.stops.some(s => stopLabel(s) === view.reason)) ? `<p class="notice">Avance detenido · ${esc(view.reason)}</p>` : ''
+  const quick = quickLimit(state) > 1 && !quickPause(state)
+    ? `<button type="button" class="quiet" data-action="advance-quiet">Avanzar hasta ${quickLimit(state)} años</button>
+       <p class="news-quiet">Se detiene ante decisiones, amenazas, crisis, hitos y obras o estudios terminados.</p>
+       <details class="rome-watch"><summary>Avanzar hasta…</summary><p>Máximo ${state.fastLimit} años. Las decisiones, crisis, amenazas y riesgos críticos siempre detienen el avance. Las demás noticias quedan en el diario.</p>
+       ${Object.entries(watches).map(([id,label])=>`<button type="button" class="quiet" data-action="advance-until" data-value="${id}">${label}</button>`).join('')}</details>`
+    : ''
+  return `${head}${pause}${losses(state)}${decisionHtml(state,ui)}${summarySeason(state)}${chapter(state.year)?'<p><b>Hito</b> · '+goal(state).label+' · '+t.monthless(goal(state).year)+'</p>':''}${queueNotice(state)}${body && decisions(state).length ? `<h3 class="news-sub">Novedades</h3>` : ''}${worksHtml}${body}
     ${hidden > 0 ? `<button type="button" class="quiet news-more" data-action="news-all">Ver todo (${flat.length})</button>` : ''}
     ${summary(entries)}
     <div class="button-row news-actions"><button type="button" class="primary" data-action="close">Seguir</button>
-    <button type="button" data-action="journal">${icon('journal')}<span>${t.journal}</span></button></div>`
+    <button type="button" data-action="journal">${icon('journal')}<span>${t.journal}</span></button></div>${quick}`
 }
 registerPage({
   id: 'news',
   prefixes: ['news-'],
   title: (state, value) => newsTitle(state, viewOf({}, value)),
-  render: (state, value, ui) => newsPanel(state, viewOf(ui.view, value)),
+  render: (state, value, ui) => newsPanel(state, viewOf(ui.view, value),ui),
   click: (action, value, state, ui) => {
     if (action === 'news-all') { ui.view.news = { ...(ui.view.news as object), all: true }; return {} }
     if (action !== 'news-go') return undefined

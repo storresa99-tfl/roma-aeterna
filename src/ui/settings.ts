@@ -1,4 +1,7 @@
+import {volume} from './music'
+import {detail,scaling,graphicOption} from './pixels'
 // Hoja «Ajustes»: tema, modo ahorro de batería e instalación como aplicación.
+import {highQuality} from './pixels'
 import { mapMode, slowMap } from './map-mode'
 import { installState, installText, offlineReady, updateReady } from '../pwa'
 import { btn } from './format'
@@ -23,9 +26,19 @@ export function settingsPanel(view: SettingsView): string {
   const state = installState()
   const canInstall = state === 'available'
   return `
+    <button class="quiet" data-action="theme-auto">Usar el tema del sistema</button>
     <label class="control check-control">${settingsText.theme} <input type="checkbox" data-change="theme" ${view.dark ? 'checked' : ''}></label>
     <label class="control check-control">${settingsText.saver} <input type="checkbox" data-change="saver" ${view.saver ? 'checked' : ''}></label>
     <p class="settings-note">${settingsText.saverNote}</p>
+    <details class="imp"><summary>Imagen y sonido · Splendor</summary>
+    <label class="control">Luz de la ciudad<select data-change="sun">${['Según tema','Día','Noche','Alternar cada año'].map((v,i)=>`<option value="${i}" ${String(i)===graphicOption('sun','0')?'selected':''}>${v}</option>`).join('')}</select></label>
+    <label class="control">Detalle 3D<select data-change="detail">${['Bajo','Medio','Alto','Ultra'].map((v,i)=>`<option value="${i}" ${String(i)===detail()?'selected':''}>${v}</option>`).join('')}</select></label>
+    <label class="control">Escala dinámica<input type="checkbox" data-change="scaling" ${scaling()?'checked':''}></label>
+    <button class="quiet" data-action="panorama">Panorámica de Roma</button>
+    <button class="quiet" data-action="nx-music">Música · Foro romano · activar o silenciar</button>
+    ${['Música','Ambiente','Efectos'].map((name,i)=>`<label class="control">${name}<input type="range" min="0" max="100" data-change="mixer" data-voice="${i}" value="${volume(i)}"></label>`).join('')}</details>
+    <label class="control check-control">Alta resolución 3D · atajo a Ultra<input type="checkbox" data-change="quality" ${highQuality()&&!view.saver?'checked':''}></label>
+    <p class="settings-note">El ahorro limita la resolución y la animación. Al desmarcar Ultra se recupera Alto. Ciudad, mapa y batallas. Usa la densidad de la pantalla hasta 3,7 millones de píxeles. Puede consumir más batería. Al activarla se desactiva el ahorro.</p>
     <label class="control check-control">Mapa de campaña
       <select aria-label="Mapa de campaña" data-change="map-mode" style="width:auto;min-height:44px">
         <option value="3d" ${mapMode()==='3d'?'selected':''}>Mapa 3D</option>

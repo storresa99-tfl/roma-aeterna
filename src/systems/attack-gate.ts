@@ -30,6 +30,7 @@ export type AttackGate = {
 const diplomacyOf = (state: State) => normalizeDiplomacy(sliceOf<DiplomacyState>(state, 'diplomacy'))
 
 /** Aviso previo de un ataque a `region`, o `undefined` si no hay nada que avisar (guerra ya declarada o pueblo sin trato). */
+import {warVeto} from '../game/timeline'
 export function attackGate(state: State, region: RegionId, enemy?: FactionId): AttackGate | undefined {
   if (state.systems.diplomacy === undefined) return undefined
   const faction = diplomaticTarget(state, region, enemy)
@@ -42,9 +43,9 @@ export function attackGate(state: State, region: RegionId, enemy?: FactionId): A
   const mandate = rel.war ? { ...base, influence: 0, loss: 0 } : base
   // En guerra y sin pactos: nada que avisar. Sin guerra: hay que declararla (con voto del Senado en la Republica).
   if (rel.war && !hasPact(d, faction)) return undefined
-  if (!broken.length && !mandate.influence) return undefined
+  if (rel.war && !broken.length && !mandate.influence) return undefined
   const fides = breakCost(d, faction, pactKinds, state.year) + (treatyOf(d, faction, 'tributeOut') ? dipRules.fides.breakTribute : 0) + (rel.war ? 0 : mandate.loss)
-  const denied = mandate.influence > 0 && (state.influence < mandate.influence || mandate.votes < 50)
+  const denied = !!warVeto(state) || mandate.influence > 0 && (state.influence < mandate.influence || mandate.votes < 50)
   return { faction, region, broken, fides, mandate, allies: kinOf(d, faction).allies, denied }
 }
 
@@ -60,7 +61,7 @@ export function declareAttack(state: State, gate: AttackGate): { state: State; o
 }
 
 export const gateCopy = {
-  title: 'Ataque a un pueblo con tratos',
+  title: 'Declaración de guerra',
   intro: (n: string, region: string) => `Atacar ${region} es declarar la guerra a ${n}.`,
   broken: (kinds: string) => `Se romperán: ${kinds}.`,
   fides: (n: number) => `Fides de Roma −${n}: todos los pueblos se fiarán menos de tu palabra.`,
@@ -96,7 +97,8 @@ registerPage({
       <ul class="gate-list">
         ${kinds ? `<li>${gateCopy.broken(kinds)}</li>` : ''}
         ${gate.fides ? `<li>${gateCopy.fides(gate.fides)}</li>` : ''}
-        <li>${gateCopy.esteem(name)}</li>
+        <li>${kinds?gateCopy.esteem(name):'Se abrirá un frente con coste anual. La paz inmediata exige concesiones.'}</li>
+        ${warVeto(state)?'<li>'+warVeto(state)+'</li>':''}
         ${gate.allies.length ? `<li>${gateCopy.allies(gate.allies.map(f => dipText.actor[f]).join(', '))}</li>` : ''}
         ${gate.mandate.influence ? `<li>${gate.denied ? gateCopy.noSenate : gateCopy.senate(gate.mandate.votes, gate.mandate.influence)}</li>` : ''}
       </ul>

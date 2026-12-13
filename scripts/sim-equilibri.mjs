@@ -43,7 +43,7 @@ try {
       revolts, lostRegions: r.counters.lostRegions, attacksWon: attacks.filter(b => b.won).length, attacksLost: attacks.filter(b => !b.won).length,
       defWon: defs.filter(b => b.won).length, defLost: defs.filter(b => !b.won).length, meanRatio: Number(mean.toFixed(2)),
       coins: Math.round(last?.coins ?? 0), minCoins: Math.round(Math.min(...r.rows.map(x => x.coins))), score: Math.round(last?.score ?? 0),
-      romeFell: r.finalYear < 476 || last?.territories === 0, error: r.error }
+      romeFell: r.romeFell, error: r.error }
     out.push(row)
     console.log(policy, JSON.stringify(row), `${((Date.now() - t) / 1000).toFixed(0)}s`)
   }

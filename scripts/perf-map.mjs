@@ -10,7 +10,7 @@ try {
   try {
     await emulate(page,{width:375,height:812,dpr:3})
     await page.send('Performance.enable')
-    await page.send('Emulation.setCPUThrottlingRate',{rate:4})
+    await page.send('Emulation.setCPUThrottlingRate',{rate:Number(process.env.CPU)||4})
     await page.send('Network.setCacheDisabled',{cacheDisabled:true})
     await page.send('Network.setBypassServiceWorker',{bypass:true})
     await page.send('Page.addScriptToEvaluateOnNewDocument',{source:`
@@ -26,11 +26,13 @@ try {
       const mode='${mode}',q=s=>document.querySelector(s),frame=()=>new Promise(requestAnimationFrame)
       const start=performance.now()
       q('.nav-button[data-action=map]').click()
+      let preview=0
       while(!(mode==='3d'?q('.campaign-world')?.frames:q('.map-painted'))){
+        if(!preview&&q('.map-painted'))preview=Math.round(performance.now()-start)
         if(performance.now()-start>20000)throw Error('Mapa no disponible')
         await frame()
       }
-      const load=Math.round(performance.now()-start)
+      await frame();await frame();const load=Math.round(performance.now()-start)
       const canvas=q('.campaign-world'),el=canvas||q('.map-svg')
       const box=el.getBoundingClientRect()
       let draws=0
@@ -39,27 +41,27 @@ try {
       const read=()=>canvas?canvas.frames:draws
       async function sample(move){
         const t=await frame(),count=read()
-        let n=0,now=t
+        const intervals=[];let n=0,now=t
         while(now-t<3200){
-          if(move)el.dispatchEvent(new WheelEvent('wheel',{clientX:box.left+box.width*.5,clientY:box.top+box.height*.5,deltaY:Math.sin(n*.22)*38,bubbles:true,cancelable:true}))
-          now=await frame();n++
+          if(move)el.dispatchEvent(new WheelEvent('wheel',{clientX:box.left+box.width*.5,clientY:box.top+box.height*.5,deltaY:Math.sin((now-t)*.008)*Math.min(100,intervals.at(-1)??16),bubbles:true,cancelable:true}))
+          const next=await frame();intervals.push(next-now);now=next;n++
         }
-        return {fps:+(n*1000/(now-t)).toFixed(1),draws:+((read()-count)*1000/(now-t)).toFixed(1),triangles:canvas?.triangles??0,calls:canvas?.calls??0}
+        return {p95ms:Math.round(intervals.sort((a,b)=>a-b)[Math.floor(n*.95)]),rafHz:+(n*1000/(now-t)).toFixed(1),draws:+((read()-count)*1000/(now-t)).toFixed(1),triangles:canvas?.triangles??0,calls:canvas?.calls??0}
       }
       const idle=await sample(false),moving=await sample(true)
       if(canvas&&!canvas.isConnected)throw Error('Reserva 2D durante la medición')
       const paints=performance.getEntriesByType('resource').filter(r=>r.name.includes('/map/campaign/')&&r.name.endsWith('webp'))
       window.testPan=async()=>{
         const t=await frame(),count=read()
-        let n=0,now=t
+        const intervals=[];let n=0,now=t
         while(now-t<3200){
-          el.dispatchEvent(new PointerEvent('pointermove',{pointerId:1,pointerType:'mouse',clientX:box.left+box.width*.5+85*Math.sin(n*.09),clientY:box.top+box.height*.5+60*Math.sin(n*.07),buttons:1,bubbles:true}))
-          now=await frame();n++
+          el.dispatchEvent(new PointerEvent('pointermove',{pointerId:1,pointerType:'mouse',clientX:box.left+box.width*.5+85*Math.sin((now-t)*.004),clientY:box.top+box.height*.5+60*Math.sin((now-t)*.003),buttons:1,bubbles:true}))
+          const next=await frame();intervals.push(next-now);now=next;n++
         }
         if(canvas&&!canvas.isConnected||read()-count<3)throw Error('Sin desplazamiento')
-        return {fps:+(n*1000/(now-t)).toFixed(1),draws:+((read()-count)*1000/(now-t)).toFixed(1),triangles:canvas?.triangles??0,calls:canvas?.calls??0}
+        return {p95ms:Math.round(intervals.sort((a,b)=>a-b)[Math.floor(n*.95)]),rafHz:+(n*1000/(now-t)).toFixed(1),draws:+((read()-count)*1000/(now-t)).toFixed(1),triangles:canvas?.triangles??0,calls:canvas?.calls??0}
       }
-      return {mode,load,idle,moving,tiles:paints.length,bytes:paints.reduce((a,r)=>a+r.transferSize,0)}
+      return {mode,preview:preview||load,load,idle,moving,tiles:paints.length,bytes:paints.reduce((a,r)=>a+r.transferSize,0)}
     })()`)
     const pos={x:187,y:526,button:'left',clickCount:1}
     await sleep(350)

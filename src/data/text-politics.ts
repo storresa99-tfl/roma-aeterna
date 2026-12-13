@@ -9,16 +9,10 @@ import { landLinks } from './regions'
 
 export const yearLabel = (y: number) => y < 0 ? `${-y} a. C.` : `${y} d. C.`
 
-export const regionName: Record<RegionId, string> = {
-  roma: 'Roma', latium: 'Lacio', sabina: 'Sabina', veii: 'Veyes', etruria: 'Etruria', umbria: 'Umbría', picenum: 'Piceno',
-  samnium: 'Samnio', campania: 'Campania', apulia: 'Apulia', lucania: 'Lucania', bruttium: 'Bruttium', tarentum: 'Tarento',
-  cisalpina: 'Galia Cisalpina', liguria: 'Liguria', sicilia: 'Sicilia', sardinia: 'Cerdeña', illyria: 'Iliria',
-  citerior: 'Hispania Citerior', ulterior: 'Hispania Ulterior', lusitania: 'Lusitania', africa: 'África', numidia: 'Numidia',
-  mauretania: 'Mauritania', macedonia: 'Macedonia', achaea: 'Acaya', epirus: 'Epiro', asia: 'Asia', pontus: 'Ponto',
-  cappadocia: 'Capadocia', cilicia: 'Cilicia', syria: 'Siria', judaea: 'Judea', aegyptus: 'Egipto', cyrenaica: 'Cirenaica',
-  narbonensis: 'Galia Narbonense', gallia: 'Galia', germania: 'Germania', britannia: 'Britania', raetia: 'Recia',
-  pannonia: 'Panonia', dacia: 'Dacia', thracia: 'Tracia', armenia: 'Armenia', mesopotamia: 'Mesopotamia', arabia: 'Arabia',
-}
+import {regions} from './regions'
+import {factions} from './factions'
+import {regionIds,factionIds} from '../game/contracts'
+export const regionName=Object.fromEntries(regionIds.map(id=>[id,regions[id].name])) as Record<RegionId,string>
 const buildingName: Record<string, string> = {
   wall: 'la muralla', granary: 'el granero', forum: 'el Foro', house: 'las casas', farm: 'la granja', aqueduct: 'un acueducto',
   barracks: 'el cuartel', stables: 'las cuadras', smithy: 'la herrería', port: 'el puerto',
@@ -36,6 +30,8 @@ export const goalText = (g: MissionGoal) =>
     : g.kind === 'build' ? `Mejora ${buildingName[g.building] ?? g.building} hasta el nivel ${g.level}`
       : g.kind === 'send' ? `Envía ${g.troops.toLocaleString('es-ES')} hombres a ${regionName[g.region]}`
         : g.treaty === 'peace' ? `Firma la paz con ${dipText.actor[g.faction]}` : `Pacta una alianza con ${dipText.actor[g.faction]}`
+
+const inlineGoal = (g: MissionGoal) => goalText(g).replace(/^./, c => c.toLowerCase())
 
 export const heroText = {
   notAvailable: 'Este personaje todavía no ha llegado a Roma.',
@@ -56,7 +52,7 @@ export const heroText = {
 
 export const senateText = {
   unknownLaw: 'Esa ley no existe.',
-  lawBlocked: {
+  lawBlocked: {expired:'Ha terminado el período de propuesta.',
     enacted: 'Esa ley ya está aprobada.', early: 'Todavía no es el momento histórico de esta ley.',
     retry: 'El Senado acaba de rechazarla: espera unos años.', needs: 'Antes hay que aprobar otra ley.',
     veto: 'Un rival ha vetado las votaciones por ahora.',
@@ -88,25 +84,18 @@ export const senateText = {
   designateHeir: 'Envejeces y no tienes heredero: conviene designar uno.',
   threat: (n: string, a: RivalAction) => `${n} ${uiText.threatText[a]}`,
   threatLanded: (n: string, a: RivalAction) => `${n}: ${uiText.threatEffect[a]}`,
-  missionNew: (g: MissionGoal, years: number, p?: { influence: number }) => `El Senado te encarga: ${goalText(g).toLowerCase()} en ${years} años.${p ? ` Si fallas: −${num(p.influence)} de influencia.` : ''}`,
-  missionWithdrawn: (g: MissionGoal) => `El Senado retira la misión (${goalText(g).toLowerCase()}): ya no es viable. Sin penalización.`,
-  missionWarn: (g: MissionGoal, p: { influence: number }) => `Queda un año para la misión del Senado (${goalText(g).toLowerCase()}). Si fallas: −${num(p.influence)} de influencia.`,
+  missionNew: (g: MissionGoal, years: number, p?: { influence: number }) => `El Senado te encarga: ${inlineGoal(g)} en ${years} años.${p ? ` Si fallas: −${num(p.influence)} de influencia.` : ''}`,
+  missionWithdrawn: (g: MissionGoal) => `El Senado retira la misión (${inlineGoal(g)}): ya no es viable. Sin penalización.`,
+  missionWarn: (g: MissionGoal, p: { influence: number }) => `Queda un año para la misión del Senado (${inlineGoal(g)}). Si fallas: −${num(p.influence)} de influencia.`,
   missionDone: (g: MissionGoal, r: { influence: number; glory: number; coins: number }) =>
-    `Misión cumplida (${goalText(g).toLowerCase()}): +${num(r.influence)} de influencia, +${num(r.glory)} de gloria y ${num(r.coins)} denarios.`,
+    `Misión cumplida (${inlineGoal(g)}): +${num(r.influence)} de influencia, +${num(r.glory)} de gloria y ${num(r.coins)} denarios.`,
   missionFailed: (g: MissionGoal, p: { influence: number; sympathy: number }) =>
-    `Misión fallida (${goalText(g).toLowerCase()}): −${num(p.influence)} de influencia y las facciones te miran peor.`,
+    `Misión fallida (${inlineGoal(g)}): −${num(p.influence)} de influencia y las facciones te miran peor.`,
   newEra: (ids: SenateFactionId[]) => `Cambia el reparto de fuerzas: ${ids.map(i => uiText.faction[i]).join(', ')}.`,
 }
 
 export const dipText = {
-  actor: {
-    etruscans: 'Etruscos', latins: 'Latinos', sabines: 'Sabinos', volsci: 'Volscos', samnites: 'Samnitas', gauls: 'Galos',
-    italiots: 'Griegos del sur', epirus: 'Epiro (Pirro)', carthage: 'Cartago', macedon: 'Macedonia', seleucids: 'Imperio seléucida',
-    ptolemies: 'Egipto ptolemaico', numidians: 'Numidia', iberians: 'Íberos', lusitanians: 'Lusitanos', illyrians: 'Ilirios',
-    pontus: 'Ponto', parthia: 'Partia', germans: 'Germanos', britons: 'Britanos', dacians: 'Dacios', sassanids: 'Persia sasánida',
-    goths: 'Godos', alamanni: 'Alamanes', franks: 'Francos', vandals: 'Vándalos', huns: 'Hunos', palmyra: 'Palmira',
-    gallicEmpire: 'Imperio galo', eastRome: 'Imperio de Oriente', pirates: 'Piratas',
-  } as Record<FactionId, string>,
+  actor: Object.fromEntries(factionIds.map(id=>[id,factions[id].name])) as Record<FactionId, string>,
   noCoins: (n: number) => `Hacen falta ${num(n)} denarios.`,
   atWar: 'Estáis en guerra.', alreadyWar: 'Ya estáis en guerra.', notAtWar: 'No estáis en guerra: no hay paz que firmar.',
   embassyRecent: 'Ya enviaste una embajada este año.',

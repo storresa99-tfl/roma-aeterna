@@ -22,6 +22,7 @@ import { campaignPanel, honourPanel, stepCard, type StepView } from '../ui/campa
 import { eraBanner, painted } from '../ui/art'
 import { effectLines } from '../ui/event-panel'
 import { applyEventEffects, eventsOf, gameEnded } from './world'
+import {tradeoffs} from '../game/choices'
 import { pendingDecisions, registerPage, registerSystem, withSlice } from './registry'
 import { addReport } from './reports'
 
@@ -41,8 +42,9 @@ export function describeStep(state: State, chainId: string, stepId: string): Ste
   const pending = activePendingSteps(slice, allFlags(state, slice)).find(p => p.chain === chainId && p.step === stepId)
   if (!chain || !step || !copy || !pending) return undefined
   const era = eraAtYear(pending.year)
-  const options = step.options.map(o => {
-    const effects = pricedEffects(o.effects, era, state.stock.coins)
+  const adjusted=tradeoffs(step.options.map(o=>pricedEffects(o.effects,era,state.stock.coins)))
+  const options = step.options.map((o,i) => {
+    const effects = adjusted[i]
     const [label, detail] = copy.options[o.id] ?? [o.id, '']
     const lines = effectLines(effects)
     if (o.effects.glory) lines.push({ text: `Gloria ${o.effects.glory > 0 ? '+' : '−'}${Math.abs(o.effects.glory)}`, tone: o.effects.glory > 0 ? 'good' : 'bad' })

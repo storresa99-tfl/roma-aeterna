@@ -1,3 +1,5 @@
+import { counterStance, counterPlan, empire } from '../game/imperium'
+import { scenario,run as campaignRun,plus as campaignPlus } from '../game/timeline'
 import { num } from '../data/numbers'
 import { strategyOf } from '../game/strategy'
 import { landLinks } from '../data/regions'
@@ -19,7 +21,7 @@ import {
   addUnits, applyLosses, detachment, maxSize, recordBattleExperience, countUnits, relocateForce, emptyArmy, legacyTroops, marchItinerary, militaryPassage, population, resolveArmyYear, validateArmy,
   type ArmyState, type Caps, type Force, type GeneralInfo, type Generals, type Units,
 } from '../game/army'
-import { applyBattleResult, enemyUnitsFor, scaleLosses, intelligenceSeed, navalEnemyStrength, type BattleResult, type BattleSetup, type Side, type StanceWeights } from '../game/combat'
+import { resolveBattle, applyBattleResult, enemyUnitsFor, scaleLosses, intelligenceSeed, navalEnemyStrength, type BattleResult, type BattleSetup, type Side, type StanceWeights } from '../game/combat'
 import { equipment, equipmentIds } from '../data/armory'
 import { forge } from '../game/armory'
 import { generalMove, weatherAt } from '../game/battle-rounds'
@@ -55,7 +57,7 @@ function generalsOf(state: State): Generals {
   const heroes = heroesOf(state)
   const out: Generals = {}
   for (const record of heroes?.recruited ?? []) {
-    if (record.role !== 'general') continue
+    if (record.role !== 'general'||empire(state).captives.includes(record.id)) continue
     const bonus = generalBonus(heroes!, record.id)
     out[record.id] = { id: record.id, name: heroById[record.id]?.name, level: record.level, charisma: bonus.morale ?? 0, scouting: bonus.scouting ?? 0 } satisfies GeneralInfo
   }
@@ -228,14 +230,19 @@ function buildSession(state: State, ui: UiContext, request: BattleRequest): Batt
   const mods: Mods = sumMods(globalMods(state), general ? generalBonus(heroesOf(state)!, general.id) : {}, edges.mods)
   const faction = request.enemy.faction ? factions[request.enemy.faction] : undefined
   // Una flota no es un ejército: la defensa naval es una fracción acotada de la fuerza terrestre de la región.
-  const shownStrength = naval && request.kind === 'attack' ? navalEnemyStrength(request.enemy.strength) : request.enemy.strength
+  // En las campañas de Sicilia la defensa insular se limita al equivalente de 16 trirremes.
+  const navalLimit = scenario(state)?.target === request.region
+    ? (request.region === 'sicilia' ? 192 : 228) : Infinity
+  const shownStrength = naval && request.kind === 'attack' ? Math.min(navalLimit,navalEnemyStrength(request.enemy.strength)) : request.enemy.strength
   const enemyStrength = shownStrength * (1 - edges.enemyWeaken)
   const enemyUnits = enemyUnitsFor(enemyStrength, request.enemy.faction, ui.era, naval)
   const fresh = request.kind === 'attack' && strategyOf(state).surveys[request.region]?.year === state.year
   const estimateError = fresh ? 0.05 : estimateErrorFor(globalMods(state).scouting ?? 0)
-  const player: Side = { units: own, morale: force?.morale ?? 60, general, mods, equipment: slice.equipment,
+  const player: Side = { units: own, morale: Math.max(0, (force?.morale ?? 60) - (force?.general && empire(state).rivalry === force.general ? 12 : 0)), general, mods, equipment: slice.equipment,
     experience: force ? force.experience : mergeExperience(slice.garrison, militia, own, slice.garrisonExperience), name: force?.name ?? systemUi.garrisonName }
   const stanceWeights: StanceWeights = faction ? { ...faction.stance } : { charge: 1, ambush: 1, phalanx: 1 }
+  const learned = counterStance(state, request.enemy.faction)
+  if (learned && !naval) stanceWeights[learned] += 0.45 * (counterPlan(state, request.enemy.faction)?.wins ?? 0)
   const commander = enemyCommander(request.enemy.faction, request.enemy.name, request.region, state.year)
   if (commander && !naval) stanceWeights[commander.posture] += 0.8
   const defends = request.kind === 'defend'
@@ -243,7 +250,7 @@ function buildSession(state: State, ui: UiContext, request: BattleRequest): Batt
     estimateError, estimate: strengthEstimate(shownStrength, estimateError),
     armyId: force?.id ?? 'garrison',
     enemyName: request.enemy.name ?? faction?.name ?? (naval ? systemUi.enemyFleet : systemUi.enemyDefault),
-    enemy: { units: enemyUnits, morale: 60 } satisfies Side,
+    enemy: { units: enemyUnits, morale: 60 + (learned && !naval ? 5 : 0) } satisfies Side,
     stanceWeights,
     terrain: naval ? 'coast' as const : regions[request.region].terrain,
     walls: request.walls ?? (defends && request.region === 'roma' ? wallLevel(state) : !defends && !naval && regions[request.region].terrain === 'city' ? worldRules.campaign.walls : 0),
@@ -260,6 +267,7 @@ function buildSession(state: State, ui: UiContext, request: BattleRequest): Batt
   session.flow = startBattle(setup, player, { ...battleEnv(state, ui, session),
     commander, weather: weatherAt(intelligenceSeed(state.seed, state.year, request.region, defends), naval, setup.terrain),
     fatigue: force?.campaignYears, specialReady: heroRecord?.cooldown === 0 })
+  if(learned&&!naval)session.flow.adapted=true
   return session
 }
 /** Devuelve la sesión en curso; una petición nueva sustituye a la anterior. */
@@ -328,6 +336,24 @@ function finishBattle(state: State, ui: UiContext, session: BattleSession): Page
   if (move && heroesBefore && before)
     next = withSlice(next, 'heroes', { ...heroesBefore, recruited: heroesBefore.recruited.map(record =>
       record.id === heroId ? { ...record, cooldown: move.cooldown } : record) })
+  let landing=''
+  if(won&&outcome.kind==='attack'&&outcome.naval&&outcome.region==='sicilia'&&scenario(state)?.year===-264){
+    const contingent=army(next).armies.find(f=>f.id===outcome.embark)
+    if(!contingent||!countUnits(contingent.units)){
+      outcome.landingFailed=true
+      landing='Victoria naval sin ocupación. Embarca un ejército para disputar Sicilia.'
+    }else{
+      const ground=resolveBattle({
+        player:{units:contingent.units,morale:contingent.morale,mods:globalMods(next),experience:contingent.experience},
+        enemy:{units:enemyUnitsFor(Math.min(1700,Math.round(outcome.enemy.strength*.55)),outcome.enemy.faction,ui.era,false),morale:65},
+        terrain:regions.sicilia.terrain,tactic:'triplexAcies',stance:'phalanx',
+        roll:seededRoll(state.seed^state.year^0x534943).roll
+      })
+      next=withSlice(next,'army',applyBattleResult(army(next),contingent.id,ground))
+      outcome.landingFailed=ground.outcome==='disaster'||ground.outcome==='defeat'
+      landing='Desembarco en Sicilia · '+(outcome.landingFailed?'la guarnición resiste':'plaza tomada')+' · bajas propias '+countUnits(ground.playerLosses)+' · rivales '+countUnits(ground.enemyLosses)+'.'
+    }
+  }
   next = applyBattle(next, outcome)
   if (!won && !outcome.naval && typeof outcome.force === 'string') {
     const world = next.systems.world as WorldState
@@ -360,7 +386,7 @@ function finishBattle(state: State, ui: UiContext, session: BattleSession): Page
     else if (fate === 'captured') lines.unshift({ text: heroUi.capturedNews(name), tone: 'bad' })
     else if (level > before.level) lines.unshift({ text: heroUi.levelUp(name, level), tone: 'good' })
   }
-  const conquered = won && outcome.kind === 'attack'
+  const conquered = won && !outcome.landingFailed && outcome.kind === 'attack'
   if (conquered && session.combatant.kind === 'force') {
     next = withSlice(next, 'army', relocateForce(army(next), session.combatant.forceId, outcome.region))
   }
@@ -379,6 +405,21 @@ function finishBattle(state: State, ui: UiContext, session: BattleSession): Page
       lines.push({ text: transport, tone: 'bad' })
     }
   }
+  if(landing){
+    transport=landing
+    lines.push({text:landing,tone:outcome.landingFailed?'bad':'good'})
+  }
+  if(result.years>0){
+    next=withSlice(next,'timeline',{...campaignRun(next),busyUntil:campaignPlus(next.year,result.years)})
+    lines.push({text:'Cerco · sin nuevas ofensivas durante '+result.years+' años.',tone:'bad'})
+  }
+  if(!won){
+    const dip=next.systems.diplomacy as {fides:number}|undefined
+    const loss=result.outcome==='disaster'?4:2
+    if(dip)next=withSlice(next,'diplomacy',{...dip,fides:Math.max(0,dip.fides-loss)})
+    next={...next,glory:Math.max(0,next.glory-loss)}
+    lines.push({text:'La derrota erosiona la reputación. Hasta −'+loss+' de gloria y Fides.',tone:'bad'})
+  }
   if (won) next = { ...next, glory: next.glory + (result.outcome === 'crushing' ? 8 : 5) }
   const b = next.systems.world as WorldState | undefined
   if (b) {
@@ -387,7 +428,7 @@ function finishBattle(state: State, ui: UiContext, session: BattleSession): Page
     next = withSlice(next, 'world', { ...b, campaignNews: [...(b.campaignNews ?? []), { text: line, tone: won ? 'good' : 'bad' }, ...lines] })
   }
   ui.view.battle = { ...session, flow: { ...session.flow, transport, credited, gain, conquered: conquered ? regionName(outcome.region) : undefined },
-    playbackUntil: typeof matchMedia !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : Date.now() + CLASH_MS + 150 }
+    playbackUntil: session.flow.mode3d || typeof matchMedia !== 'function' || matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : Date.now() + CLASH_MS + 150 }
   return { state: next }
 }
 
@@ -402,6 +443,11 @@ registerPage({
   },
   mount: (root, _state, _value, ui, done) => {
     const session = sessionOf(ui)
+    if(session?.flow.mode3d&&root.querySelector("canvas.bellum")){
+      let gone=false,stop:(()=>void)|undefined
+      void import("../scene/bellum").then(m=>{if(!gone)stop=m.field(root,session.flow)}).catch(()=>{if(!gone){session.flow.mode3d=false;done({toast:{message:"Vista táctica activada."}})}})
+      return ()=>{gone=true;stop?.()}
+    }
     if (!session?.flow.result) return
     const left = (session.playbackUntil ?? 0) - Date.now()
     if (left > 0) {
@@ -426,7 +472,7 @@ registerPage({
       delete ui.view.battle
       return session.request.kind === 'attack' ? afterAttack(state, session.request.region) : { close: true }
     }
-    if (action === 'battle-confirm' && session.request.kind === 'attack' && !session.flow.result) {
+    if ((action === 'battle-confirm'||action==='battle-auto'||(action==='battle-round'&&_value!=='withdraw')) && session.request.kind === 'attack' && !session.flow.result) {
       const block = seasonBlock(state)
       if (block) return { toast: { message: block, kind: 'error' } }
     }
@@ -434,6 +480,11 @@ registerPage({
     if (action === 'battle-confirm') haptic(25)
     const res = handleBattleAction(session.flow, action, _value, battleEnv(state, ui, session, true))
     if (!res) return undefined
+    if (res.done && session.flow.rounds?.length && session.request.kind==='attack'){
+      delete ui.view.battle
+      const next=withSlice(state,'timeline',{...campaignRun(state),busyUntil:campaignPlus(state.year,1)})
+      return {...afterAttack(next,session.request.region),state:next,toast:{message:'Retirada · campaña cerrada hasta el año próximo.'}}
+    }
     if (res.done) {
       delete ui.view.battle
       return session.request.kind === 'attack' ? afterAttack(state, session.request.region) : { close: true }
@@ -471,6 +522,7 @@ registerPage({
     const warning = faction && ((rel?.attitude ?? 0) > 15 || (rel?.treaties?.length ?? 0) > 0)
     return `<div class="battle"><h3>${regionName(request.region)}</h3>
       ${paceNotes(state, request)}
+      ${request.naval&&request.region==='sicilia'&&scenario(state)?.year===-264?'<p>La flota disputa el mar. Solo el ejército embarcado puede ocupar Sicilia tras un segundo combate terrestre automático.</p>':''}
       ${warning ? '<p class="notice">Atacar a este pueblo deteriorará las relaciones y romperá los pactos vigentes.</p>' : ''}
       ${land ? land.html : `${forces.map(force => btn(`${force.name} · ${countUnits(force.units)} efectivos · ${regionName(force.location)}`, 'campaign-send', force.id, force.id === ui.view.preferredCampaignForce ? 'primary' : 'quiet', 'army')).join('')}
       ${garrison ? btn(`${systemUi.garrisonName} · ${garrison} efectivos`, 'campaign-send', 'garrison', 'quiet', 'wall') : ''}`}

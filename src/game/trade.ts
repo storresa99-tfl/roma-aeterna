@@ -246,11 +246,12 @@ export function quoteRoute(slice: TradeState, route: RouteInput & Pick<Route, 'e
   const roadBonus = route.kind === 'land' ? mod(mods, 'landTradeBonus') : 0
   const revenue = units * dOut * (1 - customs) * Math.max(0, 1 + roadBonus)
   const black = isFrozen(slice) ? 1 - rules.currency.edictBlackMarket : 1
-  const importUnits = Math.floor(revenue / dIn * black)
+  const ceiling=units*unitPrice(slice,route.export)*(1.55+Math.min(.2,roadBonus))
+  const importUnits = Math.floor(Math.min(revenue / dIn * black,ceiling / unitPrice(slice,route.import)))
   const exportValue = units * unitPrice(slice, route.export)
   const importValue = importUnits * unitPrice(slice, route.import)
   const risk = routeRisk(route, facts, mods)
-  const portoria = Math.round((revenue + importValue) * rules.portoria * (1 + mod(mods, 'tradeIncome')))
+  const portoria = Math.round((Math.min(ceiling,revenue) + importValue) * rules.portoria * 1.5 * (1 + mod(mods, 'tradeIncome')))
   return { units, importUnits, exportValue, importValue, customs, risk, portoria,
     gross: importValue - exportValue, profit: (1 - risk) * importValue - exportValue }
 }

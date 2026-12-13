@@ -4,23 +4,16 @@
 .research h3 { margin: 0; }
 
 .research-tabs {
-  display: flex;
-  gap: .4rem;
-  margin-inline: -1rem;
-  padding: .2rem 1rem;
-  overflow-x: auto;
-  scroll-snap-type: x mandatory;
-  scroll-padding-inline: 1rem;
-  scrollbar-width: none;
-  overscroll-behavior-x: contain;
-  -webkit-overflow-scrolling: touch;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 5.9rem), 1fr));
+  gap: .35rem;
 }
-.research-tabs::-webkit-scrollbar { display: none; }
 .research-tabs button {
-  flex: 0 0 auto;
-  scroll-snap-align: start;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: .88rem;
   min-height: 44px;
-  padding-inline: 1rem;
+  padding-inline: .2rem;
   border-color: var(--line);
   border-radius: 2rem;
   background: var(--subtle);

@@ -1,3 +1,4 @@
+import {isCaptive} from './imperium'
 // Sincroniza los héroes con el rol de general y los ejércitos/flotas que mandan.
 // Fuente de verdad: `HeroRecord.assignment` (id de la fuerza). `Force.general` se deriva de ahí; las partidas antiguas
 // (general puesto desde la pantalla del ejército sin destino en el héroe) se adoptan sin perder el mando.
@@ -70,7 +71,7 @@ export function succeedGenerals(state: State, fallenIn: readonly string[] = []):
     const diedOfAge = !!f.general && !!heroById[f.general] && !recordOf(heroes, f.general) && heroes.dead.some(d => d.id === f.general)
     if (!diedOfAge && !fallenIn.includes(f.id)) continue
     if (heroes.recruited.some(r => r.role === 'general' && r.assignment === f.id && r.id !== f.general)) continue
-    const next = successorFor(heroes)
+    const next = successorFor({...heroes,recruited:heroes.recruited.filter(h=>!isCaptive(state,h.id))})
     const key = f.id.startsWith('f') ? 'fleets' : 'armies'
     army = { ...army, [key]: army[key].map(x => x.id === f.id ? { ...x, general: next } : x) }
     if (next) {

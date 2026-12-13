@@ -66,12 +66,15 @@ export function threatChipHtml(state: State) {
 
 registerPage({
   id: 'year-confirm',
-  title: () => ui.confirm.title,
+  title: state => {
+    const gate = atTheGates(state)[0]
+    return gate ? 'Amenaza en ' + regionName(gate.region) : ui.confirm.title
+  },
   prefixes: ['yearc-'],
   render: (state, mode) => {
     const gate = atTheGates(state)[0]
     if (!gate) return '<p>No hay ningún ejército ante tus plazas.</p>'
-    return `<article class="threat year-confirm"><h3>${ui.confirm.title}</h3>
+    return `<article class="threat year-confirm"><h3>Defensa de ${regionName(gate.region)}</h3>
       <p>${ui.confirm.text(factionName(gate.army), regionName(gate.region))}</p>${weakNote(gate)}
       <div class="map-actions">${btn(ui.confirm.defend, 'yearc-defend', String(gate.army.id), 'primary', 'sword')}${btn(ui.confirm.pass, 'yearc-pass', mode, 'quiet', 'flag')}</div></article>`
   },
@@ -87,7 +90,7 @@ if (baseThreat) registerPage({
   ...baseThreat,
   render: (state, value, context) => {
     const html = baseThreat.render(state, value, context)
-    const gate = threats(state).find(x => String(x.army.id) === value) ?? threats(state).find(x => x.siege)
+    const gate = threats(state).find(x => String(x.army.id) === value) ?? (value ? undefined : threats(state).find(x => x.siege))
     return html.replace('<div class="map-actions">', `${weakNote(gate)}<div class="map-actions">`)
   },
 })

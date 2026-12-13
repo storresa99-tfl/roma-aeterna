@@ -68,14 +68,14 @@ export const heroDefs: HeroDef[] = [
     trait: 'Conquistador de Veyes (396 a. C.) y segundo fundador de Roma tras el saqueo galo.',
     ability: ab('Segundo fundador', 'Termina una obra ordinaria y mejora el crecimiento y la felicidad durante 5 años.', 40, 5, { growth: 0.1, happiness: 3 }, [{ key: 'rebuildCity' }]) }),
   def({ id: 'apio', name: 'Apio Claudio el Ciego', era: 1, born: -340, died: -273, appears: -312, uncertain: true, branch: 'government',
-    trait: 'Censor en 312 a. C. [VALIDAR: nacimiento y muerte no seguros].',
+    trait: 'Censor en 312 a. C. Las fechas de su vida son aproximadas.', // [VALIDAR] límites biográficos
     ability: ab('Vía Apia', 'Más ingresos y capacidad comercial durante 10 años. Las calzadas rinden más y son más seguras.', 30, 10, { tradeIncome: 0.1, tradeCapacity: 2 }, [{ key: 'landRoutes', arg: 0.5 }]) }),
   def({ id: 'curio', name: 'Manio Curio Dentato', era: 1, died: -270, appears: -290, uncertain: true, branch: 'military', path: 'infantry',
     trait: 'Vencedor de Pirro en Benevento (275 a. C.).',
     ability: ab('Benevento', 'Más ataque de infantería y +30 % de ataque contra ejércitos con elefantes durante 5 años.', 20, 5, { 'attack.infantry': 0.2 }, [{ key: 'antiElephant', arg: 0.3 }]) }),
   // Época 3 · Guerras Púnicas
   def({ id: 'duilio', name: 'Cayo Duilio', era: 2, died: -230, appears: -260, uncertain: true, branch: 'military', path: 'naval',
-    trait: 'Vencedor naval en Milas (260 a. C.) con el corvus [VALIDAR: años de vida].',
+    trait: 'Vencedor naval en Milas en 260 a. C. Fechas vitales aproximadas.', // [VALIDAR] límites biográficos
     ability: ab('Corvus', 'El abordaje rinde un 50 % más en las batallas navales durante 3 años.', 20, 3, undefined, [{ key: 'corvus', arg: 0.5 }]) }),
   def({ id: 'fabio', name: 'Quinto Fabio Máximo', era: 2, born: -280, died: -203, uncertain: true, branch: 'military', path: 'infantry',
     trait: 'Dictador tras el Trasimeno (217 a. C.), el «Cunctator».',
@@ -87,7 +87,7 @@ export const heroDefs: HeroDef[] = [
     trait: 'Censor y adversario de los Escipiones; defensor de destruir Cartago.',
     ability: ab('Carthago delenda est', 'Más apoyo del Senado para declarar la guerra a Cartago.', 25, 0, undefined, [{ key: 'warSympathy', arg: 25 }]) }),
   def({ id: 'escipionEmiliano', name: 'Escipión Emiliano', era: 2, born: -185, died: -129, uncertain: true, branch: 'military', path: 'infantry',
-    trait: 'Destructor de Cartago y de Numancia; cónsul en 146 a. C. (Cartago).',
+    trait: 'Cónsul en 147 a. C., destructor de Cartago en 146 a. C. y de Numancia en 133 a. C.',
     ability: ab('Asedio total', 'Más ataque de asedio y los asedios por hambre duran la mitad durante 5 años.', 25, 5, { 'attack.siege': 0.3 }, [{ key: 'halfSiege', arg: 0.5 }]) }),
   // Época 4 · República tardía
   def({ id: 'gracos', name: 'Tiberio y Cayo Graco', era: 3, born: -163, died: -121, branch: 'politics',
@@ -142,7 +142,7 @@ export const heroDefs: HeroDef[] = [
     trait: 'Vencedor en el Puente Milvio (312); fundó Constantinopla (330).',
     ability: ab('Puente Milvio', 'Más lealtad y comercio durante 10 años.', 30, 10, { loyalty: 10, tradeIncome: 0.15 }, [{ key: 'constantinople' }]) }),
   def({ id: 'teodosio', name: 'Teodosio I', era: 6, born: 347, died: 395, uncertain: true, branch: 'politics',
-    trait: 'Último emperador de un Imperio unido; reina desde 379 [VALIDAR: nacimiento].',
+    trait: 'Emperador de Oriente desde 379. Murió en 395.', // [VALIDAR] nacimiento hacia 346–347
     ability: ab('Unidad', 'Menos riesgo de guerra civil durante 10 años.', 30, 10, { loyalty: 8 }, [{ key: 'stability', arg: 0.6 }]) }),
   def({ id: 'estilicon', name: 'Estilicón', era: 6, born: 359, died: 408, uncertain: true, branch: 'military', path: 'cavalry',
     trait: 'Generalísimo de Occidente, hijo de un oficial vándalo.',

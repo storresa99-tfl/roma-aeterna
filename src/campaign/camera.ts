@@ -1,13 +1,13 @@
-import { OrthographicCamera } from 'three'
+import { PerspectiveCamera } from 'three'
 import { clamp, type Point } from './relief'
 import type { MapViewport } from '../ui/map-view'
 
 export type Pose = MapViewport & { yaw:number }
 type Height = (x:number,y:number)=>number
 const turn = (v:number)=>Math.atan2(Math.sin(v),Math.cos(v))
-/** X al este, Z al sur. El rayo ortográfico recorre las alturas de delante hacia atrás. */
+/** X al este, Z al sur. El rayo en perspectiva recorre las alturas de delante hacia atrás. */
 export class Survey {
-  camera = new OrthographicCamera(-1,1,1,-1,.1,6000)
+  camera = new PerspectiveCamera(46,1,.2,12000)
   w=1
   h=1
   sin=0
@@ -17,7 +17,10 @@ export class Survey {
   pose:Pose
   constructor(pose:Pose,readonly height:Height){ this.pose=pose }
   resize(w:number,h:number){this.w=w;this.h=h;this.set(this.pose)}
-  get minimum(){return Math.min(this.w/1000,this.h/620)}
+  get focal(){return this.h/(2*Math.tan(23*Math.PI/180))}
+  get minimum(){return .96*Math.min(this.w/(1000+this.w*351/this.focal),this.h/(702+this.h*351/this.focal))}
+  inclination(s:number){return (39+10*clamp((s-this.minimum)/2.75)-8*clamp((s-4)/9))*Math.PI/180}
+  get distance(){return this.focal/this.pose.scale}
   limit(p:Pose){
     const scale=clamp(p.scale,this.minimum,14)
     // Se puede ver el tablero entero. El centro nunca cruza su borde.
@@ -28,25 +31,32 @@ export class Survey {
   set(p:Pose){
     const {x,y,yaw,scale:s}=this.pose=this.limit(p)
     this.cos=Math.cos(yaw);this.sin=Math.sin(yaw)
-    const pitch=(60-14*clamp((s-1)/11))*Math.PI/180
+    const pitch=this.inclination(s)
     this.up=Math.sin(pitch);this.down=Math.cos(pitch)
     const c=this.camera
-    c.left=-(c.right=this.w/(2*s));c.bottom=-(c.top=this.h/(2*s))
-    c.position.set(x+this.sin*this.down*2000,this.up*2000,y+this.cos*this.down*2000)
+    c.aspect=this.w/this.h
+    c.position.set(x+this.sin*this.down*this.distance,this.up*this.distance,y+this.cos*this.down*this.distance)
     c.lookAt(x,0,y);c.updateProjectionMatrix();c.updateMatrixWorld()
   }
   project(p:Point,h=this.height(p.x,p.y)){
-    const x=p.x-this.pose.x,y=p.y-this.pose.y,s=this.pose.scale
+    const x=p.x-this.pose.x,y=p.y-this.pose.y
+    const depth=this.distance-(x*this.sin+y*this.cos)*this.down-h*this.up
+    if(depth<=.2)return {x:-1e5,y:-1e5}
+    const s=this.focal/depth
     return {x:this.w/2+(x*this.cos-y*this.sin)*s,y:this.h/2+((x*this.sin+y*this.cos)*this.up-h*this.down)*s}
   }
   offset(dx:number,dy:number){
     const k=1/this.pose.scale
     return {x:k*(dx*this.cos+dy*this.sin/this.up),y:k*(-dx*this.sin+dy*this.cos/this.up)}
   }
+  private ground(px:number,py:number,z:number){
+    const q=(py-this.h/2)/this.focal
+    const forward=(q*(this.distance-z*this.up)+z*this.down)/Math.max(.001,this.up+q*this.down)
+    const side=(px-this.w/2)*(this.distance-forward*this.down-z*this.up)/this.focal
+    return {x:this.pose.x+side*this.cos+forward*this.sin,y:this.pose.y-side*this.sin+forward*this.cos}
+  }
   ray(px:number,py:number){
-    const d=this.offset(px-this.w/2,py-this.h/2)
-    const origin={x:this.pose.x+d.x,y:this.pose.y+d.y}
-    const at=(z:number)=>({x:origin.x+z*this.sin*this.down/this.up,y:origin.y+z*this.cos*this.down/this.up})
+    const at=(z:number)=>this.ground(px,py,z)
     let lo=0,hi=16
     for(let i=16;i>0;i-=.25){
       const p=at(i)
@@ -65,8 +75,8 @@ export class Survey {
     this.set({...this.pose,x:this.pose.x-d.x,y:this.pose.y-d.y})
   }
   anchor(p:Point,screen:Point){
-    const a=this.project(p)
-    this.move(screen.x-a.x,screen.y-a.y)
+    const a=this.ground(screen.x,screen.y,this.height(p.x,p.y))
+    this.set({...this.pose,x:this.pose.x+p.x-a.x,y:this.pose.y+p.y-a.y})
   }
 }
 

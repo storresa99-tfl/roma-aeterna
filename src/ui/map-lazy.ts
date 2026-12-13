@@ -11,24 +11,34 @@ export function mountMap(container: HTMLElement, initial: MapData, onAction: (ac
   let latest = initial
   let selected: { id: RegionId | null } | undefined
   let focus: { id: RegionId; zoom?: number } | undefined
-  container.setAttribute('aria-busy', 'true')
-  container.innerHTML = '<p class="map-loading" role="status">Cargando el mapa…</p>'
-  void import('./map-view').then(module => {
+  async function load() {
     if (gone) return
-    container.removeAttribute('aria-busy')
-    container.innerHTML = ''
-    real = module.mountMap(container, latest, onAction, saved)
-    if (focus) real.focus(focus.id, focus.zoom)
-    if (selected) real.select(selected.id)
-  }).catch(() => {
-    if (!gone) container.innerHTML = '<p class="map-loading" role="alert">No se pudo cargar el mapa. Comprueba la conexión.</p>'
-  })
+    container.setAttribute('aria-busy', 'true')
+    container.innerHTML = '<p class="map-loading" role="status">Cargando el mapa…</p>'
+    try {
+      const module = await import('./map-view')
+      if (gone) return
+      container.innerHTML = ''
+      real = module.mountMap(container, latest, onAction, saved)
+      if (focus) real.focus(focus.id, focus.zoom)
+      if (selected) real.select(selected.id)
+    } catch {
+      if (gone) return
+      real?.destroy()
+      real = undefined
+      container.innerHTML = '<p class="map-loading" role="alert">No se pudo abrir el mapa. Comprueba la conexión e inténtalo de nuevo.</p><button class="quiet" type="button">Reintentar</button>'
+      container.querySelector('button')!.addEventListener('click', load, { once: true })
+    } finally {
+      if (!gone) container.removeAttribute('aria-busy')
+    }
+  }
+  void load()
   return {
     // Sin módulo cargado se conserva el encuadre guardado (puede ser undefined: el llamante ya lo admite).
     viewport: () => (real?.viewport?.() ?? saved) as MapViewport,
     update: data => { latest = data; real?.update(data) },
     select: id => { selected = { id }; real?.select(id) },
     focus: (id, zoom) => { focus = { id, zoom }; real?.focus(id, zoom) },
-    destroy: () => { gone = true; real?.destroy(); real = undefined },
+    destroy: () => { gone = true; container.removeAttribute('aria-busy'); real?.destroy(); real = undefined },
   }
 }

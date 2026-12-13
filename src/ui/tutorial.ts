@@ -70,7 +70,7 @@ export function createTutorial(host: TutorialHost): Tutorial {
     bubble.setAttribute('aria-labelledby', 'tut-title')
     bubble.innerHTML = `<div class="tut-body"><div class="tut-head"><img class="tut-portrait" src="${portrait()}" alt="" width="56" height="56">
         <div class="tut-who"><strong>${tutorialUi.guide}</strong><small>${tutorialUi.stepOf(step + 1, steps.length)}</small></div></div>
-      <h3 id="tut-title">${s.icon ? icon(s.icon) : ''}${html(s.title)}</h3><p>${html(s.text)}</p>
+      <h3 id="tut-title">${s.icon ? icon(s.icon) : ''}${html(s.title)}</h3><p>Al terminar esta guía podrás practicar en la ciudad. ${html(s.text)}</p>
       ${s.list ? `<ul>${s.list.map(l => `<li>${html(l)}</li>`).join('')}</ul>` : ''}
       <div class="tut-actions">
         <button type="button" class="tut-back quiet" data-tut="back"${step === 0 ? ' hidden' : ''}>${tutorialUi.back}</button>
@@ -78,6 +78,8 @@ export function createTutorial(host: TutorialHost): Tutorial {
       </div>
       ${last ? '' : `<button type="button" class="tut-skip" data-tut="skip">${tutorialUi.skip}</button>`}</div>`
     layout()
+    // La cabecera puede reajustarse cuando llegan las fuentes y los pictogramas.
+    requestAnimationFrame(layout)
     bubble.querySelector<HTMLElement>('.tut-next')!.focus({ preventScroll: true })
   }
 
@@ -87,8 +89,8 @@ export function createTutorial(host: TutorialHost): Tutorial {
     writeProgress(store, { done: false, step })
     paint()
   }
-  function finish() {
-    writeProgress(store, { done: true, step })
+  function finish(done=true) {
+    writeProgress(store, { done, step })
     stop()
   }
   function stop() {
@@ -104,7 +106,7 @@ export function createTutorial(host: TutorialHost): Tutorial {
 
   function onKey(event: KeyboardEvent) {
     if (!layer) return
-    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); finish() }
+    if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); finish(false) }
     else if (event.key === 'ArrowRight') { event.preventDefault(); go(stepAfter(step, steps.length)) }
     else if (event.key === 'ArrowLeft') { event.preventDefault(); go(stepBefore(step)) }
     else if (event.key === 'Tab') {

@@ -24,7 +24,7 @@ export const mapPasses = [
   { name: 'Termópilas', lon: 22.54, lat: 38.80 },
 ] as const
 
-// Referencias de trazado y origen de la vía Apia a partir de 312 a. C. [VALIDAR].
+// Referencias de trazado y origen de la vía Apia a partir de 312 a. C. (UNESCO). [VALIDAR] recorrido dibujado.
 export const viaAppia = { edges: ['roma', 'latium', 'campania'] as const, places: [[12.50, 41.89], [12.69, 41.73], [13.25, 41.29], [13.61, 41.26], [14.25, 41.09]] as const }
 export const appianRoadBuilt = (state: { year: number; systems: Record<string, unknown> }) =>
   state.year >= -312 && !!(state.systems.events as { flags?: string[] } | undefined)?.flags?.includes('via-appia')

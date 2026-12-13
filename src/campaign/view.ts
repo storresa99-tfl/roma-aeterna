@@ -1,8 +1,9 @@
 import * as T from 'three'
+import {density,highQuality} from '../ui/pixels'
 import { spot, type MapData,type MapViewport,type Unit } from '../ui/map-view'
 import { performanceGuard } from '../ui/map-mode'
 import type { RegionId } from '../game/contracts'
-import { clamp } from './relief'
+
 import { navigate,Survey } from './camera'
 import { geography,terrain } from './terrain'
 import { board } from './board'
@@ -20,7 +21,7 @@ export function mountCampaign(el:HTMLElement,sheet:HTMLElement,geo:Awaited<Retur
   hud.className='campaign-hud'
   hud.setAttribute('aria-hidden','true')
   const renderer=new T.WebGLRenderer({canvas,alpha:true,antialias:false,powerPreference:'high-performance'})
-  const rig=new Survey(saved?{...saved,yaw:saved.yaw??0}:{...spot('roma'),scale:6.25,yaw:-.16},geo.height)
+  const rig=new Survey(saved?{...saved,yaw:saved.yaw??0}:{...spot('roma'),scale:3.35,yaw:-.09},geo.height)
   let pending=0,timer=0,dead=false,changes=true,slow=false,prior=0,first=0
   const stats=Object.assign(canvas,{frames:0,triangles:0,calls:0})
   const signal=new AbortController()
@@ -53,7 +54,7 @@ export function mountCampaign(el:HTMLElement,sheet:HTMLElement,geo:Awaited<Retur
   },reduced)
   const born=performance.now()
   function resolution(moving:boolean) {
-    const ratio=Math.min(devicePixelRatio||1,moving?(slow?.78:1.04):1.63,Math.sqrt(1050000/(rig.w*rig.h)))
+    const ratio=density(rig.w,rig.h,devicePixelRatio,highQuality(),moving?(slow?.78:1.04):1.63,moving,slow)
     if(Math.abs(renderer.getPixelRatio()-ratio)>.001)renderer.setPixelRatio(ratio)
   }
   function frame(now:number) {
@@ -70,6 +71,7 @@ export function mountCampaign(el:HTMLElement,sheet:HTMLElement,geo:Awaited<Retur
         }
         prior=now
       }else{prior=0;first=0;guard(-1)}
+      el.classList.toggle('far',rig.pose.scale<1.6)
       resolution(moving)
       if(changes||pieces.animating()||current.trade?.length&&current.layer==='trade'){
         const w=rig.w
@@ -81,6 +83,7 @@ export function mountCampaign(el:HTMLElement,sheet:HTMLElement,geo:Awaited<Retur
       stats.frames++;stats.triangles=renderer.info.render.triangles;stats.calls=renderer.info.render.calls
       changes=false
       if(moving||(!reduced&&pieces.animating()))request()
+      else if(reduced&&Math.abs(renderer.getPixelRatio()-density(rig.w,rig.h,devicePixelRatio,highQuality(),1.63))>.001)request()
       else if(!reduced)timer=window.setTimeout(request,120)
     }catch{failed(false)}
   }
@@ -89,7 +92,7 @@ export function mountCampaign(el:HTMLElement,sheet:HTMLElement,geo:Awaited<Retur
     if(!w||!h)return
     rig.resize(w,h)
     renderer.setSize(w,h,false)
-    const ratio=Math.min(2,devicePixelRatio||1)
+    const ratio=density(w,h,devicePixelRatio,highQuality(),2)
     hud.width=Math.round(w*ratio);hud.height=Math.round(h*ratio)
     invalidate()
   }
@@ -97,8 +100,8 @@ export function mountCampaign(el:HTMLElement,sheet:HTMLElement,geo:Awaited<Retur
     const p=unit?.kind==='fleet'?harbour(id,geo.height):settlement(id,geo.height)
     const target=rig.limit({...rig.pose,...p,scale})
     const clear=sheet.hidden?0:Math.min(rig.h*.52,sheet.offsetHeight)
-    const angle=(60-14*clamp((target.scale-1)/11))*Math.PI/180
-    const shift=(clear*.44/target.scale-geo.height(p.x,p.y)*Math.cos(angle))/Math.sin(angle)
+    const angle=rig.inclination(target.scale),q=-clear*.44/rig.focal,z=geo.height(p.x,p.y)
+    const shift=-(q*(rig.focal/target.scale-z*Math.sin(angle))+z*Math.cos(angle))/(Math.sin(angle)+q*Math.cos(angle))
     input.fly({...target,x:p.x+shift*Math.sin(target.yaw),y:p.y+shift*Math.cos(target.yaw)})
   }
   function centre(){
@@ -132,7 +135,7 @@ export function mountCampaign(el:HTMLElement,sheet:HTMLElement,geo:Awaited<Retur
       cancelAnimationFrame(pending);clearTimeout(timer)
       pieces.destroy();land.destroy()
       renderer.dispose();renderer.forceContextLoss()
-      canvas.remove();hud.remove();el.classList.remove('map3d');group.hidden=true
+      canvas.remove();hud.remove();el.classList.remove('map3d','far');group.hidden=true
     },
   }
 }

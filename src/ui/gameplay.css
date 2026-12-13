@@ -1,0 +1,33 @@
+.season-list{display:grid;gap:.6rem;min-width:0}
+.game .season-list button{display:grid;justify-items:start;text-align:left;gap:.26rem;padding:.7rem;white-space:normal;height:auto;line-height:1.32}
+.season-list button>span{font-size:.87rem;font-weight:450}
+.game .sheet :is(button,summary,.check-control){min-height:44px}
+.game .sheet :is(button,summary){min-width:44px}
+.game .sheet summary{align-content:center;cursor:pointer}
+.play-stats{position:fixed;z-index:10000;top:calc(var(--safe-top,0px) + 2px);left:50%;transform:translateX(-50%);padding:4px 8px;white-space:nowrap;pointer-events:none;background:#221c18e8;color:white;border-radius:6px;font:12px system-ui}
+.map .quick-order{position:absolute;bottom:10px;left:50%;transform:translateX(-50%);background:var(--paper);color:var(--ink);border:1px solid var(--line);z-index:1;white-space:nowrap}
+.map .quick-order[hidden]{display:none}
+.game .map .map-sheet,.game .map .map-sheet.folded{max-height:52%}
+.game .map .map-sheet details{max-width:100%}
+.game .map.map3d.far{background:linear-gradient(#8db1c1,#ffeec7 21%,#92b9b8 21.3%,#4f8190 70%,#38657a)}
+.game[data-theme=dark] .map.map3d.far{background:linear-gradient(#283347,#746552 21%,#436271 21.3%,#223d4e)}
+.game .settings-app h3{min-height:44px;align-content:center;user-select:none}
+.season-list button>span>span,.season-list button>span>b{display:block;white-space:normal}
+.season-list button>span>b{margin-bottom:.2rem;font-size:1rem}
+.season-list button>span>span+span{margin-top:.18rem}
+.game .map .map-layer-picker>div{max-height:52dvh}
+.game .map .map-sheet details>summary{white-space:normal}
+.game .objective-chip>span>span{display:block}
+.game .sheet button:disabled{opacity:.6;cursor:not-allowed}
+.game .season-list h3,.game .season-list p{margin:0}
+
+/* Con dos objetivos, la misión ocupa el lugar del rótulo, junto a Ajustes.
+   La ficha del Senado conserva el detalle y el botón su nombre accesible. */
+@media(max-width:679px){
+  .masthead:has(.mission) .brand{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);padding:0}
+  .masthead .objective:has(.mission){display:contents}
+  .masthead .objective:has(.mission) .objective-chip{grid-column:1/-1;grid-row:4;min-width:0}
+  .masthead .objective:has(.mission) .mission{grid-row:1;width:calc(100% - 52px);margin:0}
+  .masthead .mission>span{display:grid;grid-template-columns:minmax(0,1fr);font-size:.875rem;line-height:1.15}
+  .masthead .mission>span>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+}

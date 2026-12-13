@@ -2,7 +2,7 @@ import type { EventDef, EventOption } from './events'
 import type { EventCopy } from './text-world'
 
 const choices = (options: EventOption[]) => options
-// Calendario y atribución de los episodios [VALIDAR]. Los avisos se anticipan un turno por diseño.
+// Fuentes en docs/REVISIO-HISTORICA-REFINAR.md. Los avisos se anticipan un turno por diseño.
 export const nightThreats: EventDef[] = [
   { id: 'scouts-brennus', kind: 'historic', year: -391, tag: 'threat', when: { free: ['cisalpina'] }, auto: {}, options: [] },
   { id: 'scouts-pyrrhus', kind: 'historic', year: -281, tag: 'threat', when: { free: ['tarentum'] }, auto: {}, options: [] },
@@ -32,7 +32,7 @@ export const nightThreatCopy: Record<string, EventCopy> = {
   'danube-offensive': { title: 'La ofensiva marcomana', text: 'Una hueste avanza por Panonia. Las guarniciones piden trigo y refuerzos.',
     options: { reinforce: ['Abastecer el frente', 'Refuerza la defensa frente a la hueste que parte de Panonia.'], withdraw: ['Abandonar los puestos', 'La hueste parte con más fuerza. Baja la felicidad y la influencia.'] } },
   'scouts-third-century': { title: 'Dos fronteras en peligro', text: 'Los informes anuncian incursiones en Tracia y Recia. El mando pide decidir qué frente reforzar.' },
-  'two-frontiers': { title: 'Godos y alamanes', text: 'Dos huestes cruzan la frontera. Las legiones podrán contener mejor uno de los frentes.',
+  'two-frontiers': { title: 'Godos y alamanes', text: 'Este escenario reúne en un turno las amenazas de varios años. ¿Dónde concentrarás las legiones?',
     options: { danube: ['Reforzar el Danubio', 'Paga refuerzos y mejora la defensa general.'], italy: ['Cerrar los pasos de Italia', 'Mejora la defensa de Roma a costa del orden en la capital.'] } },
   'scouts-alaric': { title: 'Alarico se acerca', text: 'Los caminos del Lacio se llenan de refugiados. La siguiente decisión afectará a las puertas de Roma.' },
   'scouts-attila': { title: 'Jinetes al oeste', text: 'Los espías advierten de que Atila prepara una campaña en la Galia.' },

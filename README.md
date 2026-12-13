@@ -2,7 +2,23 @@
 
 Juego de gestión por turnos en castellano. Funda Roma en el Palatino en el 753 a. C., organiza las obras y haz crecer la ciudad. Cada turno resuelve un año.
 
-### Edición actual · Mapa de campaña en 3D
+### Edición actual · Excellentia (16)
+
+Consulta NOVETATS-09-16.md para las pruebas, las limitaciones y la evolución desde Perfectio. En Ajustes puedes separar la luz de Roma del tema y configurar el detalle gráfico. En Centro de mando consulta la previsión antes de delegar. Si otra pestaña ha avanzado, conserva una copia antes de recargar.
+
+### El destino de Roma
+
+En **Más → El destino de Roma** puedes escoger un objetivo, especializar ciudades, decidir una alianza familiar y ajustar la presión fiscal y militar. También encontrarás el sonido opcional y el ahorro de batería.
+
+[Informe en català](NEXUS.md) · [Galeria de captures](docs/NEXUS-CAPTURES.html)
+
+### Edición anterior · Gobierno, combate y legado
+
+En **Más → Gobierno de Roma** puedes tomar una medida de época y elegir una orientación. En el resumen del año, abre **Avanzar hasta…** para elegir el próximo aviso. La crónica conserva los cambios territoriales desde la primera carga con esta edición.
+
+[Informe en català](IMPERI.md) · [Galeria de captures](docs/IMPERI-CAPTURES.html)
+
+### Edición anterior · Mapa de campaña en 3D
 
 Abre **Mapa** para ver la zona de Roma. Arrastra con un dedo y usa dos para girar y acercar. Toca una región o una figura para abrir su ficha. La brújula recupera el norte y la bandera vuelve a centrar la selección. En **Capas** puedes ver el mapa completo. Con teclado, da el foco al mapa y usa las flechas, Q, E, + y −.
 

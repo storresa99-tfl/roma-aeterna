@@ -154,7 +154,7 @@ export function yearNews(f: YearFacts): NewsItem[] {
     if (change >= Math.max(5, Math.round(before * 0.04)))
       out.push({ kind: 'population', icon: 'people', tone: 'good', title: 'Crece la población', detail: `+${num(change)} habitantes (${num(f.populationAfter)} en total).`, action: { page: 'metric', value: 'population' } })
     else if (f.populationAfter >= f.housing && f.housing > 0)
-      out.push({ kind: 'population', icon: 'house', tone: 'neutral', title: 'Faltan casas', detail: 'La ciudad no admite más vecinos sin nuevas viviendas.', action: { page: 'catalog' } })
+      out.push({ kind: 'population', icon: 'house', tone: 'neutral', title: 'Faltan casas', detail: 'Mejora las casas. Para superar el nivel inicial necesitas el Foro de nivel 2.', action: { page: 'catalog' } })
   }
   if (change <= -Math.max(3, Math.round(before * 0.02)))
     out.push({ kind: 'population', icon: 'people', tone: 'bad', title: 'Baja la población', detail: `${num(change)} habitantes (${num(f.populationAfter)} en total).`, action: { page: 'metric', value: 'population' } })

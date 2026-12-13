@@ -54,7 +54,7 @@ export function workEta(state: State, order: Work) {
 export function workRefund(state: State, work: Work) {
   const b = state.buildings.find(item => item.id === work.building)!
   const paid = work.paid ?? cost(b.kind, work.target)
-  return Object.fromEntries(resources.map(resource => [resource, Math.floor(paid[resource] * rules.workRefund)])) as Stock
+  return Object.fromEntries(resources.map(resource => [resource, Math.floor(paid[resource] * (work.ordered===state.year?1:rules.workRefund))])) as Stock
 }
 export const forumLevel = (state: State) => state.buildings.find(b => b.kind === 'forum')!.level
 /** Nivel más alto ya terminado de un tipo de edificio (0 si no hay ninguno; una obra en curso no cuenta). */
@@ -83,7 +83,7 @@ export const cost = (kind: BuildingKind, level: number, state?: State) => {
   for (const resource of resources) {
     if (kind === 'quarry' && level === 1 && resource === 'stone') continue
     const earlyWorks = level >= 2 && level <= 4 && resource === 'wood' && (kind === 'sawmill' || kind === 'quarry') ? 0.85 : 1
-    values[resource] = Math.round((buildings[kind].cost[resource] ?? 0) * rules.costGrowth ** (level - 1) * costFactor(kind, level) * factor * earlyWorks)
+    values[resource] = Math.round((buildings[kind].cost[resource] ?? 0) * rules.costGrowth ** (level - 1) * (['house','sawmill','quarry'].includes(kind)&&level>12?Math.pow(.83,level-12):1) * costFactor(kind, level) * factor * earlyWorks)
   }
   return values
 }
@@ -249,6 +249,6 @@ function queue(state: State, building: Building) {
   const target = building.level + 1
   const price = cost(building.kind, target, state)
   for (const resource of resources) state.stock[resource] -= price[resource]
-  state.works.push({ building: building.id, target, years: duration(building.kind, target), paid: price,
+  state.works.push({ ordered:state.year, building: building.id, target, years: duration(building.kind, target), paid: price,
     ...(activeWorkCount(state) >= builderCount(state) ? { waiting: true } : {}) })
 }

@@ -1,3 +1,4 @@
+import {esc} from './art/ornaments'
 import { mapPasses, mapSites, viaAppia } from '../data/map-sites'
 import type { Campaign } from '../campaign/view'
 import { markSlow,useCampaign } from './map-mode'
@@ -46,7 +47,8 @@ export type MapData = {
   year: number
   appianRoad?: boolean
   peopleOf?: (id: RegionId) => FactionId | undefined
-  provinces?: Partial<Record<RegionId, { loyalty: number; required?: number; present?: number }>>
+  undo?:string[]
+  provinces?: Partial<Record<RegionId, { years?:number;detail?:string;people?:number;loyalty: number; required?: number; present?: number }>>
   known?: ReadonlySet<RegionId>
   scout?: (id: RegionId) => number | undefined
   sieges?: readonly Siege[]
@@ -373,7 +375,7 @@ export function regionSheet(data: MapData, id: RegionId, moving?: Unit): string 
     </div>
     <div class="map-strength" title="${wt.map.strength}">${icon('shield')}<span class="map-strength-label">${own ? mapUi.region.status : mapUi.region.defence}</span>${strengthBar(strength)}<b>${own ? wt.status[st.status] : wt.map.estimate(lo, hi)}${own ? '' : `<small>puntos de fuerza</small>`}</b></div>
     ${province ? `<div class="map-chips">
-      ${chipOf(`Lealtad ${num(province.loyalty)} / 100`, province.loyalty < 40 ? 'warn' : '', 'Lealtad')}
+      <details class="map-extra"><summary>Lealtad ${num(province.loyalty)}/100 · Riesgo de revuelta ${Math.round(100*(data.unrest?.[id]??0))} %</summary>${province.detail??''}</details>
       ${province.required === undefined ? '' : chipOf(`Guarnición ${num(province.present ?? 0)} / ${num(province.required)}`, (province.present ?? 0) < province.required ? 'warn' : 'good', 'Soldados')}
       </div>` : ''}
     <details class="map-extra"><summary>Terreno y contingentes</summary><div class="map-chips">
@@ -387,7 +389,7 @@ export function regionSheet(data: MapData, id: RegionId, moving?: Unit): string 
       ${siege ? btn(`Asedio · ${siege.supplies} % de víveres`, 'siege-open', id, 'primary', 'wall') : ''}
       ${attack ? btn(wt.map.attack, 'map-attack', id, moving ? 'quiet' : 'primary', 'sword') : ''}
       ${faction && data.layer === 'diplomacy' ? btn('Negociar', 'map-diplomacy', faction.id, 'quiet', 'diplomacy') : ''}
-      ${id !== 'roma' && data.layer === 'trade' ? btn('Ver rutas', 'map-trade', id, 'quiet', 'trade') : ''}
+      ${id !== 'roma' && !moving ? btn('Ver rutas', 'map-trade', id, 'quiet', 'trade') : ''}
     </div></div>`
 }
 
@@ -567,7 +569,7 @@ const chrome = `
   <details class="map-layer-picker"><summary aria-label="Capas del mapa">${icon('layers')}<span>Capas</span></summary>
     <div role="group" aria-label="Capas del mapa">${Object.entries(layers).map(([id, layer]) =>
       `<button type="button" class="quiet" data-action="map-layer" data-value="${id}" aria-pressed="${id === 'politics'}">${icon(layer.icon)}${layer.label}</button>`).join('')}
-      <button type="button" class="quiet map-atlas" data-action="map-atlas" aria-pressed="false">${icon('atlas')}Relieve vectorial</button></div>
+      <button type="button" class="quiet map-atlas" data-action="map-atlas" aria-pressed="false">${icon('atlas')}Relieve vectorial</button><button type="button" class="quiet" data-action="imp-open">Gobierno</button><button type="button" class="quiet" data-action="imp-history">Evolución territorial</button></div>
   </details>
   <details class="map-legend"><summary aria-label="Leyenda del mapa">${icon('legend')}<span>Leyenda</span></summary><p>${legendText.politics}</p></details>
   <div class="map-hud">
@@ -576,6 +578,7 @@ const chrome = `
     <button type="button" data-action="map-zoom-out" aria-label="${wt.map.zoomOut}"><span aria-hidden="true">−</span></button>
     <button type="button" data-action="map-center" aria-label="${wt.map.center}"><span aria-hidden="true">◎</span></button>
   </div>
+  <button type="button" hidden class="quick-order quiet" data-action="map-pick">Mover ejército</button>
   <button type="button" class="campaign-compass" data-action="map-north" aria-label="Orientar al norte"><span class="campaign-needle">▲</span>N</button>
   <div class="campaign-stack" hidden></div>
   <div class="map-sheet" hidden></div>`
@@ -957,6 +960,13 @@ export function mountMap(container: HTMLElement, initial: MapData, onAction: (ac
     const unit = find(selUnit)
     sheet.hidden = !(id || unit || moving)
     sheet.innerHTML = id ? regionSheet(data, id, moving) : moving ? movingBanner(moving) : unit ? unitSheet(data, unit) : ''
+    for(const f of current)if(data.undo?.includes(f.id)&&f.kind!=='foe'&&(unit===f||id===f.target||id===f.at)){
+      sheet.querySelector('.map-card')?.insertAdjacentHTML('beforeend',btn('Deshacer marcha · '+esc(f.name),'undo-march',f.id,'quiet'))
+    }
+    const field=current.filter(u=>u.kind==='army'&&!u.siege)
+    const quick=container.querySelector<HTMLButtonElement>('.quick-order')!
+    quick.hidden=field.length!==1||!!moving||!sheet.hidden
+    quick.dataset.value=field[0]?.key
     applyFold()
     campaign?.update(data,moving,unit,preferAtlas)
     sheet.scrollTop = 0

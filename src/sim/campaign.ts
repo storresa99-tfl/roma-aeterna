@@ -1,4 +1,6 @@
 // Una campaña entera (753 a. C. → 476 d. C.) con una política: devuelve las curvas año a año y un resumen.
+import {startScenario} from '../systems/timeline'
+import {deadline,scenarios} from '../game/timeline'
 import { eras, rules } from '../data/rules'
 import { regions, isRelevant } from '../data/regions'
 import { armyPower, allUnits, legacyTroops } from '../game/army'
@@ -39,6 +41,8 @@ export type YearRow = {
 }
 export type Press = { year: number; era: number; years: number; reason: string }
 export type CampaignResult = {
+  romeFell: boolean
+  routeLimit: number
   policy: PolicyId
   seed: number
   cadence: Cadence
@@ -91,6 +95,9 @@ function sample(sim: Sim, actions: number): YearRow {
 }
 
 export type CampaignOptions = {
+  /** Límite del bot, independiente de la capacidad comercial del juego. */
+  routeLimit?: number
+  scenario?:number
   classic?: boolean
   cadence?: Cadence
   /** Último año a jugar (por omisión 476). */
@@ -105,8 +112,10 @@ export type CampaignOptions = {
 export function playCampaign(policyId: PolicyId, seed: number, options: CampaignOptions = {}): CampaignResult {
   const policy = policies[policyId]
   const cadence = options.cadence ?? 'turn'
-  const until = options.until ?? rules.lastYear
-  const sim = new Sim(seed)
+  const short=scenarios.find(x=>x.year===options.scenario)
+  const until = options.until ?? (short?deadline(short):rules.lastYear)
+  const sim = new Sim(seed, options.routeLimit)
+  if(short)sim.state=startScenario(seed,short.year)
   const rows: YearRow[] = []
   const presses: Press[] = []
   let error: string | undefined
@@ -145,7 +154,7 @@ export function playCampaign(policyId: PolicyId, seed: number, options: Campaign
   }
   const finalYear = sim.state.journal.at(-1)?.year ?? sim.state.year
   return {
-    policy: policyId, seed, cadence, rows, battles: sim.battles, presses, counters: sim.counters, state: sim.state, finalYear,
+    policy: policyId, seed, cadence, rows, battles: sim.battles, presses, counters: sim.counters, state: sim.state, finalYear, romeFell: sim.romeFell, routeLimit: sim.routeLimit,
     finished: !error && finalYear >= until, error,
   }
 }

@@ -1,0 +1,14 @@
+serie,cpu,previa_ms,primer_3d_ms,obertura_ms
+abans,1,137,5031,5075
+abans,4,166,5700,5757
+final,1,295,512,548
+final,4,205,1131,1175
+final,1,58,500,534
+final,4,213,1053,1100
+final,1,72,420,452
+final,4,222,1170,1247
+150ms-1.5Mbps,1,4081,7142,7168
+contrast-2d,1,164,,164
+contrast-3d,1,77,,716
+contrast-2d,4,389,,389
+contrast-3d,4,212,,1637

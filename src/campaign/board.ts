@@ -1,3 +1,4 @@
+import {initialTown} from '../game/towns'
 import type { Scene } from 'three'
 import { regionIds,type RegionId } from '../game/contracts'
 import { isRelevant,regions } from '../data/regions'
@@ -43,6 +44,11 @@ export function board(scene:Scene,hud:HTMLCanvasElement,rig:Survey,dark:boolean,
       ctx.strokeStyle='#ffedbe';ctx.lineWidth=plan?6:3;ctx.stroke()
       ctx.strokeStyle=color;ctx.lineWidth=plan?3.5:kind==='link'?1:2;ctx.stroke()
       ctx.setLineDash([])
+      if(!reduced&&(kind==='sea'||kind==='trade'||kind==='road')&&rig.pose.scale>1.3){
+        const t=time*.12%1*(points.length-1),k=Math.floor(t),a=points[k],b=points[k+1]
+        ctx.beginPath();ctx.arc(a.x+(b.x-a.x)*(t-k),a.y+(b.y-a.y)*(t-k),2.7,0,Math.PI*2)
+        ctx.fillStyle='#ffdc87';ctx.strokeStyle='#694a2d';ctx.lineWidth=1;ctx.fill();ctx.stroke()
+      }
       if(kind!=='road'&&kind!=='link'){
         let gap=0
         for(let i=1;i<points.length;i++){
@@ -64,7 +70,7 @@ export function board(scene:Scene,hud:HTMLCanvasElement,rig:Survey,dark:boolean,
     const size=major?15:tag?11:style==='name'?13:faded?clamp(10+rig.pose.scale*.65,11,17):11
     ctx.font=(faded?'italic 600 ':'bold ')+size+(tag?'px system-ui':'px Georgia, serif')
     const width=Math.ceil(ctx.measureText(name).width)+10
-    const offset=major?28:style==='info'?16:style==='minor'?12:20
+    const offset=major?36:style==='info'?16:style==='minor'?12:20
     const options=faded?[[0,0]]:[[0,offset],[0,-offset-12],[width/2+15,0],[-width/2-15,0],[0,offset+21],[0,-offset-34]]
     for(const [dx,dy] of options){
       const x=clamp(p.x+dx,width/2+2,rig.w-width/2-2),y=p.y+dy
@@ -114,10 +120,16 @@ export function board(scene:Scene,hud:HTMLCanvasElement,rig:Survey,dark:boolean,
         ctx.textAlign='center';ctx.fillStyle=dark?'#ffe9b6':'#6e3823'
         ctx.font='bold 17px Georgia';ctx.fillText('M A P A   D E   C A M P A Ñ A',rig.w/2,line*.71)
         ctx.fillRect(rig.w*.26,line*.71+12,rig.w*.48,1)
+        ctx.fillStyle=dark?'#ffe9b6':'#fff8df'
         ctx.font='italic 15px Georgia';ctx.fillText('Mediterráneo',rig.w/2,rig.h-line*.62)
         ctx.font='12px system-ui';ctx.fillText('Acerca el mapa para ver las regiones',rig.w/2,rig.h-line*.62+24)
       }
     }
+    // Seasonal light, never changes map hit targets or simulation time.
+    const season=(data.year+800-(data.year>0?1:0))%4
+    ctx.fillStyle=['#a4c5650d','#f4be4912','#b75a1c12','#bddfff1f'][season]
+    ctx.fillRect(0,0,rig.w,rig.h)
+    if(!reduced&&season===3&&s>1.3){ctx.fillStyle='#fffc';for(let i=0;i<65;i++){const p=screen({x:hash(i,8)*1000,y:hash(i,5)*243});if(on(p))ctx.fillRect(p.x+5*Math.sin(i+time),p.y+(time*11+i)%33,1.8,1.8)}}
     pieces.begin()
     paths(time)
     forest()
@@ -126,11 +138,16 @@ export function board(scene:Scene,hud:HTMLCanvasElement,rig:Survey,dark:boolean,
       const p=settlement(id,ground),u=screen(p)
       if(!on(u))continue
       const known=!data.known||data.known.has(id),o=data.world.regions[id].owner
-      const hero=id==='roma'||id===data.selected
+      const capital=id==='roma'
+      const hero=capital||id===data.selected
+      const population=data.provinces?.[id]?.people??initialTown(id).population
+      const rank=capital?3:known?Math.min(2,Math.floor(population/1400)):0
       const main=hero||data.seats?.includes(id)
       const near=s>=2.2
-      const px=clamp((hero?13:main?9:6)+s*1.13,5,hero?26:main?18:14)*(known?1:.53)*clamp(s*.64,.38,1)
-      const r=px/s,z=ground(p.x,p.y)
+      const px=clamp((capital?16:main?10:5)+rank*1.7+s*1.13,5,capital?29:main?18:13+rank)*(known?1:.53)*clamp(s*.64,.38,1)
+      const z=ground(p.x,p.y)
+      const depth=rig.distance-((p.x-rig.pose.x)*rig.sin+(p.y-rig.pose.y)*rig.cos)*rig.down-z*rig.up
+      const r=px*depth/rig.focal
       const hit={...u,id}
       hits.push(hit)
       if(!hero&&prior.some(q=>Math.hypot(u.x-q.x,u.y-q.y)<px*1.6))continue
@@ -140,6 +157,13 @@ export function board(scene:Scene,hud:HTMLCanvasElement,rig:Survey,dark:boolean,
       if(near||main){
         const c=!main&&data.era===0?'town':culture(o==='free'?data.peopleOf?.(id)??o:o)
         pieces.put(known?c:'unknown',p.x,z+.13*r,p.y,r*(main?.81:.86),.19)
+        if(known&&near){
+          for(let i=0;i<rank;i++){
+            const theta=i*2.15+.56+hash(id.length,rank)
+            pieces.put('town',p.x+.66*r*Math.cos(theta),z+.1*r,p.y+.66*r*Math.sin(theta),r*.39,theta)
+          }
+          if(capital)pieces.put('roman',p.x-.29*r,z+.36*r,p.y-.32*r,r*.59,.06)
+        }
         if(known&&main&&s>2.6)pieces.put('flag',p.x+.41*r,z+.29*r,p.y-.29*r,r*.85,yaw,color)
       }
       const faction=o==='free'?data.peopleOf?.(id):o
@@ -147,6 +171,11 @@ export function board(scene:Scene,hud:HTMLCanvasElement,rig:Survey,dark:boolean,
       const siege=known&&siegeAt(id,data,units)
       const disputed=known&&data.contested?.includes(id)
       const recent=known&&data.recent?.includes(id)
+      if(siege){
+        const beat=reduced?.5:(time*.58)%1
+        ctx.strokeStyle='rgba(156,44,21,'+(1-beat)+')';ctx.lineWidth=2
+        ctx.beginPath();ctx.ellipse(u.x,u.y,px+beat*12,(px+beat*12)*rig.up,0,0,Math.PI*2);ctx.stroke()
+      }
       if(siege||recent||disputed||rumor){
         pieces.put(siege?'siege':recent?'battle':'beacon',p.x+r,z+r*.35,p.y,r*.88,yaw)
         labels.push({p:u,name:siege?'Asedio':recent?'Batalla':rumor?'Rumor':'En disputa',priority:81,style:'risk'})
@@ -157,8 +186,8 @@ export function board(scene:Scene,hud:HTMLCanvasElement,rig:Survey,dark:boolean,
         if(disputed)ctx.setLineDash([4,3])
         ctx.beginPath();ctx.ellipse(u.x,u.y,px+2,(px+2)*rig.up,0,-.42,Math.PI+.42);ctx.stroke();ctx.setLineDash([])
       }
-      busy.push({x:u.x,y:u.y-px*.25,w:px*1.45,h:px*1.4})
-      labels.push({p:u,hit,name:regions[id].name+(known?'':' · ?'),priority:id===data.selected?110:id==='roma'?100:main?72:known?62:42,style:hero?'title':'name'})
+      busy.push({x:u.x,y:u.y-px*(main?.59:.32),w:px*2.18,h:px*(main?2.9:2.16)})
+      labels.push({p:u,hit,name:(capital?'★ ':'')+regions[id].name+(known?'':' · ?'),priority:id===data.selected?110:id==='roma'?100:main?72:known?62:42,style:hero?'title':'name'})
     }
     const occupied:Point[]=[]
     if(data.guard && data.world.regions.roma.owner==='rome' && s>3.5 && !units.some(u=>u.at==='roma'&&u.kind==='army')){
@@ -217,6 +246,16 @@ export function board(scene:Scene,hud:HTMLCanvasElement,rig:Survey,dark:boolean,
       const color=factionPaint(ownerColor(u.faction??'rome'))
       if(!navy)pieces.put('plinth',best.x,z,best.y,r*.73,yaw,color)
       pieces.put(navy?'ship':u.general?'general':'soldier',best.x,z,best.y,r,yaw)
+      if(s>2.8)for(const side of [-1,1]){
+        const advance=!reduced&&u.target?Math.sin(time*4+side)*2:0
+        const spread=rig.offset(side*r*s*(u.siege?.76:.53),5+advance)
+        if(!navy&&s>4){
+          const rear=rig.offset(side*r*s*.35,11-advance)
+          pieces.put('soldier',best.x+rear.x,z,best.y+rear.y,r*.48,yaw)
+        }
+        const bob=reduced||!u.target?0:Math.sin(time*5+side)*r*.05
+        pieces.put(navy?'ship':'soldier',best.x+spread.x,z+bob,best.y+spread.y,r*.56,yaw)
+      }
       pieces.put('flag',best.x,z,best.y,r,yaw,color)
       if(!navy&&!u.target&&!u.siege&&data.world.regions[u.at].owner!=='rome')pieces.put('camp',best.x-r,z,best.y,r*.68,yaw)
       const hit={x:a.x,y:a.y-10,id:u.at,unit:u.key,group}
@@ -238,7 +277,7 @@ export function board(scene:Scene,hud:HTMLCanvasElement,rig:Survey,dark:boolean,
     if(s>1.5)for(const [x,y,name] of rangeLabels)labels.push({p:screen(point(x,y)),name:name==='Taurus'?'Tauro':name,priority:18,style:'range'})
     if(s>3.5)for(const [x,y,name] of riverLabels)labels.push({p:screen(point(x,y)),name,priority:24,style:'water'})
     pieces.end()
-    labels.sort((a,b)=>b.priority-a.priority).forEach(write)
+    labels.filter(l=>s>=.62||l.priority>=100).sort((a,b)=>b.priority-a.priority).forEach(write)
   }
   return {draw,update,destroy:pieces.destroy,
     animating:()=>!!from&&performance.now()-started<950,

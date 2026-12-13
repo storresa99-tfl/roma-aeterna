@@ -1,5 +1,9 @@
+import {destiny,decide} from "../game/destiny"
+import { enact, empire, mandate } from '../game/imperium'
 // Tres políticas sencillas para jugar campañas enteras: constructor, belicista y equilibrada.
 // Cada política decide con lo que vería un jugador (almacén, economía, informe de exploradores) y actúa con las mismas funciones del juego.
+import { embarkable } from '../game/army'
+import { chapter,govern,scenario,run } from '../game/timeline'
 import { buildings, type BuildingKind } from '../data/buildings'
 import { buildingMaintenance, cost, forumLevel, requirements, workError } from '../game/city'
 import { economy, morale } from '../game/year'
@@ -199,8 +203,18 @@ export function planAttacks(sim: Sim, policy: Policy) {
   if (sim.power() < expectedThreat(sim) * 1.3) return
   let done = 0
   const tried = new Set<string>()
-  for (const target of sim.targets()) {
+  const targets=sim.targets()
+  const goal=scenario(sim.state)?.target
+  if(goal)targets.sort((a,b)=>Number(b.id===goal)-Number(a.id===goal))
+  for (const target of targets) {
     if (done >= policy.attacksPerTurn) break
+    if(target.id===goal&&target.request.naval){
+      const fleet=sim.army.fleets.find(f=>f.orders==='stay'&&distance(f.location,target.id,true)<Infinity)
+      if(!fleet)continue
+      const escort=embarkable(sim.army,fleet)[0]
+      if(sim.fight({...target.request,force:fleet.id,embark:escort?.id},target.id==='sicilia'&&run(sim.state).start===-264?Math.min(1,policy.attackRatio):policy.attackRatio)) done++
+      continue
+    }
     if (target.request.naval || distance('roma', target.id) === Infinity || tried.has(target.id)) continue
     if (!sim.hasBorder(target.request)) continue
     // Solo los vecinos accesibles a las dos fuerzas más débiles: el jugador mira los más baratos del mapa.
@@ -221,6 +235,19 @@ export function playTurn(sim: Sim, policy: Policy, classic = false) {
   sim.resolveEvents(o => optionValue(o.effects, unit))
   for (const army of sim.threats()) {
     if (sim.soldiers() > 0) sim.defend(army, policy.defendRatio)
+  }
+  if(chapter(sim.state.year)&&!run(sim.state).plan){
+    const next=govern(sim.state,policy.id==='builder'?2:1)
+    if(next){sim.state=next;sim.turnActions++}
+  }
+  const x=empire(sim.state)
+  if(!classic&&destiny(sim.state).demand)sim.state=decide(sim.state,"reply",sim.state.stock.coins>900?"1":"2")??sim.state
+  if(!classic){
+    if(!x.path)sim.state=enact(sim.state,'path',policy.id==='builder'?5:policy.id==='warmonger'?1:6)??sim.state
+    if(!mandate(sim.state))sim.state=enact(sim.state,'policy',policy.id==='warmonger'?2:1)??sim.state
+    if(x.rivalry)sim.state=enact(sim.state,'rival',sim.state.influence>=12?1:2)??sim.state
+    if(x.wear>=60)sim.state=enact(sim.state,'repair',0)??sim.state
+    if(x.standards&&sim.state.influence>=45)sim.state=enact(sim.state,'recover',0)??sim.state
   }
   planTax(sim, policy)
   sim.enableAutoSell()

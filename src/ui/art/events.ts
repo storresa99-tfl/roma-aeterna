@@ -23,7 +23,7 @@ export const resolveEventArt = (id: string): EventArtKind | undefined =>
 
 const W = 300, H = 200
 const names: Record<EventArtKind, string> = {
-  plague: 'Una pesta golpea la ciudad', fire: 'Incendio en la ciudad', flood: 'El Tíber se desborda', harvest: 'Buena cosecha', drought: 'Sequía', omen: 'Un prodigio en el cielo',
+  plague: 'Una peste golpea la ciudad', fire: 'Incendio en la ciudad', flood: 'El Tíber se desborda', harvest: 'Buena cosecha', drought: 'Sequía', omen: 'Un prodigio en el cielo',
   embassy: 'Llega una embajada', scandal: 'Escándalo de un senador', pirates: 'Piratas en el mar', mine: 'Descubrimiento de una mina', secession: 'Secesión de la plebe', vestal: 'Una vestal acusada', philosopher: 'Llega un filósofo griego',
   founding: 'La fundación de Roma', gallicSack: 'El saqueo galo (390 a. C.)', alps: 'Aníbal cruza los Alpes (218 a. C.)', zama: 'Batalla de Zama (202 a. C.)', rubicon: 'César cruza el Rubicón (49 a. C.)',
   actium: 'Batalla de Accio (31 a. C.)', sack410: 'Saqueo de Roma por Alarico (410 d. C.)', fall476: 'La caída de Occidente (476 d. C.)',
@@ -312,4 +312,46 @@ export const eventArt = (kind: EventArtKind | string): string => {
   scene(k, s)
   s.add(vignette(s, k === 'fire' || k === 'sack410' || k === 'gallicSack' ? 0.6 : 0.42))
   return s.out()
+}
+
+// Viñetas de las decisiones encadenadas, independientes de las láminas generales.
+export function decisionArt(id: string, title: string) {
+  const s = new Svg('ev', W, H, title)
+  switch (id) {
+    case 'night-oracle':
+      s.add(skyR(s, '#101632', '#615076', '#d97546'), stars(W, 82, 52, 4), moon(s, 202, 44, 24))
+      s.add(ridge(W, 115, 36, 7, '#43354a', H), hut(166, 125, 43), hut(223, 126, 34))
+      s.add(smoke(187, 94, 8, 1.3, '#20192c', .55), smoke(241, 97, 7, 1, '#20192c', .45))
+      s.add(ground(s, 134, '#493248', '#17152a'), temple(s, 12, 144, 96, 77, '#99848a', '#603f4d', 4))
+      s.add(cypress(18, 168, 110, '#161326', '#292039', '#392d4d'), place(sprite(s, 'infantry', 0), 122, 193, .84))
+      break
+    case 'fire-watch':
+      s.add(skyR(s, '#162033', '#aa4940', '#f7a94b'), stars(W, 42, 16, 5))
+      s.add(insula(0, 149, 74, 65, '#754237', '#372334', true), insula(84, 149, 64, 84, '#855339', '#552e31', true))
+      s.add(tower(226, 146, 55, 87, '#a86941', '#643932'), vexillum(250, 58, 38), person(241, 61, 25, P.red))
+      s.add(smoke(109, 72, 6, 1, '#301b24'), flame(114, 67, 1.5), flame(89, 80, 1.2), ground(s, 145, '#bd6c39', '#311a1c'))
+      for (const x of [51, 105, 159, 213]) {
+        s.add(person(x, 183, 60, x % 4 === 1 ? P.red : P.marble, P.skin, 1))
+        s.add(`<path d="M${x + 10} 157h17l-3 14h-11Z" fill="#65412c" stroke="#deb968"/><path d="M${x + 10} 157h17" stroke="#bce2ef" stroke-width="3"/>`)
+      }
+      break
+    case 'river-banks':
+      s.add(skyR(s, '#79acc1', '#fff0c1'), sun(s, 71, 50, 20), birds([[117, 36], [138, 30]], P.ink2))
+      s.add(ridge(W, 109, 42, 8, '#82975e', H), ridge(W, 124, 26, 3, '#536b46', H))
+      s.add(hut(176, 120, 42), hut(229, 117, 33), cypress(162, 119, 60), wheat(0, 122, 33))
+      s.add(`<path d="M0 123H300V200H0Z" fill="${s.v('#739d9c','#255767')}"/>`, waves(W, 132, 8, '#e3ede3', '#3d7481'))
+      s.add('<path d="M-5 138L303 114V127L-5 178Z" fill="#775945"/><path d="M-5 138L303 114V118L-5 148Z" fill="#d2b686"/>')
+      for (let x = 7; x < W; x += 16) s.add(`<path d="M${x} ${149 - x * .1}v${28 - x * .06}" stroke="#523627" stroke-width="4"/>`)
+      s.add(person(47, 139, 43, P.red), person(80, 137, 40, P.marble, P.skin, 1), person(206, 120, 29, P.ochre))
+      break
+    case 'alba-longa':
+      s.add(skyR(s, '#698fae', '#f8d78e'), sun(s, 150, 47, 21), cloud(238, 37, 1.1))
+      s.add(ridge(W, 110, 53, 12, '#89936a', H), ridge(W, 145, 44, 4, '#627242', H))
+      for (const x of [6, 40, 214, 242]) s.add(hut(x, 111, 32))
+      s.add(ground(s, 137, '#d7b574', '#8e5435'), vexillum(51, 159, 97), vexillum(257, 154, 87, '#345176'))
+      s.add(place(sprite(s, 'infantry', 0), 99, 182, .95), place(sprite(s, 'infantry', 0, 'italic'), 199, 182, .95, true))
+      break
+    default: return undefined
+  }
+  return s.add(vignette(s, .42)).out()
 }

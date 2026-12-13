@@ -125,13 +125,13 @@ export const rivals: RivalDef[] = [
   { id: 'pompeyo-rival', name: 'Pompeyo', era: 3, from: -60, to: -48, power: 75,
     actions: ['veto', 'raiseArmy'], text: 'General con ejércitos y clientelas propias.' },
   { id: 'sejano', name: 'Sejano', era: 4, from: 15, to: 31, power: 65, uncertain: true,
-    actions: ['trial', 'buyVotes', 'usurp'], text: 'Prefecto del pretorio con enorme poder en la corte. [VALIDAR: años]' },
+    actions: ['trial', 'buyVotes', 'usurp'], text: 'Prefecto del pretorio con enorme poder en la corte de Tiberio.' },
   { id: 'usurpador', name: 'General usurpador', era: 5, from: 235, to: 284, power: 60,
     actions: ['raiseArmy', 'usurp'], text: 'Un general al que las legiones aclaman como emperador.' },
   { id: 'eunucos', name: 'Eunucos de la corte', era: 6, from: 284, to: 400, power: 45,
     actions: ['trial', 'sabotage', 'veto'], text: 'Cortesanos que gobiernan desde la sombra del palacio.' },
-  { id: 'ricimero', name: 'Ricimero', era: 6, from: 456, to: 472, power: 75, uncertain: true,
-    actions: ['veto', 'raiseArmy', 'usurp'], text: 'General de origen bárbaro que hace y deshace emperadores. [VALIDAR: años]' },
+  { id: 'ricimero', name: 'Ricimero', era: 6, from: 456, to: 472, power: 75,
+    actions: ['veto', 'raiseArmy', 'usurp'], text: 'General de origen bárbaro que hace y deshace emperadores de Occidente.' },
 ]
 
 export const responses: Record<RivalResponse, {
@@ -159,15 +159,15 @@ export type Actor = { stance: DipStance; attitude: number; strength: number; era
 export const actors: Partial<Record<FactionId, Actor>> = {
   etruscans: { stance: 'trader', attitude: -10, strength: 55, eras: [0, 1] },
   latins: { stance: 'defensive', attitude: 15, strength: 40, eras: [0, 1] },
-  sabines: { stance: 'aggressive', attitude: -10, strength: 35, eras: [0] },
+  sabines: { stance: 'aggressive', attitude: -10, strength: 35, eras: [0, 1] },
   volsci: { stance: 'aggressive', attitude: -15, strength: 40, eras: [1] },
   samnites: { stance: 'aggressive', attitude: -20, strength: 55, eras: [1] },
-  gauls: { stance: 'aggressive', attitude: -25, strength: 60, eras: [1, 3] },
+  gauls: { stance: 'aggressive', attitude: -25, strength: 60, eras: [1, 2, 3] },
   italiots: { stance: 'trader', attitude: 5, strength: 40, eras: [1] },
   epirus: { stance: 'aggressive', attitude: -15, strength: 65, eras: [1] },
   carthage: { stance: 'trader', attitude: -5, strength: 85, eras: [2] },
   macedon: { stance: 'aggressive', attitude: -15, strength: 70, eras: [2] },
-  seleucids: { stance: 'trader', attitude: 0, strength: 80, eras: [2] },
+  seleucids: { stance: 'trader', attitude: 0, strength: 80, eras: [1, 2, 3] },
   ptolemies: { stance: 'trader', attitude: 10, strength: 70, eras: [2] },
   numidians: { stance: 'defensive', attitude: 5, strength: 45, eras: [2] },
   pontus: { stance: 'aggressive', attitude: -20, strength: 65, eras: [3] },
@@ -206,7 +206,7 @@ export const dipRules = {
   },
   /** Hechos recientes: efecto sobre la estima, que se diluye linealmente en `years`. */
   events: {
-    contract: { delta: 8, years: 6 }, embassy: { delta: 3, years: 5 }, signed: { delta: 8, years: 5 }, paid: { delta: 5, years: 5 }, helped: { delta: 10, years: 10 },
+    compensated: {delta:25,years:8}, defied:{delta:-30,years:8}, contract: { delta: 8, years: 6 }, embassy: { delta: 3, years: 5 }, signed: { delta: 8, years: 5 }, paid: { delta: 5, years: 5 }, helped: { delta: 10, years: 10 },
     attack: { delta: -15, years: 10 }, broke: { delta: -20, years: 10 }, ignored: { delta: -10, years: 10 },
     refused: { delta: -3, years: 3 }, demanded: { delta: -10, years: 5 }, forgave: { delta: 6, years: 5 },
   },

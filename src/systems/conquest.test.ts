@@ -61,7 +61,8 @@ describe('conquista: distancia y marcha', () => {
     view.view.battleRequest = request(state, 'latium')
     const page = pageById('battle-force')!
     expect(page.render(state, '', view)).toContain('Destacamento de la guarnición')
-    expect(page.click!('campaign-send', 'garrison', state, view, {} as HTMLElement)?.open?.page).toBe('battle')
+    expect(page.click!('campaign-send', 'garrison', state, view, {} as HTMLElement)?.open?.page).toBe('attack-gate')
+    expect(pageById('attack-gate')!.click!('gate-confirm','latium',state,view,{} as HTMLElement)?.open?.page).toBe('battle')
     expect(page.click!('campaign-send', 'a99', state, view, {} as HTMLElement)?.toast?.kind).toBe('error')
   })
 })
@@ -121,7 +122,8 @@ describe('conquista: guarnición de lo conquistado', () => {
           const need = garrisonOf(state, 'latium').required
           state = withSlice(state, 'army', { ...army(state), armies: [{ id: 'g', name: 'Guarnición de Lacio', units: { curiaWarrior: need }, location: 'latium', orders: 'stay', morale: 80, campaignYears: 0 }], nextId: 2 })
         }
-        state = advanceYear(state)
+        // Aislar el efecto de la guarnición del nuevo final por hambre o insolvencia.
+        state = advanceYear({...state,stock:{...state.stock,wheat:480,coins:900}})
         if (state.revolt) state = { ...state, revolt: false }
         revolts += (state.journal.at(-1)?.chronicle ?? []).filter(line => /se rebela/.test(line.text)).length
       }

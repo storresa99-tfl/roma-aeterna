@@ -1,3 +1,4 @@
+import { empire } from '../game/imperium'
 import '../ui/politics.css'
 import { initiatives, commandPanel, politicalPanel } from './council'
 // Integración del sistema «politics»: diplomacia (30), Senado (40) y héroes (50) más sus tres páginas.
@@ -45,6 +46,7 @@ import {
 
 /* ───────────── Utilidades ───────────── */
 
+import {warVeto} from '../game/timeline'
 const has = (state: State, key: string) => state.systems[key] !== undefined
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
 const lastYear = (state: State) => state.journal.at(-1)?.year
@@ -339,6 +341,8 @@ registerPage({
       if (cap === 0) return toast(gateText.noStatue, false)
       if (sliceOf<HeroesState>(state, 'heroes').recruited.length >= cap) return toast(gateText.heroCap(cap), false)
     }
+    if (['hero-role','hero-ability'].includes(action) && empire(state).captives.includes(value.split('/')[0]))
+      return toast('Rescata al cautivo en el Consejo de Roma.',false)
     const r = handleHeroAction(sliceOf<HeroesState>(state, 'heroes'), action, value, heroEnv(state, v))
     if (action === 'hero-open') { v.open = r.open; return {} }
     if (!r.ok) return toast(r.message, false)
@@ -386,7 +390,7 @@ registerPage({
 const envoys = (state: State) => {
   const diplomacy = sliceOf<DiplomacyState>(state, 'diplomacy')
   return (sliceOf<HeroesState>(state, 'heroes')?.recruited ?? [])
-    .filter(hero => hero.role === 'idle' && !diplomacy.embassies?.some(mission => mission.envoy === hero.id))
+    .filter(hero => hero.role === 'idle' && !empire(state).captives.includes(hero.id) && !diplomacy.embassies?.some(mission => mission.envoy === hero.id))
     .flatMap(hero => { const def = heroById[hero.id]; return def ? [{ id: hero.id, name: def.name, level: hero.level }] : [] })
 }
 const dipEnv = (state: State, ui: UiContext, v: DipView): DipEnv => {
@@ -509,6 +513,7 @@ registerPage({
     }
     let command = action, val = value
     let mandate: ReturnType<typeof warMandate> | undefined
+    if ((action==='diplo-war'||(action==='diplo-act'&&step==='declareWar'))&&warVeto(state))return toast(warVeto(state),false)
     if (action === 'diplo-war' || (action === 'diplo-act' && step === 'declareWar')) {
       // Declarar la guerra se confirma en dos pasos: primero se pide, luego se confirma.
       v.confirmBreak = undefined
@@ -537,13 +542,13 @@ registerPage({
       if (r.accepted) v.negotiation = undefined
       else if (r.ok && !draft.pressure) {
         const unit = paymentStep(env.era)
-        const threshold = seededRoll(salt ^ state.year ^ state.seed).roll()
+        const retry=()=>seededRoll(salt ^ state.year ^ state.seed).roll()
         for (const removeAccess of draft.access ? [false, true] : [false]) {
           for (let payment = Math.max(0, draft.payment ?? 0); payment <= 4 * unit; payment += unit) {
             if (payment === (draft.payment ?? 0) && !removeAccess) continue
             const alternative = { ...draft, payment, access: draft.access && !removeAccess }
             const terms = negotiationTerms(r.slice, draft.faction, draft.action, draft.condition, env, draft.round, alternative)
-            if (!terms.reason && terms.chance > threshold && terms.cost <= env.coins) {
+            if (!terms.reason && terms.cost <= env.coins && dipAction(r.slice,draft.faction,draft.action,{...env,roll:retry},draft.condition,alternative).accepted) {
               v.counter = { payment, removeAccess, year: state.year }
               break
             }
@@ -569,7 +574,11 @@ registerPage({
     if (r.annexed) {
       const owned = Object.entries((next.systems.world as { regions?: Record<string, { owner?: string }> } | undefined)?.regions ?? {})
         .filter(([, st]) => st.owner === r.annexed).map(([id]) => id as RegionId)
-      if (owned.length) next = applyEventEffects(next, { conquer: owned })
+      if (owned.length) {
+        const fee=owned.length*100
+        if(next.stock.coins<fee)return toast('Integrar estas provincias requiere '+fee+' denarios.',false)
+        next=applyEventEffects(addCoins(next,-fee),{conquer:owned})
+      }
     }
     let message = v.counter ? 'Propuesta rechazada. Revisa la contraoferta.' : r.message
     if (command === 'diplo-negotiate-send' && r.accepted && draft && faction) {

@@ -524,16 +524,16 @@ describe('diplomacia', () => {
     const expired = resolveDiplomacyYear(ctxAt(-390, 0.99), warn.slice, { ourPower: 100 })
     expect(expired.slice.relations.samnites!.treaties.some(t => t.kind === 'peace')).toBe(false)
     s = startDiplomacy(1)
-    const e2 = withRel(startDiplomacy(2), 'seleucids', { events: [{ kind: 'demanded', year: -300 }] })
-    const demanded = resolveDiplomacyYear({ ...ctxAt(-300, 0.05), era: 2, roll: constant(0.05) }, e2, { ourPower: 20 })
+    const e2 = withRel(startDiplomacy(2), 'seleucids', { events: [{ kind: 'demanded', year: -250 }] })
+    const demanded = resolveDiplomacyYear({ ...ctxAt(-250, 0.05), era: 2, roll: constant(0.05) }, e2, { ourPower: 20 })
     expect(demanded.slice.demands.some(d => d.from === 'seleucids')).toBe(true)
     expect(demanded.signals).toContain('choice')
     const id = demanded.slice.demands.find(d => d.from === 'seleucids')!.id
-    const paid = answerDemand(demanded.slice, id, true, ctxAt(-300))
+    const paid = answerDemand(demanded.slice, id, true, ctxAt(-250))
     expect(paid.slice.demands.some(d => d.id === id)).toBe(false)
     expect(paid.slice.fides).toBeGreaterThan(demanded.slice.fides)
     expect(tributeBalance(paid.slice)).toBeLessThan(0)
-    expect(answerDemand(demanded.slice, id, false, ctxAt(-300, 0.99)).accepted).toBe(false)
+    expect(answerDemand(demanded.slice, id, false, ctxAt(-250, 0.99)).accepted).toBe(false)
   })
 
   it('cliente: exige fuerza 1,5×, paga tributo y la lealtad se mueve; <25 es revuelta', () => {

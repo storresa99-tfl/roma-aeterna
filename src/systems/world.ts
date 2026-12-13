@@ -1,3 +1,8 @@
+import {budgets,levyCost,payLevies,standDown} from '../game/hostes'
+import {legacyTarget} from '../game/timeline'
+import {achievement} from "../ui/destiny"
+import {destiny} from "../game/destiny"
+import { resistanceLeague, empire, counterPlan } from '../game/imperium'
 import { unlocks } from '../ui/unlocks'
 import { strategyOf, fieldContacts } from '../game/strategy'
 import type { SenateState } from '../game/senate'
@@ -26,10 +31,15 @@ import { forumLevel, hasBuilding, storageCaps } from '../game/city'
 import { factionIds, regionIds, sumMods, type Chronicle, type FactionId, type Mods, type RegionId } from '../game/contracts'
 import { kinOf, hasTradeRights, normalizeDiplomacy, pactKinds, relationOf, supportBonus, traitsOf, type DiplomacyState } from '../game/diplomacy'
 import { uiText as dipUi } from '../data/text-politics'
-import { romanizationOf, revolt as revoltRisk, type SubjectsState } from '../game/subjects'
+import {previousOrders} from '../game/actions-review'
+import {balance} from '../game/ledger'
+import {loyaltyText} from '../data/text-trade'
+import {townOf} from '../game/towns'
+import { loyaltyChange,maxCities,romanizationOf, revolt as revoltRisk, type SubjectsState } from '../game/subjects'
 import { subjectFacts } from './trade'
 import type { TradeState } from '../game/trade'
 import { endButtons } from '../ui/ending-buttons'
+import {result,scenario,run,closingReason} from '../game/timeline'
 import { earlyDefeat, endRules, safetyNet, endState, epilogue, eraScore, rankIndex, type EndFacts, type EraStats } from '../game/ending'
 import { chronicleNews, type NewsItem } from '../game/news'
 import { chooseOption, describeEvent, initEvents, resolveEventsYear, type EventsState } from '../game/events'
@@ -38,7 +48,7 @@ import {
   applyWorldEffects, queueSettlement, distance, heldRegions, initWorld, knownRegions, resolveBattle, resolveWorldYear, strengthEstimate, validateWorld,
   nominalFaction, worldRules, type ForeignArmy, type WorldFacts, type WorldState,
 } from '../game/world'
-import { eraBanner, eventArt, painted, resolveEventArt } from '../ui/art'
+import { decisionArt, eraBanner, eventArt, painted, resolveEventArt } from '../ui/art'
 import { effectLines, eventCard, parseChoice } from '../ui/event-panel'
 import { btn, num } from '../ui/format'
 import { mountMap, type MapData, type MapViewport } from '../ui/map-lazy'
@@ -136,7 +146,10 @@ export function worldFacts(state: State, mods: Mods = {}): WorldFacts {
   if (support) for (const id of Object.keys(garrisons) as RegionId[]) garrisons[id] = garrisons[id]! * (1 + support)
   const coordination = new Set(factionIds.filter(f => dip && kinOf(dip, f).allies.some(a => dip.relations[a]?.war)))
   const civilWar = (state.systems.senate as SenateState | undefined)?.effects.some(e => e.flag === 'civilWar')
-  return { difficulty: strategyOf(state).difficulty, civilWar, coordination, armyPower: playerPower(state, mods), attitude, pacts, garrisons, fleets: slice?.fleets.map(f => f.location), scouting: mods.scouting }
+  const league=resistanceLeague(state)
+  const memory=empire(state)
+  for(const id of league.members) coordination.add(id)
+  return { levy:budgets(state),levyCost,pressure:destiny(state).pressure, mobilized:memory.scar||memory.war?0:Math.max(0,memory.streak-5)/15, league:new Set(league.members), fronts:league.fronts.length, exposed:memory.last.filter(id=>!garrisons[id]), difficulty: strategyOf(state).difficulty, civilWar:civilWar||memory.war>0, coordination, armyPower: playerPower(state, mods), attitude, pacts, garrisons, fleets: slice?.fleets.map(f => f.location), scouting: mods.scouting }
 }
 
 // ── Efectos de esdeveniments sobre el estado completo ───────────────────────
@@ -214,7 +227,7 @@ export function endFacts(state: State): EndFacts {
   const stats = eraStats(state)
   return {
     year: state.year, held: heldRegions(worldOf(state)), people: state.people, happinessAvg: stats.happiness, culture: stats.culture,
-    glory: stats.glory, faith: 50, senate: clamp(state.influence, 0, 100), flags: eventsOf(state).flags, score: eraScore(stats).total,
+    glory: stats.glory, faith: clamp(20+state.buildings.filter(b=>b.kind==='temple').reduce((n,b)=>n+b.level*5,0),0,100), senate: clamp(state.influence, 0, 100), flags: eventsOf(state).flags, score: eraScore(stats).total,
   }
 }
 /** ¿Ha terminado la partida? Victoria: ya se ha jugado el último año. Derrota: sin regiones ni población. */
@@ -222,7 +235,7 @@ export function gameEnded(state: State) {
   const last = state.journal.at(-1)
   if (!last) return false
   const facts = endFacts(state)
-  return earlyDefeat(facts) || (last.year >= rules.lastYear && endState({ ...facts, year: rules.lastYear }) !== 'playing')
+  return !!result(state) || earlyDefeat(facts) || (last.year >= rules.lastYear && endState({ ...facts, year: rules.lastYear }) !== 'playing')
 }
 
 // ── Registro de los sistemas ────────────────────────────────────────────────
@@ -245,7 +258,7 @@ registerSystem({
     const out = resolveWorldYear(ctx, worldOf(state), worldFacts(state, ctx.mods))
     const scouted = [...visibility(state)]
     const tired = wearinessOf(out.slice) >= expansionRules.weariness.senateAt
-    const rested = withSlice(state, WORLD, { ...restYear(out.slice), scouted, campaignNews: [] })
+    const rested = withSlice(payLevies(state,out.spawned.map(a=>a.faction)), WORLD, { ...restYear(standDown(worldOf(state),out.slice,start.year)), scouted, campaignNews: [] })
     const after = tired ? { ...rested, influence: Math.max(0, rested.influence - 1) } : rested
     return { state: out.slice.sacked !== undefined && worldOf(state).sacked === undefined ? sackLosses(after) : after, chronicle: [...(worldOf(state).campaignNews ?? []), ...auto.lines, ...out.chronicle], signals: out.signals }
   },
@@ -275,8 +288,8 @@ registerSystem({
       const w = wearinessOf(world)
       if (w >= expansionRules.weariness.warnAt && wearinessOf(worldOf(state)) < expansionRules.weariness.warnAt) lines.push({ text: wt.ai.weary(wearinessHappiness(w)), tone: 'bad' })
     }
-    if (outcome.kind === 'attack' && outcome.won) {
-      if (outcome.foreignArmy !== undefined) world = resolveBattle(world, outcome.foreignArmy, 'won')
+    if (outcome.kind === 'attack' && outcome.won && !outcome.landingFailed) {
+      if (outcome.foreignArmy !== undefined) world = resolveBattle(world, outcome.foreignArmy, 'won',state.year)
       // La plaza no pasa a Roma hasta que el jugador elige su destino (página 'settle'); si no decide, será provincia.
       world = queueSettlement(world, { region: outcome.region, year: state.year, via: outcome.settlement ? 'siege' : 'battle',
         ...(typeof outcome.force === 'string' ? { force: outcome.force } : {}) })
@@ -344,13 +357,16 @@ export function attackRequest(state: State, region: RegionId): BattleRequest | u
 export function campaignStrength(state: State, region: RegionId) {
   const world = worldOf(state)
   const { strengthScale, annualGrowth, growthCap } = worldRules.campaign
-  const years = Math.max(0, state.year - rules.firstYear)
+  const years = Math.max(0, state.year - rules.firstYear - Number(state.year>0))
   const growth = Math.min(growthCap, 1 + years * annualGrowth)
   const st = world.regions[region]
   const faction = st.owner === 'free' ? nominalFaction(region, state.year) : st.owner === 'rome' ? undefined : st.owner
   const resist = resistance(region, state.year, faction, heldRegions(world).length).total
   const support = adjacentSupport(state, region)
-  return Math.round((st.strength + support) * strengthScale * growth * resist +
+  const memory=counterPlan(state,faction)
+  const prepared=memory&&(region===memory.region||landLinks[region].includes(memory.region))
+  const mobilization=prepared?1+Math.min(.24,memory.wins*.06):1
+  return Math.round((st.strength + support) * mobilization * strengthScale * growth * resist * (1+Math.min(.48,Math.max(0,heldRegions(world).length-5)*.022)) +
     world.armies.filter(army => army.at === region && army.target === null).reduce((sum, army) => sum + army.strength, 0))
 }
 export function adjacentSupport(state: State, id: RegionId) {
@@ -495,7 +511,12 @@ export function mapData(state: State, selected?: RegionId | null): MapData {
     passage: regionIds.filter(passage),
     peopleOf: region => nominalFaction(region, state.year),
     tradePartners: factionIds.filter(faction => hasTradeRights(diplomacy, faction, state.year)),
-    provinces: Object.fromEntries(subjects?.cities.map(city => [city.region, { loyalty: city.loyalty, ...facts?.garrisons[city.region] }]) ?? []),
+    undo:previousOrders(state).map(o=>o.id),
+    provinces: Object.fromEntries(subjects?.cities.map(city => [city.region, {years:city.years,
+      people:townOf(city).population,
+      detail:balance(state,city.region)+(facts?'Próximo cierre · '+Object.entries(loyaltyChange(city,facts,subjects.cities.length>maxCities(facts.culture)).parts)
+      .filter(([,n])=>n).map(([k,n])=>loyaltyText[k as keyof typeof loyaltyText]+' '+(n>0?'+':'')+n.toFixed(1)).join(' · '):''),
+      loyalty: city.loyalty, ...facts?.garrisons[city.region] }]) ?? []),
     romanization: Object.fromEntries(subjects?.cities.map(city => [city.region, romanizationOf(city)]) ?? []),
     unrest: Object.fromEntries(subjects && facts ? subjects.cities.map(city => [city.region, revoltRisk(city, facts)]) : []),
     trade: trade?.routes,
@@ -674,19 +695,27 @@ registerPage({
   },
 })
 
+function threatArmy(state: State, value: string) {
+  const armies = worldOf(state).armies
+  return value ? armies.find(a => String(a.id) === value) : armies.find(a => a.siege > 0 && a.target === a.at)
+}
 registerPage({
   id: 'threat',
-  title: () => ui_.threat.title,
+  title: (state, value) => {
+    const army = threatArmy(state, value)
+    return army ? 'Defensa de ' + regionName(army.target ?? army.at) : ui_.threat.title
+  },
   prefixes: ['threat-'],
   render: (state, value, ui) => {
-    const world = worldOf(state)
-    const army = world.armies.find(a => String(a.id) === value) ?? world.armies.find(a => a.siege > 0 && a.target === a.at)
+    const army = threatArmy(state, value)
     if (!army) return `<p>${ui_.badRequest}</p>`
+    const target = regionName(army.target ?? army.at)
+    const siege = army.siege > 0 && army.at === army.target
     const [lo, hi] = strengthEstimate(army.strength, scoutingError(state))
     return `<article class="threat" data-army="${army.id}">
-      <p class="event-kicker">${ui_.threat.kicker} · ${regionName(army.at)}</p>
+      <p class="event-kicker">${siege ? ui_.threat.kicker : 'Objetivo'} · ${target}</p>
       <h3>${factions[army.faction].name}</h3>
-      <p>${ui_.threat.text(army.name ?? factions[army.faction].name, regionName(army.at), lo, hi, countUnits(enemyUnitsFor(army.strength, army.faction, ui.era, false)))}</p>
+      <p>${ui_.threat.text(army.name ?? factions[army.faction].name, target, lo, hi, countUnits(enemyUnitsFor(army.strength, army.faction, ui.era, false)), siege)}</p>
       <p class="threat-note">${ui_.threat.auto}</p>
       <div class="map-actions">${btn(ui_.threat.defend, 'threat-defend', String(army.id), 'primary')}${btn(ui_.threat.ignore, 'threat-ignore', String(army.id), 'quiet')}</div>
     </article>`
@@ -706,7 +735,7 @@ const artOf: Record<string, string> = {
   prodigy: 'omen', strike: 'secession',
 }
 const eventArtFor = (id: string, tag: string, year: number) => {
-  const illustration = painted(`events/${id}`, eventText[id].title)
+  const illustration = decisionArt(id, eventText[id].title) ?? painted(`events/${id}`, eventText[id].title)
   if (illustration) return illustration
   const kind = artOf[id] ?? [id, tag].find(k => resolveEventArt(k))
   return kind ? eventArt(kind) : eraBanner(eraIndex(year))
@@ -756,6 +785,15 @@ registerPage({
   title: () => wt.end.title,
   prefixes: ['ending-'],
   render: state => {
+    const conclusion=result(state),d=scenario(state)
+    if(conclusion&&(d||run(state).failed)){
+      const failed=conclusion==='Derrota'
+      return `<article class="ending"><h3>${conclusion} · ${d?.title??'Roma'}</h3>
+        <p>${t.monthless(state.year)} · ${endFacts(state).score.toLocaleString('de-DE')} puntos</p>
+        <p>${closingReason(state)}</p>
+        <p>Hitos cumplidos · ${run(state).success} · Legado de las crisis · ${run(state).legacy}</p>
+        ${achievement(state)}${btn('Legado de Roma','imp-history','','primary','laurel')}<div class="map-actions">${endButtons(failed)}${btn(ui_.ending.close,'ending-close','','quiet')}</div></article>`
+    }
     const e = epilogue(endFacts(state))
     const stats = eraStats(state)
     const score = eraScore(stats)
@@ -763,14 +801,14 @@ registerPage({
       .map(k => row(wt.end.breakdown[k], score[k].toLocaleString('es-ES'))).join('')
     return `<article class="ending ending-${e.state}">
       <div class="event-art" aria-hidden="true">${eraBanner(stats.era)}</div>
-      <p class="event-kicker">${ui_.ending.kicker} · ${e.state === 'victory' ? wt.end.victory : wt.end.defeat} · ${t.monthless(state.year)}</p>
-      <h3>${e.title}</h3>
+      <p class="event-kicker">${ui_.ending.kicker} · ${conclusion??(e.state === 'victory' ? wt.end.victory : wt.end.defeat)} · ${t.monthless(state.year)}</p>
+      <h3>${e.title}</h3><p>${legacyTarget(state).label}</p>
       ${e.paragraphs.map(p => `<p>${p}</p>`).join('')}
       <p class="ending-rank"><strong>${ui_.ending.rank}:</strong> ${wt.end.ranks[rankIndex(e.score)]}</p>
       <dl class="map-rows">${rows}</dl>
       ${e.state === 'victory' ? `<p class="threat-note">${ui_.ending.noMore}</p>` : ''}
       <p>Legados de Roma · ${strategyOf(state).milestones.length} / 4</p>
-      <div class="map-actions">${endButtons(e.state === 'defeat')}${btn(ui_.ending.close, 'ending-close', '', 'quiet')}</div>
+      ${achievement(state)}${btn('Legado de Roma','imp-history','','primary','laurel')}<div class="map-actions">${endButtons(e.state === 'defeat')}${btn(ui_.ending.close, 'ending-close', '', 'quiet')}</div>
     </article>`
   },
   click: (action, _value, state) => {

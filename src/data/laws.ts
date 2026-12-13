@@ -1,3 +1,4 @@
+import {citizenshipYear} from './chronology'
 // Leyes del Senado (§10.3). Años: fechas verificadas en DISSENY.md §20 (a. C. en negativo, sin año 0).
 // `lean` = inclinación de cada facción hacia la ley (−1…1); `sympathy` = cambio de simpatía si se aprueba.
 import type { Era, Mods } from '../game/contracts'
@@ -40,11 +41,11 @@ export const laws: Law[] = [
   { id: 'agraria', name: 'Ley agraria de los Gracos', era: 3, from: -133, cost: 25,
     text: 'Reparte tierra pública entre los ciudadanos pobres. Los grandes propietarios se oponen con dureza.',
     lean: { optimates: -0.9, populares: 0.9, caballeros: -0.3 }, sympathy: { populares: 20, optimates: -25 }, mods: { happiness: 6, growth: 0.05 } },
-  { id: 'italicos', name: 'Ciudadanía para los itálicos', era: 3, from: -88, uncertain: true, cost: 30,
+  { id: 'italicos', name: 'Ciudadanía para los itálicos', era: 3, from: citizenshipYear, uncertain: true, cost: 30,
     text: 'Al terminar la Guerra Social (91–88/87 a. C.) los aliados itálicos reciben la ciudadanía romana.',
     lean: { optimates: -0.3, populares: 0.4, caballeros: 0.5 }, sympathy: { optimates: -6, populares: 6, caballeros: 6 }, mods: { loyalty: 10, armySize: 0.1, taxes: 0.05 } },
-  { id: 'annona', name: 'Annona gratuita', era: 3, from: -58, uncertain: true, cost: 25,
-    text: 'Reparto gratuito de trigo a la plebe urbana: más felicidad, menos ingresos. [VALIDAR: fecha]',
+  { id: 'annona', name: 'Annona gratuita', era: 3, from: -58, cost: 25,
+    text: 'Reparto gratuito de trigo a la plebe urbana: más felicidad, menos ingresos.',
     lean: { optimates: -0.5, populares: 0.9, caballeros: -0.2, plebe: 0.9, senado: -0.2 }, sympathy: { populares: 15, caballeros: -8, plebe: 15 }, mods: { happiness: 8, taxes: -0.05 } },
   { id: 'antoniniana', name: 'Constitutio Antoniniana', era: 4, from: 212, cost: 25,
     text: 'El edicto de Caracalla (212) concede la ciudadanía a casi todos los habitantes libres del Imperio.',

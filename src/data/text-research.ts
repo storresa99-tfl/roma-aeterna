@@ -12,7 +12,7 @@ export const flatMods: readonly ModKey[] = ['ironIncome', 'happiness', 'builders
 
 export const modText: Record<ModKey, string> = {
   'production.wheat': 'Trigo', 'production.wood': 'Madera', 'production.stone': 'Piedra', 'production.iron': 'Hierro',
-  'production.coins': 'Denarios producidos', ironIncome: 'Hierro anual de la mina', wallDiscount: 'Descuento de murallas', aqueductDiscount: 'Descuento de acueductos', landTradeBonus: 'Rutas terrestres', taxes: 'Impuestos', happiness: 'Felicidad', growth: 'Crecimiento',
+  'production.coins': 'Denarios producidos', ironIncome: 'Hierro anual de la mina', wallDiscount: 'Descuento de murallas', aqueductDiscount: 'Descuento de acueductos', landTradeBonus: 'Rutas terrestres', corruptionCut: 'Reducción de corrupción', taxes: 'Impuestos', happiness: 'Felicidad', growth: 'Crecimiento',
   research: 'Investigación', builders: 'Constructores', buildTime: 'Tiempo de obra', storage: 'Almacén',
   culture: 'Cultura', influence: 'Influencia anual', loyalty: 'Lealtad', diplomacy: 'Diplomacia',
   'attack.infantry': 'Ataque de infantería', 'attack.cavalry': 'Ataque de caballería', 'attack.ranged': 'Ataque a distancia',
@@ -57,11 +57,11 @@ export const techText: Record<TechId, readonly [name: string, description: strin
   siegeEngines: ['Balistas y torres de asedio', 'Máquinas de torsión y torres móviles para rendir ciudades amuralladas.'],
   cretanArchers: ['Arqueros cretenses', 'Mercenarios famosos por su puntería, contratados para reforzar la distancia.'],
   numidianCavalry: ['Caballería númida', 'Jinetes aliados sin silla ni brida, muy veloces y hábiles para el hostigamiento.'],
-  marianReforms: ['Reformas de Mario', 'Ejército profesional abierto a los ciudadanos sin tierras, con la legión de cohortes y el águila como enseña.'],
+  marianReforms: ['Reformas de Mario', 'Reclutamiento de voluntarios sin tierras en un proceso gradual de profesionalización.'],
   cohorts: ['Cohortes', 'La cohorte sustituye al manípulo como unidad táctica y gana peso en el campo de batalla.'],
   gallicAuxiliaries: ['Auxiliares galos', 'Jinetes galos reclutados entre los pueblos sometidos, expertos en cargas y envolvimientos.'],
   sagittarii: ['Sagitarios', 'Arqueros auxiliares organizados en unidades permanentes.'],
-  scorpionOnager: ['Escorpión y onagro', 'Artillería de torsión de precisión y de gran alcance para campañas y asedios.'],
+  scorpionOnager: ['Escorpión y onagro', 'Simplificación de juego. Agrupa avances de épocas distintas.'],
   castraPermanentia: ['Castra permanentes', 'Campamentos estables de piedra, base de las legiones en las provincias.'],
   praetorians: ['Pretorianos', 'La guardia imperial, bien pagada y cercana al poder; protege al emperador, aunque puede intrigar.'],
   auxiliaryArchers: ['Arqueros auxiliares sirios', 'Arqueros compuestos de Oriente, integrados en las tropas auxiliares.'],

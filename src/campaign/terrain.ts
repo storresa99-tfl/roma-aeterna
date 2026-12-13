@@ -21,7 +21,8 @@ export async function geography() {
     fetch(base+'campaign/manifest.json').then(r=>r.json()).then(parseTiles).catch(()=>null),
   ])
   const c=document.createElement('canvas'),w=c.width=relief.naturalWidth,h=c.height=relief.naturalHeight
-  const ctx=c.getContext('2d')!
+  // La altura se calcula en CPU. Evitar el viaje de ida y vuelta a la GPU al leer la imagen.
+  const ctx=c.getContext('2d',{willReadFrequently:true})!
   ctx.drawImage(relief,0,0)
   const rgb=ctx.getImageData(0,0,w,h).data
   const heights=new Uint8Array(w*h)
@@ -82,13 +83,27 @@ function texture(img:HTMLImageElement){
 export function terrain(scene:T.Scene,geoData:Awaited<ReturnType<typeof geography>>,dark:boolean,rig:Survey,invalidate:()=>void){
   const {height,manifest}=geoData
   const canvas=document.createElement('canvas')
-  const density=3
+  const density=1.5
   canvas.width=1000*density;canvas.height=702*density
   const ctx=canvas.getContext('2d')!
   const veil=new T.CanvasTexture(canvas)
   veil.flipY=false
   const wash=texture(geoData.ink),heights=texture(geoData.relief)
   const clock={value:0},atlas={value:0},zoom={value:1}
+  const paper=document.createElement('canvas')
+  paper.width=paper.height=256
+  const p=paper.getContext('2d')!
+  p.fillStyle='#ddc292';p.fillRect(0,0,256,256)
+  for(let i=0;i<60;i++){
+    const x=(i*127.09)%256,y=(i*i*73.9)%256,r=14+i%39
+    for(const a of [x,x-256,x+256])for(const b of [y,y-256,y+256]){
+      if(a+r<0||b+r<0||a-r>256||b-r>256)continue
+      const g=p.createRadialGradient(a,b,0,a,b,r)
+      g.addColorStop(0,i%5?'#fff5d5ad':'#85532f68');g.addColorStop(1,'#eed4ac00')
+      p.fillStyle=g;p.fillRect(a-r,b-r,2*r,2*r)
+    }
+  }
+  const parchment=ctx.createPattern(paper,'repeat')!
   const land=new Path2D(geo.land)
   const shapes=new Map(regionIds.map(id=>[id,new Path2D(borders[id]?.d??'')]))
   let active:RegionId[]=[],key='',gone=false
@@ -101,7 +116,7 @@ export function terrain(scene:T.Scene,geoData:Awaited<ReturnType<typeof geograph
     ctx.save()
     ctx.clearRect(0,0,canvas.width,canvas.height)
     ctx.scale(density,density)
-    ctx.clip(land,'evenodd')
+    // Aplicar la costa una sola vez al final evita recortar cada trazo contra todo el continente.
     ctx.lineJoin='round'
     for(const id of active) {
       const known=!data.known||data.known.has(id),o=known?data.world.regions[id].owner:'free'
@@ -110,8 +125,7 @@ export function terrain(scene:T.Scene,geoData:Awaited<ReturnType<typeof geograph
       ctx.globalAlpha=!known?.85:relief?.065:shade?.52:o==='free'?.09:.27
       ctx.fill(path)
       if(!known){
-        ctx.save();ctx.clip(path);ctx.globalAlpha=.23;ctx.strokeStyle='#fff4ce';ctx.lineWidth=1.5
-        for(let i=-720;i<1000;i+=9){ctx.beginPath();ctx.moveTo(i,0);ctx.lineTo(i+702,702);ctx.stroke()}
+        ctx.save();ctx.globalAlpha=.97;ctx.fillStyle=parchment;ctx.fill(path)
         ctx.restore()
       }
     }
@@ -119,6 +133,9 @@ export function terrain(scene:T.Scene,geoData:Awaited<ReturnType<typeof geograph
       const o=data.known&&!data.known.has(id)?'free':data.world.regions[id].owner
       const path=shapes.get(id)!
       ctx.save();ctx.clip(path)
+      if(o==='rome'&&!relief){
+        ctx.strokeStyle='#9f2419';ctx.globalAlpha=.18;ctx.lineWidth=6;ctx.stroke(path)
+      }
       ctx.globalAlpha=.68;ctx.strokeStyle='#fff1ba';ctx.lineWidth=2.2;ctx.stroke(path)
       ctx.strokeStyle=ownerColor(o);ctx.lineWidth=1.37;ctx.globalAlpha=.96;ctx.stroke(path)
       ctx.restore()
@@ -129,6 +146,10 @@ export function terrain(scene:T.Scene,geoData:Awaited<ReturnType<typeof geograph
       ctx.globalAlpha=1;ctx.strokeStyle='#8c361a';ctx.lineWidth=1.5;ctx.stroke(path)
       ctx.strokeStyle='#ffe793';ctx.lineWidth=.76;ctx.stroke(path)
     }
+    ctx.globalCompositeOperation='destination-in'
+    ctx.globalAlpha=1
+    ctx.fillStyle='#fff'
+    ctx.fill(land,'evenodd')
     ctx.restore()
     veil.needsUpdate=true
   }
@@ -142,17 +163,13 @@ export function terrain(scene:T.Scene,geoData:Awaited<ReturnType<typeof geograph
     const mesh=new T.Mesh(new T.BufferGeometry(),mat)
     mesh.visible=false
     scene.add(mesh)
-    return {rect,mesh,n:0,stamp:0,loaded:false,loading:false}
+    return {rect,mesh,n:0,stamp:0,loaded:false,loading:false,failures:0,retry:0}
   })
   // Textura de detalle únicamente para teselas que intersectan el visor rotado.
+  const frustum=new T.Frustum(),matrix=new T.Matrix4(),bounds=new T.Box3()
   function visible(r:TileRect){
-    const c=rig.project({x:(r.x0+r.x1)/2,y:(r.y0+r.y1)/2},0)
-    const s=rig.pose.scale,a=(r.x1-r.x0)*s/2,b=(r.y1-r.y0)*s/2
-    const x=c.x-rig.w/2,y=(c.y-rig.h/2)/rig.up
-    const co=Math.abs(rig.cos),si=Math.abs(rig.sin)
-    const w=rig.w/2,h=rig.h/(2*rig.up)
-    return Math.abs(x)<=w+co*a+si*b && Math.abs(y)<=h+si*a+co*b &&
-      Math.abs(x*rig.cos+y*rig.sin)<=a+co*w+si*h && Math.abs(y*rig.cos-x*rig.sin)<=b+si*w+co*h
+    bounds.min.set(r.x0,0,r.y0);bounds.max.set(r.x1,16,r.y1)
+    return frustum.intersectsBox(bounds)
   }
   function geometry(r:TileRect,n:number){
     const g=new T.PlaneGeometry(1,1,n,n),pos=g.attributes.position
@@ -167,8 +184,9 @@ export function terrain(scene:T.Scene,geoData:Awaited<ReturnType<typeof geograph
   }
   let serial=0
   function render(time:number){
+    frustum.setFromProjectionMatrix(matrix.multiplyMatrices(rig.camera.projectionMatrix,rig.camera.matrixWorldInverse))
     serial++;clock.value=time;zoom.value=rig.pose.scale
-    const n=zoom.value<1.55?20:zoom.value<4?44:zoom.value<9?84:132
+    const n=serial===1?12:zoom.value<1.55?20:zoom.value<4?44:zoom.value<9?84:132
     for(const tile of tiles) {
       const {mesh,rect}=tile
       const show=mesh.visible=visible(rect)
@@ -179,16 +197,26 @@ export function terrain(scene:T.Scene,geoData:Awaited<ReturnType<typeof geograph
         mesh.geometry=geometry(rect,n)
         tile.n=n
       }
-      if(zoom.value>1.65 && manifest && !tile.loading && !tile.loaded){
+      if(serial>1 && zoom.value>1.65 && manifest && !tile.loading && !tile.loaded && !tile.retry && tile.failures<2){
         tile.loading=true
         void picture(base+'campaign/t'+rect.c+'-'+rect.r+'.'+manifest.ext).then(img=>{
           if(gone)return
-          tile.loaded=true;tile.loading=false
+          tile.loaded=true;tile.loading=false;tile.failures=0
           mesh.material.uniforms.detail.value=texture(img)
           mesh.material.uniforms.hi.value=1;invalidate()
-        }).catch(()=>{ /* conserva world.webp */ })
+        }).catch(()=>{
+          // Conservar la base y reintentar una sola vez si la tesela sigue a la vista.
+          tile.loading=false
+          if(!gone && ++tile.failures===1){
+            tile.retry=window.setTimeout(()=>{
+              tile.retry=0
+              if(!gone && tile.mesh.visible)invalidate()
+            },1500)
+          }
+        })
       }
     }
+    if(serial===1)requestAnimationFrame(()=>{if(!gone)invalidate()})
     const cached=tiles.filter(t=>t.loaded).sort((a,b)=>a.stamp-b.stamp)
     for(const tile of cached.slice(0,Math.max(0,cached.length-7))){
       if(tile.mesh.visible)continue
@@ -199,7 +227,8 @@ export function terrain(scene:T.Scene,geoData:Awaited<ReturnType<typeof geograph
   }
   return {pick,tint,render,destroy(){
     gone=true
-    for(const {mesh,loaded} of tiles){
+    for(const {mesh,loaded,retry} of tiles){
+      clearTimeout(retry)
       mesh.geometry.dispose()
       if(loaded)mesh.material.uniforms.detail.value.dispose()
       mesh.material.dispose()

@@ -50,7 +50,7 @@ const heroMoves: Record<string, GeneralMove> = {
   cesar: { id: 'cesar', label: 'César · Carga final', phase: 2, order: 'charge', cooldown: 5 },
 }
 export const generalMove = (id?: string) => id ? heroMoves[id] : undefined
-export type Round = { order: RoundOrder; response: Stance; value: number; loss: number; text: string; talent?: string }
+export type Round = { wing?:number; order: RoundOrder; response: Stance; value: number; loss: number; text: string; talent?: string }
 
 export type RoundProfile = { cavalry: number; infantry: number; reserve: number; defense: number; general: number }
 export function playRound(initial: Stance, at: number, order: RoundOrder, naval: boolean, terrain: Terrain, weather: Weather, talent?: GeneralMove, profile?: RoundProfile): Round {
@@ -91,5 +91,29 @@ export function roundModifiers(rounds: readonly Round[], naval: boolean, hasCava
   const force = rounds.reduce((factor, round) => factor * round.value, 1)
   const ownLoss = rounds.reduce((factor, round) => factor * round.loss, 1)
   const enemyLoss = last === 'charge' ? 1.1 : last === 'hold' || last === 'reserve' ? 0.88 : 1
-  return { tactic, force, ownLoss, enemyLoss, pursuit: !naval && (last === 'charge' || last === 'flank') }
+  const repeat=rounds.length===3&&rounds.every(r=>r.order===rounds[0].order)
+  return { tactic, force:force*(repeat?.82:1), ownLoss:ownLoss*(repeat?1.12:1), enemyLoss, pursuit: !naval && (last === 'charge' || last === 'flank') }
+}
+
+export const sectors=['Izquierda','Centro','Derecha']
+export function lineState(history:readonly Round[],initial:number,focus=1){
+ const clamp=(n:number)=>Math.max(0,Math.min(100,n))
+ const line=sectors.map((name,i)=>({name,morale:clamp(initial+(i===focus?6:-3)),fatigue:0}))
+ for(const r of history){
+   const wing=r.wing??1
+   line.forEach((unit,i)=>{
+     if(i!==wing){unit.fatigue=Math.max(0,unit.fatigue-9);return}
+     const fresh=r.order==='reserve'
+     unit.morale=clamp(unit.morale+(fresh?10:r.value>=1.1?5:r.value<1?-16:-6))
+     unit.fatigue=clamp(unit.fatigue+(fresh?-28:r.order==='hold'?12:27))
+   })
+ }
+ return line
+}
+export function commitWing(record:Round,history:readonly Round[],initial:number,wing:number,focus:number,depth=1){
+ const unit=lineState(history,initial,focus)[wing]
+ const posture=depth===0?(record.order==='hold'?.085:-.045):depth===2?(record.order==='charge'?.09:-.055):0
+ const strength=posture+(unit.morale-initial)*.002-unit.fatigue*.002+(wing===focus?.035:-.015)
+   +(record.order==='flank'&&wing!==1?.045:record.order==='hold'&&wing===1?.025:0)
+ return {...record,wing,value:record.value*(1+strength),loss:record.loss*(1-strength/2)*(depth===0?.955:depth===2?1.06:1),text:unit.name+' · '+record.text}
 }

@@ -65,7 +65,7 @@ export function senatePanel(s: SenateState, env: SenateEnv): string {
       ${meter(100 * missionProgress(m.goal, env.facts), false, T.progress)}
       <p class="muted">${T.reward}: +${num(def.reward.influence)} influencia · +${num(def.reward.glory)} gloria · +${num(def.reward.coins)} denarios. ${T.penalty}: −${num(def.penalty.influence)} influencia.</p></article>`
     : `<p class="muted">${T.noMission}</p>`
-  const open = laws.filter(l => l.from <= env.year && lawStatus(s, l.id, env.year) !== 'enacted')
+  const open = laws.filter(l => l.from <= env.year && lawStatus(s, l.id, env.year) !== 'enacted' && lawStatus(s,l.id,env.year)!=='expired')
   const done = s.laws.map(l => laws.find(x => x.id === l.id)!.name)
   const live = s.rivals.filter(r => r.status !== 'gone').map(r => rivalCard(s, r.id, env)).join('')
   const head = `<header class="panel-head"><h2>${T.title} · ${rulerTitles[env.era].title}</h2>

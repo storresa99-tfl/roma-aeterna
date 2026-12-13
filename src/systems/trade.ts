@@ -1,3 +1,4 @@
+import {isCaptive} from '../game/imperium'
 // Integración de los sistemas «trade» (comercio, annona, collegia, moneda) y «subjects» (ciudades sometidas y cultura).
 // Construye los hechos (TradeFacts / SubjectsFacts) a partir del estado completo y conecta las páginas «trade» y «provinces».
 // El mundo (slice `world`) manda sobre QUIÉN posee una región; este sistema guarda el detalle de cada ciudad (lealtad, tributo, gobernador).
@@ -13,6 +14,9 @@ import { isUnit } from '../data/units'
 import { addRecruits, countUnits, type ArmyState } from '../game/army'
 import { forumLevel, storageCaps } from '../game/city'
 import { gateText } from '../data/text-buildings'
+import { hqEntry } from '../game/headquarters'
+import { buildingText, errors } from '../data/text'
+import { reqMissing } from '../ui/headquarters'
 import { buildNotice } from '../ui/building-gate'
 import { factionIds, regionIds, sumMods, type RegionId } from '../game/contracts'
 import { isFrozen } from '../game/currency'
@@ -173,7 +177,7 @@ export function subjectFacts(state: State, slice: SubjectsSlice): SubjectsFacts 
   const world = worldOf(state)
   const army = armyOf(state)
   const facts: SubjectsFacts = {
-    culture: slice.culture, regions: {}, garrisons: {}, governors: governorsOf(state), unrest: {}, local: {}, integration: {}, citizenship: citizenship(state),
+    mandate:(state.systems.timeline as {votes?:number}|undefined)?.votes===2?3:0, culture: slice.culture, regions: {}, garrisons: {}, governors: governorsOf(state), unrest: {}, local: {}, integration: {}, citizenship: citizenship(state),
   }
   const homePool = army ? Math.floor(countUnits(army.garrison) * subjectRules.homeShare) : 0
   for (const city of slice.cities) {
@@ -447,6 +451,20 @@ function tradeAct(action: string, value: string, state: State, ui: UiContext): P
   }
 }
 
+function tradeGate(state: State, kind: 'market' | 'port') {
+  const entry = hqEntry(state, kind)
+  const name = buildingText[kind][0]
+  const message = kind === 'market' ? gateText.noMarket : gateText.noPort
+  if (entry.status === 'ready') return buildNotice(kind, message, 'Construir el ' + name)
+  if (entry.work) return `<p class="notice">${name} en construcción.</p>`
+  const missing = entry.reqs.filter(r => !r.met)
+  const reason = missing.length ? 'Falta ' + missing.map(reqMissing).join(' · ') + '.' : entry.error ? errors[entry.error] : ''
+  const choices = kind === 'market' ? ['house', 'farm', 'forum', 'quarry', 'sawmill'] as const : ['forum', 'house', 'farm', 'quarry', 'sawmill'] as const
+  const available = choices.map(k => hqEntry(state, k)).find(e => e.status === 'ready')
+  return available ? buildNotice(available.kind, message + ' ' + reason, 'Obra disponible · ' + buildingText[available.kind][0])
+    : buildNotice(kind, message + ' ' + reason, 'Ver requisitos del ' + name)
+}
+
 registerPage({
   id: 'trade',
   title: () => tt.trade,
@@ -462,8 +480,8 @@ registerPage({
         if (to) mem.draft = { ...(mem.draft ?? initialDraft()), kind: 'land', to }
       }
     }
-    return `${marketLevel(state) < 1 ? buildNotice('market', gateText.noMarket, 'Construir el Mercado')
-    : portLevel(state) < 1 ? buildNotice('port', gateText.noPort, 'Construir el Puerto') : ''}${tradePanel(tradeView(state, ui))}`
+    return `${marketLevel(state) < 1 ? tradeGate(state, 'market')
+    : portLevel(state) < 1 ? tradeGate(state, 'port') : ''}${tradePanel(tradeView(state, ui))}`
   },
   click: (action, value, state, ui) => tradeAct(action, value, state, ui),
   change: (action, node, state, ui) =>
@@ -477,7 +495,7 @@ function subjectsView(state: State): SubjectsView {
     facts: subjectFacts(state, slice),
     mods: globalMods(state),
     wallet: { coins: state.stock.coins, people: state.people },
-    heroes: heroesOf(state)?.recruited.filter(r => r.role !== 'general' && heroById[r.id]).map(r => ({ id: r.id, name: heroById[r.id].name })),
+    heroes: heroesOf(state)?.recruited.filter(r => r.role !== 'general' && !isCaptive(state,r.id) && heroById[r.id]).map(r => ({ id: r.id, name: heroById[r.id].name })),
   }
 }
 
@@ -491,6 +509,7 @@ function linkGovernor(state: State, region: RegionId, previous: string | undefin
 }
 
 function subjectAct(action: string, value: string, state: State): PageResult {
+  if(action==='subject-governor'&&isCaptive(state,value.split('/')[1]))return {toast:{message:'Rescata al cautivo en el Consejo.',kind:'error'}}
   const view = subjectsView(state)
   const r = handleSubjectAction(view, action, value)
   if (r.error) return { toast: { message: r.error, kind: 'error' } }

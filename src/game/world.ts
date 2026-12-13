@@ -53,6 +53,8 @@ export type WorldState = {
 }
 /** Lo que el motor aporta a la IA (los sistemas dueños de esos datos están fuera de este módulo). */
 export type WorldFacts = {
+  levy?:Partial<Record<FactionId,number>>
+  levyCost?:number
   /** Fuerza total del ejército del jugador, en las mismas unidades que la fuerza de las regiones. */
   armyPower: number
   /** Actitud hacia ti de cada potencia: −100 hostil … +100 aliada. Por omisión 0. */
@@ -67,6 +69,11 @@ export type WorldFacts = {
   difficulty?: 0 | 1 | 2 | 3
   civilWar?: boolean
   coordination?: Set<FactionId>
+  league?: Set<FactionId>
+  fronts?: number
+  mobilized?: number
+  pressure?:number
+  exposed?: RegionId[]
   /** Exploración propia (mod `scouting`): fija el margen de la fuerza estimada que cuentan las noticias. */
   scouting?: number
 }
@@ -96,7 +103,7 @@ export const worldRules = {
   warnEvery: 10,
   warnAttitude: 30,
   estimateError: 0.3,
-  difficulty: [{ chance: 0.7, strength: 0.8 }, { chance: 1, strength: 1 }, { chance: 1.4, strength: 1.25 }, { chance: 1.66, strength: 1.42 }],
+  difficulty: [{ chance: 0.7, strength: 0.8 }, { chance: 1, strength: 1 }, { chance: 1.4, strength: 1.25 }, { chance: 1.78, strength: 1.52 }],
   terrain: { city: 1.25, mountain: 1.2, hills: 1.1, river: 1.1, forest: 1.05, coast: 1, plain: 1, desert: 1 },
 } as const
 const clamp = (n: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, n))
@@ -210,6 +217,7 @@ export function resolveBattle(world: WorldState, armyId: number, result: 'won' |
   if (!army) return world
   const next = structuredClone(world)
   next.armies = next.armies.filter(a => a.id !== armyId)
+  if(year!==undefined&&!army.event)next.truce={...next.truce,[army.faction]:Math.max(next.truce?.[army.faction]??-Infinity,ord(year)+15)}
   if (result === 'lost' && army.target && army.at === army.target) {
     if (army.at === 'roma' && year !== undefined && canSack(year, next.sacked !== undefined)) next.sacked = year
     else takeRegion(next, army)
@@ -269,7 +277,7 @@ export function resolveWorldYear(ctx: YearContext, previous: WorldState, facts: 
     if (st.owner === 'rome') continue
     const was = ownerAt(id, before)
     const now = ownerAt(id, year)
-    if (was !== now && (st.owner === was || st.owner === 'free')) st.owner = validOwner(now, year)
+    if (!(ctx.state?.systems?.universalis as {mode?:number}|undefined)?.mode && was !== now && (st.owner === was || st.owner === 'free')) st.owner = validOwner(now, year)
     if (st.owner !== 'free' && st.owner !== 'rome' && !isActive(st.owner, year)) st.owner = 'free'
   }
   world.armies = world.armies.filter(a => a.event || isActive(a.faction, year))
@@ -284,6 +292,10 @@ export function resolveWorldYear(ctx: YearContext, previous: WorldState, facts: 
 
   // 3. Mueven los ejércitos y se resuelven los asedios que nadie ha atendido.
   for (const a of [...world.armies]) {
+    if(a.event&&hasTruce(a.faction)&&a.siege===0&&a.path.length&&ord(year)%3===0){
+      chronicle.push({text:'El tratado retrasa un año el avance de '+name(a.faction)+'.',tone:'good'})
+      continue
+    }
     if (!a.event && hasTruce(a.faction)) {
       world.armies = world.armies.filter(x => x.id !== a.id)
       chronicle.push({ text: wt.ai.withdrawTruce(name(a.faction)), tone: 'good' })
@@ -343,10 +355,11 @@ export function resolveWorldYear(ctx: YearContext, previous: WorldState, facts: 
   for (const f of factionList) {
     if (spawned.length >= rules.maxSpawnsPerYear) break
     if (!held.length || !isActive(f.id, year) || world.armies.some(a => a.faction === f.id && !a.event)) continue
-    if (hasTruce(f.id)) continue
+    if (hasTruce(f.id) || (facts.levy?.[f.id]??Infinity)<(facts.levyCost??0)) continue
     const attitude = facts.attitude[f.id] ?? 0
     if (attitude >= rules.friendly) continue
-    const power = factionStrength(f.id, year)
+    const coalition = facts.league?.has(f.id)
+    const power = factionStrength(f.id, year) * (coalition ? 1.12 : 1)
     const powerPoints = power * campaignUnit(year)
     const expected = Math.max(1, powerPoints * (rules.army.min + rules.army.spread / 2) * diff(facts).strength)
     const origins = regionIds.filter(id => world.regions[id].owner !== 'rome' && (world.regions[id].owner === f.id || (f.nomad && f.home.includes(id))))
@@ -360,7 +373,7 @@ export function resolveWorldYear(ctx: YearContext, previous: WorldState, facts: 
         const path = route(origin, target, f.navy)
         if (!path || path.length > (f.navy ? rules.reach.sea : rules.reach.land)) continue
         const coordinated = facts.coordination?.has(f.id) && world.armies.some(a => a.target === target)
-        const score = path.length + defenseRatio * (0.45 + (facts.difficulty ?? 1) * 0.4) - (coordinated ? 1.3 : 0)
+        const score = path.length + defenseRatio * (0.45 + (facts.difficulty ?? 1) * 0.4) - (coordinated ? 1.3 : 0) - (facts.exposed?.includes(target) && (coalition || (facts.fronts ?? 0) > 1) ? 1.2 : 0)
         if (!best || score < best.score) best = { origin, target, score }
       }
     }
@@ -369,12 +382,20 @@ export function resolveWorldYear(ctx: YearContext, previous: WorldState, facts: 
     let chance = rules.base[f.tendency] + rules.hostility * Math.max(0, -attitude) / 100
     chance = relative < 0.6 ? chance + rules.weakBonus : relative > 2.5 ? chance * rules.deterrence : chance
     if (facts.civilWar) chance += 0.08
+    if (coalition) chance += 0.016 * Math.min(3, 1 + (facts.fronts ?? 0))
     if (facts.coordination?.has(f.id)) chance += 0.035
     chance = clamp(chance * diff(facts).chance * (1 - clamp(ctx.mods.diplomacy ?? 0, 0, 0.8)), 0, rules.maxChance)
     if (roll() >= chance) continue
     const strength = power * (rules.army.min + rules.army.spread * roll()) * diff(facts).strength
     if (strength * campaignUnit(year) < localDefense(best.target) * 0.5) continue
     const army = newArmy(world, f.id, strength, best.origin, year, best.target, false)
+    if(held.length>5){
+      // A succession of victories gives opponents a reason to commit reserves.
+      // Losses, peace, civil war and the introductory difficulty all provide relief.
+      const resolve=facts.difficulty===0?0:(facts.mobilized??0)
+      const muster=Math.min(army.strength*(2.1+resolve*1.15),facts.armyPower*(.26+roll()*.35+resolve*.27))
+      army.strength=Math.round(Math.max(army.strength,muster*(.84+.16*(facts.pressure??1))))
+    }
     spawned.push(army)
     raise('hostileArmy')
     chronicle.push({ text: wt.ai.depart(f.name, regions[best.target].name, ...strengthEstimate(army.strength, estimateErrorFor(facts.scouting))), tone: 'bad' })

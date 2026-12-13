@@ -83,8 +83,8 @@ describe('puerta de ataque a pueblos con tratos', () => {
     expect(rel.treaties).toEqual([])
   })
 
-  it('en la Monarquía, sin pactos, no hay aviso (no hay Senado que vote)', () => {
-    expect(attackGate(at(-700), 'latium')).toBeUndefined()
+  it('en la Monarquía sin pactos también hay que confirmar la pérdida de Fides', () => {
+    expect(attackGate(at(-700), 'latium')).toMatchObject({broken:[],denied:false,fides:8,mandate:{influence:0}})
   })
 })
 

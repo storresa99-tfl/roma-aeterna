@@ -6,7 +6,7 @@ import { stopText } from '../data/text'
 import { duration, fits, GameError, nextSlot, plotOf, storageCaps } from './city'
 import { mergeCopies } from './single-building'
 import type { Slot, State } from './types'
-import { initSystems, validateSystems } from '../systems/registry'
+import { registeredSystems, initSystems, validateSystems } from '../systems/registry'
 
 const version = 5
 const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
@@ -92,10 +92,23 @@ function reseat(s: Record<string, unknown>) {
 }
 export function decode(text: string): State {
   let save: unknown
-  try { save = JSON.parse(text) } catch { throw new GameError('invalidSave') }
+  if(text.length>12_000_000)throw new GameError('invalidSave')
+  try { save = JSON.parse(text.replace(/^\uFEFF/,'')) } catch { throw new GameError('invalidSave') }
   if (!object(save) || !int(save.version, 1) || !object(save.state)) throw new GameError('invalidSave')
   if (save.version > version) throw new GameError('newerSave')
+  const check=(v:unknown,depth:number):void=>{
+    if(depth>40)throw new GameError('invalidSave')
+    if(!v||typeof v!=='object')return
+    for(const [key,value] of Object.entries(v)){
+      if(key==='__proto__'||key==='constructor'||key==='prototype'||(key==='name'&&(typeof value!=='string'||value.length>150||/[<>"]/.test(value)||Array.from(value).some(c=>c.charCodeAt(0)<32))))throw new GameError('invalidSave')
+      check(value,depth+1)
+    }
+  }
+  check(save,0)
   const s = save.state
+  if(save.version===5)for(const k of ['world','army','heroes']){
+    if(registeredSystems().some(sys=>sys.key===k)&&(!object(s.systems)||!object(s.systems[k])))throw new GameError('invalidSave')
+  }
   if (save.version === 1) {
     s.fastLimit ??= rules.fastYears
     s.garrison ??= 0
@@ -107,7 +120,7 @@ export function decode(text: string): State {
   if (save.version < 4) reseat(s)
   else if (save.version < 5) toWorld(s)
   if (!year(s.year) || !int(s.seed, 0, 0xffffffff) || !stock(s.stock) ||
-    !['people', 'warriors', 'cavalry', 'garrison', 'influence', 'glory'].every(k => int(s[k])) || !object(s.systems) ||
+    !['people', 'warriors', 'cavalry', 'garrison', 'influence', 'glory'].every(k => int(s[k],0,100_000_000)) || !object(s.systems) ||
     !flag(s.foodDeficit) || !flag(s.revolt) || !int(s.tax, 0, taxBands.length - 1) ||
     !int(s.fastLimit, 1, rules.fastYears) || !int(s.nextId, 1) || !object(s.relief) ||
     !int(s.relief.value, -rules.repressionPenalty, rules.reliefBonus) || !int(s.relief.years, 0, rules.reliefYears) ||
@@ -127,7 +140,7 @@ export function decode(text: string): State {
     !state.works.every(w => {
       if (!object(w)) return false
       const building = state.buildings.find(b => b.id === w.building)
-      return (w.waiting === undefined || flag(w.waiting)) && (w.paid === undefined || stock(w.paid)) && building && w.target === building.level + 1 && int(w.target, 1, rules.buildingLevelLimit) &&
+      return (w.ordered===undefined||year(w.ordered)) && (w.waiting === undefined || flag(w.waiting)) && (w.paid === undefined || stock(w.paid)) && building && w.target === building.level + 1 && int(w.target, 1, rules.buildingLevelLimit) &&
         int(w.years, 1, duration(building.kind, w.target))
     }) ||
     state.works.filter(w => w.waiting).length > rules.workQueueLimit ||
@@ -136,12 +149,25 @@ export function decode(text: string): State {
   // Las primeras pruebas v5 del Consejo no guardaban los repartos ni las entregas.
   const strategy = state.systems.strategy
   if (object(strategy)) state.systems.strategy = { reserve: 0, saveGrain: true, delivered: [], ...strategy }
+  const senate=state.systems.senate
+  if(object(senate)){
+    if(senate.vetoUntil==null)senate.vetoUntil=rules.firstYear-1
+    for(const k of ['nextMission','vetoUntil'])if(senate[k]===0)senate[k]=1
+    if(object(senate.mission)&&senate.mission.deadline===0)senate.mission.deadline=1
+    if(Array.isArray(senate.threats))for(const t of senate.threats)if(object(t)&&t.deadline===0)t.deadline=1
+  }
+  // JSON serializa -Infinity como null. Conserva el null de las partidas antiguas.
+  const diplomacy=state.systems.diplomacy
+  if(object(diplomacy)&&object(diplomacy.relations))for(const r of Object.values(diplomacy.relations)){
+    if(object(r)&&r.lastEmbassy==null)r.lastEmbassy=null
+  }
+
   const full = initSystems(state)
   if (!validateSystems(full)) throw new GameError('invalidSave')
   // Un solo edificio por tipo: las copias de partidas anteriores se funden en una (equivalente en capacidad).
   mergeCopies(full)
   const research = full.systems.research
-  if (object(research) && Array.isArray(research.queue) && research.queue.length &&
+  if ((save.version<5 || (full.year===rules.firstYear&&!full.journal.length)) && object(research) && Array.isArray(research.queue) && research.queue.length &&
     !full.buildings.some(b => b.kind === 'academy' && b.level > 0)) {
     const unfinished = full.buildings.find(b => b.kind === 'academy')
     if (unfinished) {
@@ -159,11 +185,12 @@ const storeName = 'partidas'
 const namespace = 'roma-aeterna'
 const key = (slot: Slot) => `${namespace}:partida:${slot}`
 type Database = Pick<IDBDatabase, 'transaction'>
-export type StorageStatus = 'saved' | 'fallback' | 'memory'
+export type StorageStatus = 'conflict' | 'saved' | 'fallback' | 'memory'
 
 export class Saves {
   private db?: Promise<Database | undefined>
   private readonly statusBySlot = new Map<Slot, StorageStatus>()
+  private readonly baseline=new Map<Slot,string>()
   private readonly cache = new Map<Slot, string>()
   private readonly pending = new Map<Slot, Promise<StorageStatus>>()
 
@@ -201,47 +228,75 @@ export class Saves {
   }
 
   async read(slot: Slot): Promise<State | undefined> {
+    const text = await this.readText(slot)
+    return text === undefined ? undefined : decode(text)
+  }
+
+  /** Devuelve el original sin migrarlo. Permite recuperar incluso partidas de una versión posterior. */
+  async readText(slot: Slot): Promise<string | undefined> {
     await this.pending.get(slot)
     const cached = this.cache.get(slot)
-    if (cached) return decode(cached)
-    // Keep a fallback marker only when the most recent write could not reach IndexedDB.
+    if (cached !== undefined) return cached
     const fallback = this.localValue(key(slot))
+    if (fallback !== undefined) {this.baseline.set(slot,fallback);return fallback}
     const db = await this.database()
-    if (fallback) return decode(fallback)
     if (!db) return
-    const text = await new Promise<string | undefined>(resolve => {
-      try {
-        const query = db.transaction(storeName).objectStore(storeName).get(slot)
-        query.onsuccess = () => resolve(typeof query.result === 'string' ? query.result : undefined)
-        query.onerror = () => resolve(undefined)
-      } catch { resolve(undefined) }
+    return new Promise<string | undefined>((resolve, reject) => {
+      const query = db.transaction(storeName).objectStore(storeName).get(slot)
+      query.onsuccess = () => {
+        if (typeof query.result === 'string' || query.result === undefined) {if(query.result!==undefined)this.baseline.set(slot,query.result);resolve(query.result)}
+        else reject(new GameError('invalidSave'))
+      }
+      query.onerror = () => reject(query.error)
     })
-    if (text) return decode(text)
   }
 
   write(slot: Slot, state: State): Promise<StorageStatus> {
     const text = encode(state)
     this.cache.set(slot, text)
     const task = (this.pending.get(slot) ?? Promise.resolve()).then(async (): Promise<StorageStatus> => {
-      const db = await this.database()
-      if (db && await new Promise<boolean>(resolve => {
-        try {
-          const transaction = db.transaction(storeName, 'readwrite')
-          transaction.oncomplete = () => resolve(true)
-          transaction.onabort = transaction.onerror = () => resolve(false)
-          transaction.objectStore(storeName).put(text, slot)
-        } catch { resolve(false) }
-      })) {
-        try { localStorage.removeItem(key(slot)) } catch { /* Local storage may be unavailable. */ }
-        return 'saved'
+      const commit=async():Promise<StorageStatus>=>{
+        const expected=this.baseline.get(slot)
+        const local=this.localValue(key(slot))
+        if(local!==undefined&&local!==expected)return 'conflict'
+        const db=await this.database()
+        if(db){
+          const status=await new Promise<StorageStatus>(resolve=>{
+            try{
+              const tx=db.transaction(storeName,'readwrite')
+              const store=tx.objectStore(storeName)
+              let conflict=false
+              tx.oncomplete=()=>resolve(conflict?'conflict':'saved')
+              tx.onabort=()=>resolve('memory')
+              const read=store.get(slot)
+              read.onsuccess=()=>{
+                if((this.localValue(key(slot))??read.result)!==expected){conflict=true;return}
+                store.put(text,slot)
+              }
+            }catch{resolve('memory')}
+          })
+          if(status==='conflict')return status
+          if(status==='saved'){
+            try{localStorage.removeItem(key(slot))}catch{/* optional */}
+            return status
+          }
+          // Never shadow a persistent version after an unsuccessful transaction.
+          if(local===undefined)return 'memory'
+        }
+        try{
+          if(this.localValue(key(slot))!==expected)return 'conflict'
+          localStorage.setItem(key(slot),text)
+          return 'fallback'
+        }catch{return 'memory'}
       }
-      try {
-        localStorage.setItem(key(slot), text)
-        return 'fallback'
-      } catch { return 'memory' }
+      try{
+        return typeof navigator!=='undefined'&&navigator.locks?
+          await navigator.locks.request(key(slot),commit):await commit()
+      }catch{return 'memory'}
     })
-    const tracked = task.then(status => {
-      this.statusBySlot.set(slot, status)
+    const tracked=task.then(status=>{
+      if(status==='saved'||status==='fallback')this.baseline.set(slot,text)
+      this.statusBySlot.set(slot,status)
       return status
     })
     this.pending.set(slot, tracked)

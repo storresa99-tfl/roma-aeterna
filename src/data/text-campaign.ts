@@ -152,7 +152,7 @@ export const chainText: Record<string, { name: string; era: string; steps: Recor
       },
       debasement: {
         kicker: '249 d. C.', title: 'La moneda se devalúa',
-        text: 'Las guerras cuestan más de lo que Roma recauda. La plata de los denarios escasea y las arcas se vacían.',
+        text: 'En el siglo III, las emisiones de antoninianos contienen cada vez menos plata. El ejército necesita cobrar.',
         options: {
           debase: ['Rebajar la plata', 'Dinero ahora, precios altos después.'],
           honest: ['Mantener la ley de la moneda', 'La confianza se conserva a costa del tesoro.'],
@@ -180,8 +180,8 @@ export const chainText: Record<string, { name: string; era: string; steps: Recor
         },
       },
       provinces: {
-        kicker: '297 d. C.', title: 'Reforma de las provincias',
-        text: 'Las provincias son demasiado grandes y los gobernadores demasiado poderosos. Hay que dividirlas y medir bien lo que se cobra.',
+        kicker: '297 d. C.', title: 'El censo y los tributos',
+        text: 'En Egipto se ha anunciado un nuevo sistema de tributación. ¿Cómo organizarás la recaudación en tus provincias?',
         options: {
           census: ['Un censo y nuevos tributos', 'Más ingresos y más descontento.'],
           'local-rule': ['Confiar en las élites locales', 'Más lealtad, menos recaudación.'],

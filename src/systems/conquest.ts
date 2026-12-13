@@ -200,6 +200,7 @@ const garrisonBlock = (state: State, region: RegionId) => {
   const g = garrisonOf(state, region)
   const slice = army(state)
   const local = largestAt(slice, region)
+  const stationed = slice.armies.filter(f => f.location === region).reduce((n, f) => n + countUnits(f.units), 0)
   const cap = maxSize('army', undefined, globalMods(state))
   const presets = [...new Set([Math.max(1, g.missing), Math.max(1, g.missing) * 2, 50])].filter(n => n <= cap)
   const leaveMax = local ? countUnits(local.units) - 1 : 0
@@ -211,6 +212,7 @@ const garrisonBlock = (state: State, region: RegionId) => {
   return `<h4>${cu.garrisonTitle}</h4>
     ${breakdown([line(cu.garrisonTitle, `<span class="${g.missing > 0 ? 'loss' : ''}">${cu.garrisonStatus(g.present, g.required)}</span>`)])}
     <p class="${g.missing > 0 ? 'blocked' : 'notice'}">${g.missing > 0 ? cu.garrisonShort(regionName(region), g.missing) : cu.garrisonOk}</p>
+    <p class="hint">En la plaza: ${stationed}. Apoyo de otras regiones, Roma y la milicia local: ${Math.max(0, g.present - stationed)}. Separar un destacamento no cambia el total hasta que se marche el resto del ejército.</p>
     <div class="settle-buttons">${buttons}</div>`
 }
 const choiceCard = (state: State, region: RegionId, choice: SettlementChoice) => {
@@ -298,9 +300,11 @@ registerPage({
 })
 
 /** ¿Se puede abrir otra ofensiva este año? (estación de campaña). Devuelve el aviso si no. */
+import {run as campaignRun} from "../game/timeline"
 export function seasonBlock(state: State): string | undefined {
-  const world = worldOf(state)
-  return offensivesLeft(world, state.year, eraIndex(state.year)) > 0 ? undefined : cu.pace.season(seasonLimit(eraIndex(state.year)))
+  const until=campaignRun(state).busyUntil
+  if(until && state.year<until)return "Reorganización tras la campaña. Próxima ofensiva en "+Math.abs(until)+(until<0?" a. C.":" d. C.")
+  return offensivesLeft(worldOf(state), state.year, eraIndex(state.year)) > 0 ? undefined : cu.pace.season(seasonLimit(eraIndex(state.year)))
 }
 /** Avisos de ritmo para la hoja de ataque: estación, cansancio de guerra y resistencia. */
 export function paceNotes(state: State, request: BattleRequest): string {

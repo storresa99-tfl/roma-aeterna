@@ -19,7 +19,7 @@ function entry(id: string, era: Era, tag: string, title: string, text: string, o
 const timed = (mods: NonNullable<Effects['mods']>[number]['mods'], years: number): Effects => ({ mods: [{ mods, years }] })
 const then = (id: string, years: number) => ({ id, years })
 
-// Fechas y atribuciones de los sucesos históricos [VALIDAR]. El resto son situaciones ficticias, fechadas por la partida.
+// Fuentes y ventanas de juego en docs/REVISIO-HISTORICA-REFINAR.md. El resto son situaciones ficticias, fechadas por la partida.
 export const nightEntries: readonly Entry[] = [
   entry('potters-kiln', 0, 'work', 'El horno de los alfareros', 'Los alfareros quieren cocer en común lejos de las viviendas.', [
     ['fund', 'Levantar un horno', 'Una inversión reduce el mantenimiento de los talleres.', { stock: { wood: -18, coins: -12 }, ...timed({ upkeep: -0.07 }, 6) }, then('potters-water', 3)],
@@ -37,7 +37,7 @@ export const nightEntries: readonly Entry[] = [
     ['ritual', 'Celebrar un rito público', 'El gasto calma a los vecinos.', { stock: { coins: -12 }, happiness: 3 }],
     ['work', 'Revisar braseros y hogares', 'Cede madera, reduce costes por daños.', { stock: { wood: -10 }, ...timed({ upkeep: -0.05 }, 4) }],
   ]),
-  entry('ancient-shrine', 0, 'religion', 'El recinto del Capitolio', 'Al final de la Monarquía, los sacerdotes reclaman una ofrenda para el santuario.', [
+  entry('ancient-shrine', 0, 'religion', 'El recinto del Capitolio', 'En la Roma del siglo VI a. C. se levanta el templo de Júpiter. En esta escena, los sacerdotes piden una ofrenda.', [
     ['offer', 'Costear la ofrenda', 'La ceremonia gana el favor del pueblo.', { stock: { stone: -14, coins: -18 }, happiness: 5 }],
     ['defer', 'Posponer la ceremonia', 'Se conserva la reserva, con una pérdida de influencia.', { influence: -1 }],
   ], -520),
@@ -124,7 +124,7 @@ export const nightEntries: readonly Entry[] = [
   ], 6),
   entry('baths-roof', 4, 'work', 'El tejado de las termas', 'Las vigas de una sala pública empiezan a ceder.', [
     ['restore', 'Cambiar las vigas', 'El mantenimiento de las termas mejora durante varios años.', { stock: { wood: -31, iron: -19 }, ...timed({ upkeep: -0.07, happiness: 2 }, 9) }],
-    ['close', 'Cerrar la sala', 'Cae la felicidad mientras está cerrada.', { ...timed({ happiness: -3 }, 6) }],
+    ['close', 'Cerrar la sala', 'Se recupera madera, pero cae la felicidad mientras está cerrada.', { stock:{wood:8}, ...timed({ happiness: -3 }, 6) }],
   ]),
   entry('night-watch', 4, 'health', 'Ronda nocturna en el barrio alto', 'Dos incendios en pocas semanas cuestionan la vigilancia de los barrios.', [
     ['equip', 'Equipar a los vigiles', 'La inversión reduce costes de vigilancia y daños.', { stock: { wood: -26, coins: -36 }, ...timed({ upkeep: -0.06 }, 10) }],
@@ -166,7 +166,7 @@ export const nightEntries: readonly Entry[] = [
     ['accord', 'Firmar el pacto', 'Las patrullas mejoran la defensa y la lealtad.', { influence: -3, ...timed({ loyalty: 3, defense: 0.07 }, 12) }],
     ['refuse', 'Revocar el permiso', 'Algunas familias abandonan la región.', { people: -0.02, happiness: -4 }],
   ], 'followup'),
-  entry('frontier-roll', 6, 'reform', 'Tropas de frontera y de campaña', 'Los mandos proponen separar a los soldados de frontera de la fuerza móvil.', [
+  entry('frontier-roll', 6, 'reform', 'Tropas de frontera y de campaña', 'Durante el reinado de Constantino se consolida la distinción entre tropas fronterizas y móviles. ¿Cómo organizarás las tuyas?', [
     ['separate', 'Separar las unidades', 'Aumenta la defensa y mejora la capacidad de campaña.', { stock: { coins: -75 }, unlock: ['limitanei-comitatenses'], ...timed({ defense: 0.10, armySize: 0.08 }, 20) }],
     ['unify', 'Conservar una sola fuerza', 'El mando ahorra dinero a costa de defensa.', { ...timed({ upkeep: -0.05, defense: -0.06 }, 9) }],
   ], 324),

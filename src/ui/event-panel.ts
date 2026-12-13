@@ -36,7 +36,7 @@ export function effectLines(fx: Effects): EffectLine[] {
 export const parseChoice = (value: string) => { const [event, option] = value.split('/'); return { event, option } }
 
 /** Cabecera común: tipo de esdeveniment y fecha. */
-const kicker = (e: EventView) => `${e.legend ? wt.event.legend : e.kind === 'historic' ? wt.event.historic : wt.event.random}${e.adapted ? ` · ${wt.event.adapted}` : ''}`
+const kicker = (e: EventView) => `${e.legend ? wt.event.legend : e.id.startsWith('scouts-') ? 'Aviso de campaña' : e.kind === 'historic' ? wt.event.historic : wt.event.random}${e.adapted ? ` · ${wt.event.adapted}` : ''}`
 
 /** Tarjeta HTML de un esdeveniment. Con opciones: botones de decisión. Sin ellas: «Entendido». */
 export function eventCard(e: EventView): string {

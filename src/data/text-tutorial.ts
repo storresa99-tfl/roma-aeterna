@@ -22,16 +22,16 @@ export type TutorialStep = {
 
 export const tutorialSteps: TutorialStep[] = [
   { id: 'build', target: ['.dock-nav [data-action="catalog"]'], title: 'Tu primer año', text: 'En Construir, busca Cantera y pulsa Construir. Necesitas piedra para las próximas obras.' },
-  { id: 'resources', target: ['.resources'], title: 'Revisa tus reservas', text: 'Toca un recurso para ver cuánto produces, cuánto gastas y cuánto puedes guardar.' },
+  { id: 'resources', target: ['.resources'], title: 'Revisa tus reservas', text: 'De izquierda a derecha verás trigo, madera, piedra, hierro, denarios y felicidad. Toca cada cifra para ver su origen.' },
   { id: 'queues', target: ['.year-info'], title: 'El año de un vistazo', text: 'Aquí verás avisos, plazos y el saldo previsto de trigo y denarios. Toca el resumen para actuar.' },
   { id: 'turns', target: ['.end-turn'], title: 'Cierra el año', text: 'Con la cantera en marcha, pulsa Año siguiente. Lee las noticias y resuelve las decisiones pendientes.' },
-  { id: 'upgrade', target: ['.dock-nav [data-action="catalog"]'], title: 'Mejora tus edificios', text: 'Hay un edificio de cada tipo. En Construir, sube su nivel o consulta qué requisito falta. El Foro marca el límite.' },
+  { id: 'upgrade', target: ['.dock-nav [data-action="catalog"]'], title: 'Mejora tus edificios', text: 'En Construir, busca la fila de la Cantera. Si no puedes mejorarla, mira el requisito en rojo. El Foro limita su nivel.' },
   { id: 'taxes', target: ['.resource[data-value="happiness"]'], title: 'Vigila la felicidad', text: 'Toca la felicidad para ver qué la reduce. Unos impuestos altos pueden causar revueltas.' },
-  { id: 'war', target: ['.dock-nav [data-action="map"]'], title: 'Mira alrededor', text: 'Toca una región del mapa para ver quién la controla y qué puedes hacer allí.' },
+  { id: 'war', target: ['.dock-nav [data-action="map"]'], title: 'Mira alrededor', text: 'Abre el Mapa y toca una región vecina de Roma. Verás quién la controla y su defensa estimada.' },
   { id: 'recruitment', target: ['.dock-nav [data-action="army"]'], title: 'Defiende Roma', text: 'Recluta en Ejército cuando tengas cuartel. Reserva trigo y denarios para mantener a las tropas.' },
   { id: 'council', target: ['.dock-nav [data-action="more"]'], title: 'Consejo de Roma', text: 'En Más, abre el Consejo de Roma. Te guía hacia los asuntos pendientes y te avisa de las nuevas opciones.' },
   { id: 'more', target: ['.dock-nav [data-action="more"]'], title: 'Vuelve a consultar la guía', text: 'En Más → Cómo se juega puedes repetir este tutorial y consultar las reglas.' },
-  { id: 'objective', target: ['.objective'], title: 'Tu objetivo', text: 'Sigue el objetivo de la cabecera y mantén Roma hasta el 476 d. C. Empieza por la cantera.' },
+  { id: 'objective', target: ['.objective'], title: 'Tu objetivo', text: 'Sigue el objetivo de la cabecera. La partida completa acaba en el 476 d. C. Las campañas cortas tienen su propio plazo.' },
 ]
 
 /** Consejo de primera visita de cada página registrada (se muestra una sola vez). */

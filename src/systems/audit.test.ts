@@ -21,7 +21,7 @@ const army = (state: State) => state.systems.army as ArmyState
 describe('campaña desde el mapa', () => {
   it('elige un ejército, aplica bajas y botín con la orden y conserva provincia y boletín al recargar', () => {
     const initial = startGame(17)
-    const state = withSlice(initial, 'army', {
+    let state = withSlice(initial, 'army', {
       ...army(initial), nextId: 2,
       armies: [{ id: 'a1', name: 'Ejército de prueba', units: { curiaWarrior: 120 },
         location: 'roma', orders: 'stay', morale: 80, campaignYears: 0 }],
@@ -31,7 +31,10 @@ describe('campaña desde el mapa', () => {
     expect(action(state, view, 'map', 'map-campaign', 'latium')?.open?.page).toBe('battle-force')
     expect(render(state, view, 'battle-force')).toContain('Ejército de prueba · 120 efectivos')
     expect(action(state, view, 'battle-force', 'campaign-send', 'missing')?.toast?.kind).toBe('error')
-    expect(action(state, view, 'battle-force', 'campaign-send', 'a1')?.open?.page).toBe('battle')
+    expect(action(state, view, 'battle-force', 'campaign-send', 'a1')?.open?.page).toBe('attack-gate')
+    const confirmed=action(state,view,'attack-gate','gate-confirm','latium')!
+    expect(confirmed.open?.page).toBe('battle')
+    state=confirmed.state!
     expect(render(state, view, 'battle')).toContain('Ejército de prueba') // informe de la fuerza asignada
     action(state, view, 'battle', 'battle-next')
     expect(render(state, view, 'battle')).toMatch(/data-action="battle-confirm" disabled/)

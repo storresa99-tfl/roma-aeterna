@@ -105,8 +105,8 @@ export const historicEvents: readonly EventDef[] = [
   h('veii', -396, { when: { free: ['veii'] }, adapt: { if: { held: ['veii'] }, auto: { happiness: 4, stock: { coins: 40 } } }, options: [
     o('siege', { stock: { wheat: -80, wood: -40 }, army: -0.05, conquer: ['veii'], happiness: 4, unlock: ['veii-taken'] }),
     o('delay', {})] }),
-  // Representación de las tradiciones sobre la paga y de la transición manipular. Datación de juego [VALIDAR].
-  h('camillus-pay', -395, { options: [
+  // Representación de las tradiciones sobre la paga y de la transición manipular. Turnos de diseño, véase docs/REVISIO-HISTORICA-REFINAR.md.
+  h('camillus-pay', -405, { options: [
     o('pay', { stock: { coins: -32 }, unlock: ['military-pay'], mods: [{ mods: { morale: 4, upkeep: 0.06 }, years: 18 }] }),
     o('levy', { happiness: -2, influence: 2 }),
   ] }),
@@ -114,7 +114,7 @@ export const historicEvents: readonly EventDef[] = [
     o('reorganize', { stock: { iron: -20, wheat: -30 }, unlock: ['manipular-reform'], mods: [{ mods: { 'attack.infantry': 0.07, scouting: 0.04 }, years: 28 }] }),
     o('keep', { happiness: 1, mods: [{ mods: { defense: 0.055 }, years: 12 }] }),
   ] }),
-  // Fecha y atribución a Mario [VALIDAR]; la derrota de Arausio es un episodio aparte.
+  // Salustio, Guerra de Jugurta 86.2 (reclutamiento); la derrota de Arausio es un episodio aparte.
   h('marian-mules', -107, { options: [
     o('professional', { stock: { coins: -45, wheat: -25 }, unlock: ['marian-professionals'], mods: [{ mods: { armySize: 0.08, upkeep: -0.07 }, years: 25 }] }),
     o('seasonal', { influence: 2, happiness: 1 }),

@@ -176,7 +176,8 @@ describe('mundo e IA', () => {
     const friendly = resolveWorldYear(ctx(-753, () => 0), initWorld(-753), facts({ attitude: { sabines: 80, latins: 80, etruscans: 80 } }))
     expect(friendly.spawned).toHaveLength(0)
     const w = initWorld(-753)
-    expect(resolveWorldYear(ctx(-508, () => 0.99), w, facts()).slice.regions.latium.owner).toBe('free')
+    expect(resolveWorldYear(ctx(-508, () => 0.99), w, facts()).slice.regions.latium.owner).toBe('latins')
+    expect(resolveWorldYear(ctx(-337, () => 0.99), w, facts()).slice.regions.latium.owner).toBe('free')
   })
 
   it('avisa si tu flota molesta a una potencia marítima, y solo cada cierto tiempo', () => {

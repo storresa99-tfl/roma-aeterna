@@ -84,12 +84,12 @@ function hero(view: TradeView) {
   return `<header class="tr-hero"><div class="tr-hero-art">${marketBackdrop()}</div>
     <div class="tr-hero-body"><div class="tr-hero-top"><h2>${tt.market}</h2>${coinsChip(Math.floor(view.stock.coins), 'big')}</div>
       <div class="tr-hero-chips">
-        <span class="tr-chip" title="${tt.priceIndex}">${icon('trade')}×${num(idx)}</span>
-        <span class="tr-chip" title="${tt.spread}">⇄ ${percent(Math.round(spreadOf(view.mods, f.marketLevel) * 100))}</span>
-        <span class="tr-chip lvl" title="Nivel del Mercado">${icon('market')}${f.marketLevel}</span>
+        <span class="tr-chip" title="${tt.priceIndex}">${icon('trade')} Precios ×${num(idx)}</span>
+        <span class="tr-chip" title="${tt.spread}">Margen ${percent(Math.round(spreadOf(view.mods, f.marketLevel) * 100))}</span>
+        <span class="tr-chip lvl" title="Nivel del Mercado">${icon('market')} Mercado ${f.marketLevel}</span>
         ${isFrozen(s) ? `<span class="tr-chip bad">${icon('lock')}${tt.frozen}</span>` : ''}
       </div>
-      <div class="tr-merchants" title="Capacidad de los mercaderes">${glyph('land', 'sm')}${capBar(used, pool)}<span>${num(used)}/${num(pool)}</span></div></div></header>`
+      <div class="tr-merchants" title="Capacidad de los mercaderes">${glyph('land', 'sm')}${capBar(used, pool)}<span>Capacidad ${num(used)}/${num(pool)}</span></div></div></header>`
 }
 
 // ── Mercado ────────────────────────────────────────────────────────────────────
@@ -276,7 +276,7 @@ export function routesPanel(view: TradeView) {
     <p class="tr-meta">${icon('coins')} ${tt.upkeep}: ${num(vehicleUpkeep(s))} ${tt.perYear}</p>
     <h3 class="tr-group">${tt.routes}</h3>
     ${quotes.length ? quotes.map(({ r }) => routeCard(view, r.id)).join('') : `<p class="tr-meta">${tt.noRoutes}</p>`}
-    ${contractCard(view)}${routeForm(view)}</section>`
+    ${routeForm(view)}<details><summary>Contratos de suministro</summary>${contractCard(view)}</details></section>`
 }
 
 // ── Política: annona, collegia, moneda ─────────────────────────────────────────
@@ -318,7 +318,7 @@ function currencyCard(view: TradeView) {
       : action(tt.edictOn, 'trade-edict', 'on', { css: 'quiet', disabled: !edictOk || c.cooldown > 0 })}</article>`
 }
 export const policyPanel = (view: TradeView) =>
-  `<section class="trade-policy">${annonaCard(view)}${collegiaCard(view)}${currencyCard(view)}</section>`
+  `<section class="trade-policy"><details ${view.slice.annona.active?'open':''}><summary>Abastecimiento · ${view.slice.annona.active?'Anona activa':'Anona inactiva'}</summary>${annonaCard(view)}</details><details><summary>Colegios · ${view.slice.collegia.length} activos</summary>${collegiaCard(view)}</details>${currencyCard(view)}</section>`
 
 export function tradePanel(view: TradeView) {
   const tab = view.tab ?? 'market'

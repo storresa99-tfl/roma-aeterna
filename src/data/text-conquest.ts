@@ -30,7 +30,7 @@ export const conquestUi = {
   } satisfies Record<SettlementChoice, (r: string) => string>,
   auto: (r: string) => `Sin decisión, ${r} pasa a ser provincia.`,
   garrisonTitle: 'Guarnición',
-  garrisonStatus: (present: number, required: number) => `${present} de ${required} soldados`,
+  garrisonStatus: (present: number, required: number) => `${present} soldados · mínimo ${required}`,
   garrisonShort: (region: string, missing: number) => `${region} necesita ${missing} soldados más de guarnición o se rebelará.`,
   garrisonOk: 'Guarnición suficiente.',
   leave: (n: number) => `Dejar ${n} aquí`,

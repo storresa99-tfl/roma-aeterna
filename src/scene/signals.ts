@@ -93,5 +93,7 @@ export function cityWeather(state: State): CityWeather {
   })
   if (current.some(event => event.id === 'winter-danube')) return 'snow'
   if (current.some(event => event.id === 'flood' || event.id === 'seed-flood')) return 'rain'
-  return 'clear'
+  // Variación ambiental reproducible, independiente de las tiradas económicas.
+  const season=Math.abs(state.year*7+(state.seed%17))%17
+  return season===0?'snow':season===3||season===9?'rain':'clear'
 }

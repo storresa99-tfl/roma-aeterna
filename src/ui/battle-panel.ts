@@ -1,3 +1,4 @@
+import { lineState, commitWing } from '../game/battle-rounds'
 import { averageExperience } from '../game/experience'
 // Pantalla de batalla «consejo de guerra»: informe de exploradores → táctica → choque animado → resultado.
 // HTML en cadenas; acciones con prefijo `battle-`. El choque y los números que suben los anima `playClash` / `animateResult`
@@ -30,7 +31,7 @@ export type BattleMeta = { faction?: FactionId; regionName?: string; era: Era }
 export type HeroGain = { name: string; xp: number; levelBefore: number; levelAfter: number; xpBefore: number; xpAfter: number; need: number; fate?: 'dead' | 'captured'; successor?: string }
 /** Estado de la pantalla; es serializable (la postura real queda oculta hasta el resultado). */
 export type BattleFlow = {
-  step: BattleStep; setup: BattleSetup; player: Side; stance: Stance; report: ScoutReport; tactic?: TacticId; result?: BattleResult; error?: string
+  depth?:number; mode3d?:boolean; adapted?:boolean; wing?:number; focus?:number; step: BattleStep; setup: BattleSetup; player: Side; stance: Stance; report: ScoutReport; tactic?: TacticId; result?: BattleResult; error?: string
   transport?: string; credited?: Partial<Stock>; conquered?: string
   meta?: BattleMeta; edges?: BattleEdges; hero?: GeneralSummary; gain?: HeroGain
   commander?: { id: string; name: string; style: string; faction: FactionId }; rounds?: Round[]; weather?: Weather; fatigue?: number; specialReady?: boolean
@@ -53,7 +54,7 @@ export function startBattle(setup: BattleSetup, player: Side, env: BattleEnv): B
 export const haptic = (ms = 12) => {
   try {
     if (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches) return
-    navigator.vibrate?.(ms)
+    if(navigator.userActivation?.hasBeenActive)navigator.vibrate?.(ms)
   } catch { /* sin vibración */ }
 }
 
@@ -133,20 +134,30 @@ function roundControls(flow: BattleFlow) {
   const special = flow.specialReady && !naval ? generalMove(flow.player.general?.id) : undefined
   const labels = roundOrderNames(naval)
   const hints = roundOrderHints(naval)
-  const predicted = (order: RoundOrder) => playRound(flow.report.likely, phase, order, naval, flow.setup.terrain, flow.weather ?? 'clear', undefined, roundProfile(flow))
+  const wing=flow.wing??1,focus=flow.focus??1
+  const lines=lineState(history,flow.player.morale,focus)
+  const predicted = (order: RoundOrder) => {
+    const raw=playRound(flow.report.likely, phase, order, naval, flow.setup.terrain, flow.weather ?? 'clear', undefined, roundProfile(flow))
+    return naval?raw:commitWing(raw,history,flow.player.morale,wing,focus,flow.depth)
+  }
   const hint = (order: RoundOrder) => {
-    if (order === 'withdraw') return hints[order]
+    if (order === 'withdraw') return hints[order]+(phase&&!flow.setup.playerDefends?' Termina la campaña del año.':'')
     const chance = Math.round((predicted(order).value - 1) * 100)
-    return `${hints[order]} Con la postura prevista: ${chance > 0 ? '+' : ''}${num(chance)} % de fuerza.`
+    return `${hints[order]} Si se mantiene la postura prevista (antes de fatiga por repetir tres veces): ${chance > 0 ? '+' : ''}${num(chance)} % de fuerza.`
   }
   return `<section class="war-round" aria-label="Órdenes de batalla">
     <h3>${roundNames(naval)[phase]} <small>${num(phase + 1)} de 3</small></h3>
+    ${flow.adapted&&!history.length?'<p class="war-round-log">El enemigo recuerda tu táctica y prepara una respuesta. Alterna tus órdenes.</p>':''}
     ${flow.commander && !history.length ? `<div class="war-commander">${painted(`commanders/${flow.commander.id}`, `Retrato de ${flow.commander.name}`) ?? factionPortrait(flow.commander.faction)}
       <p><strong>${esc(flow.commander.name)}</strong><small>${esc(flow.commander.style)}</small></p></div>` : ''}
-    ${history.length ? `<p class="war-round-log" role="status">${esc(history[phase - 1].text)}</p>` : ''}
+    ${history.length ? `<p class="war-round-log" role="status">${esc(history[phase - 1].text.split('. ')[0])+'. Movimientos enemigos por confirmar.'}</p>` : ''}
     <div class="war-chips"><span>${icon('happy')} Moral ${num(flow.player.morale)}</span><span>${icon('time')} Marcha ${num(flow.fatigue ?? 0)} años</span><span>${icon('training')} Experiencia ${num(Math.round(averageExperience(flow.player.units, flow.player.experience)))}</span>
       <span>${icon('map')} ${terrainText[flow.setup.terrain]}</span><span>${icon('weather')} ${weatherNames[flow.weather ?? 'clear']}</span></div>
-    <div class="war-round-actions">${orders.map(order => orderButton(order, labels[order], hint(order))).join('')}
+    ${!naval?`<div class="imp-wing"><p>${phase?'Dirige la siguiente orden':'Despliegue · refuerza un sector'}</p><div>
+      ${lines.map((unit,i)=>`<button type="button" class="${i===wing?'primary':'quiet'}" data-action="battle-wing" data-value="${i}" aria-pressed="${i===wing}">${unit.name}<small>${unit.morale} M · ${unit.fatigue} F</small></button>`).join('')}</div>
+      <div class="depth">${['Replegar','En línea','Adelantar'].map((name,i)=>`<button type="button" class="${i===(flow.depth??1)?'primary':'quiet'}" data-action="battle-depth" data-value="${i}" aria-pressed="${i===(flow.depth??1)}">${name}</button>`).join('')}</div>
+      <small>${['Replegar favorece mantener y reduce bajas.','En línea no altera las órdenes.','Adelantar favorece la carga y aumenta las bajas.'][flow.depth??1]} Moral y fatiga · Las alas flanquean mejor. El centro resiste. La reserva recupera un sector una vez.</small></div>`:''}
+    <div class="war-round-actions">${orders.filter(o=>naval||o!=='reserve'||!history.some(r=>r.order==='reserve')).map(order => orderButton(order, labels[order], hint(order))).join('')}
     ${special?.phase === phase ? btn(special.label, 'battle-round', 'general', 'primary', 'eagle') : ''}</div>
   </section>`
 }
@@ -176,6 +187,7 @@ function scoutScreen(flow: BattleFlow) {
         ${army('foe', setup.enemyName, forceArt(setup.enemy.units, e, faction), countUnits(setup.enemy.units), foeMid, max, `≈ ${foeLo === foeHi ? num(foeLo) : `${num(foeLo)}–${num(foeHi)}`}`)}
       </div></div>
     <div class="war-body">
+      ${ownPower<foeMid*.82?'<p role="alert" class="blocked"><strong>Riesgo alto de derrota.</strong> La cifra enemiga estima fuerza, no soldados. Puedes retirarte antes de la última orden.</p>':''}
       <section class="war-verdict v${verdict}"><strong>${warUi.verdict[verdict]}</strong><span>${warUi.verdictHint[verdict]}</span>
         <small>${warUi.foeForce}: ${num(foeLo)} – ${num(foeHi)} · ${battleUi.margin} ±${num(Math.round((setup.estimateError ?? report.error) * 100))} %</small></section>
       ${roundControls(flow)}
@@ -190,7 +202,7 @@ function scoutScreen(flow: BattleFlow) {
       <section class="war-card"><h3>${battleUi.yours}${player.name ? ` · ${esc(player.name)}` : ''}</h3>
         ${dl([[battleUi.troops, num(countUnits(player.units))], [battleUi.power, num(ownPower)], [warUi.generalLabel, player.general ? `×${numFixed(gMod, 2)}` : warUi.noGeneralShort], [battleUi.morale, num(player.morale)]])}</section>
     </div>
-    <div class="war-actions">${btn('Tácticas avanzadas', 'battle-next', '', 'quiet', 'tactics')}</div></div>`
+    <div class="war-actions">${btn('Batalla 3D','battle-3d','','primary','map')}${btn('Resolución rápida · mantener, reserva y carga', 'battle-auto', '', 'quiet', 'time')}${btn('Tácticas avanzadas', 'battle-next', '', 'quiet', 'tactics')}</div></div>`
 }
 
 function tacticScreen(flow: BattleFlow, env: BattleEnv) {
@@ -265,14 +277,16 @@ function resultScreen(flow: BattleFlow) {
     { label: 'la moral', factor: m.morale }, { label: 'el terreno', factor: m.terrain },
     { label: 'la muralla', factor: flow.setup.playerDefends ? m.walls : 1 / m.walls },
   ]
-  const cause = factors.reduce((best, factor) => (won ? factor.factor > best.factor : factor.factor < best.factor) ? factor : best)
-  const explanation = `${won ? 'Roma se impone' : 'Roma cede terreno'} con ${num(Math.round(r.playerForce))} frente a ${num(Math.round(r.enemyForce))} puntos${Math.abs(cause.factor - 1) >= 0.08 ? ` · ${cause.label} ${cause.factor > 1 ? 'favoreció a Roma' : 'penalizó a Roma'}` : ''}.`
+  factors.push({label:'el azar',factor:m.random})
+  const important=factors.filter(f=>Math.abs(f.factor-1)>.01).sort((a,b)=>Math.abs(b.factor-1)-Math.abs(a.factor-1)).slice(0,2)
+  const reasons=important.map(f=>f.label+' '+(f.factor>1?'favoreció a Roma':'penalizó a Roma')+' (×'+numFixed(f.factor,2)+')').join(' · ')
+  const explanation = `${won ? 'Roma se impone' : 'Roma cede terreno'} con ${num(Math.round(r.playerForce))} frente a ${num(Math.round(r.enemyForce))} puntos.`
   return `<div class="battle war war-result out-${r.outcome} ${won ? 'won' : 'lost'}">
     <figure class="war-hero-img">${outcomeArt(r.outcome)}<span class="war-shade"></span>
       <figcaption><span class="overline">${battleUi.resultTitle}</span><h2 class="outcome outcome-${r.outcome}">${title}</h2><p>${subtitle}</p></figcaption>
       ${flow.conquered ? `<div class="war-stamp" role="img" aria-label="${esc(flow.conquered)}: ${warUi.stamp}"><small>${warUi.stamp}</small><b>${esc(flow.conquered)}</b></div>` : ''}</figure>
     <div class="war-body">
-      <p class="chronicle">${explanation}<br>Bajas: ${num(ownN)} de Roma y ${num(foeN)} del enemigo.</p>
+      <p class="chronicle">${explanation}<br>${reasons}<br>Bajas: ${num(ownN)} de Roma y ${num(foeN)} del enemigo.</p>
       ${flow.transport ? `<p class="war-note">${esc(flow.transport)}</p>` : ''}
       ${r.rout ? `<p class="war-note">${routText(r.rout)}</p>` : ''}
       ${flow.conquered ? `<p class="war-note">${esc(flow.conquered)} ha sido vencida. Al cerrar decides su destino y su guarnición.</p>` : ''}
@@ -284,7 +298,7 @@ function resultScreen(flow: BattleFlow) {
         <section class="war-card foe"><h3>${warUi.foeLosses}</h3><p class="war-big"><b data-count="${foeN}">${num(foeN)}</b><small>${num(Math.round(foeN * 100 / Math.max(1,sumOf(setup.enemy.units))))} %</small></p>${unitList(r.enemyLosses)}</section>
       </div>
       ${heroResult(flow.gain)}
-      <section class="war-card war-used"><h3>${warUi.tacticUsed}: ${tacticText[r.tactic][0]}</h3>${tacticArt(r.tactic)}
+      <section class="war-card war-used">${flow.rounds?.length?'<h3>Órdenes ejecutadas</h3><ol>'+flow.rounds.map(o=>'<li>'+esc(o.talent??roundOrderNames(setup.naval)[o.order])+'</li>').join('')+'</ol>':'<h3>'+warUi.tacticUsed+': '+tacticText[r.tactic][0]+'</h3>'+tacticArt(r.tactic)}
         ${dl([[battleUi.moraleChange, delta(r.moraleDelta)]])}</section>
       <details class="war-card"><summary>${battleUi.breakdown}</summary>${dl(rows)}</details>
     </div>
@@ -313,6 +327,7 @@ export function clashScreen(terrain: Terrain, won: boolean, own: number, foe: nu
 }
 
 export function battlePanel(flow: BattleFlow, env: BattleEnv, playback = false) {
+  if(flow.mode3d)return bellumPanel(flow)
   if (playback && flow.result) {
     const { outcome, playerLosses, enemyLosses } = flow.result
     return clashScreen(flow.setup.naval ? 'coast' : flow.setup.terrain, outcome === 'victory' || outcome === 'crushing',
@@ -418,6 +433,26 @@ export type BattleActionResult = { flow: BattleFlow; /** true al cerrar el resul
 export function handleBattleAction(flow: BattleFlow, action: string, value: string, env: BattleEnv): BattleActionResult | undefined {
   if (!action.startsWith('battle-')) return undefined
   switch (action) {
+    case 'battle-3d': case 'battle-2d':return flow.step==='scout'?{flow:{...flow,mode3d:action==='battle-3d'}}:undefined
+    case 'battle-depth': {
+      if(flow.step!=='scout'||flow.setup.naval||!['0','1','2'].includes(value))return
+      return {flow:{...flow,depth:Number(value)}}
+    }
+    case 'battle-wing': {
+      const wing=Number(value)
+      if(flow.step!=='scout'||flow.setup.naval||!['0','1','2'].includes(value))return
+      return {flow:{...flow,wing,focus:flow.rounds?.length?flow.focus:wing}}
+    }
+    case 'battle-auto': {
+      if(flow.step!=='scout'||flow.rounds?.length)return
+      let updated:BattleActionResult={flow}
+      for(const order of ['hold','reserve','charge']){
+        const next=handleBattleAction(updated.flow,'battle-round',order,env)
+        if(!next)return
+        updated=next
+      }
+      return updated
+    }
     case 'battle-round': {
       if (value === 'withdraw') return { flow, done: true }
       const history = flow.rounds ?? []
@@ -426,7 +461,11 @@ export function handleBattleAction(flow: BattleFlow, action: string, value: stri
       const active = special?.phase === history.length ? special : undefined
       const order = active?.order ?? value as RoundOrder
       if (!orders.includes(order)) return undefined
-      const record = playRound(flow.stance, history.length, order, flow.setup.naval, flow.setup.terrain, flow.weather ?? 'clear', active, roundProfile(flow))
+      if(!flow.setup.naval&&order==='reserve'&&history.some(r=>r.order==='reserve'))return
+      const uncertain=history.length>0&&Math.max(...Object.values(flow.report.stances))<100
+      const responds=uncertain&&((env.roll()+history.length*.381966)%1)<.35
+      const raw = playRound(responds?pickStance(flow.setup.stanceWeights,env.roll):flow.stance, history.length, order, flow.setup.naval, flow.setup.terrain, flow.weather ?? 'clear', active, roundProfile(flow))
+      const record=flow.setup.naval?raw:commitWing(raw,history,flow.player.morale,flow.wing??1,flow.focus??1,flow.depth)
       const rounds = [...history, record]
       if (rounds.length < 3) return { flow: { ...flow, rounds } }
       const { tactic, ...factors } = roundModifiers(rounds, flow.setup.naval, cavalryOf(flow.player.units) > 0)
@@ -438,7 +477,7 @@ export function handleBattleAction(flow: BattleFlow, action: string, value: stri
         lootFactor: edges.lootFactor, siegeFactor: edges.siegeFactor, roll: env.roll, rounds: factors })
       return { flow: { ...flow, rounds, tactic, step: 'result', result } }
     }
-    case 'battle-next': return { flow: { ...flow, step: 'tactic', error: undefined } }
+    case 'battle-next': return flow.rounds?.length?undefined:{ flow: { ...flow, step: 'tactic', error: undefined } }
     case 'battle-back': return { flow: { ...flow, step: 'scout', error: undefined } }
     case 'battle-pick': {
       const known = availableTactics({ era: env.era, unlocked: env.unlocked, playerUnits: flow.player.units,
@@ -455,11 +494,24 @@ export function handleBattleAction(flow: BattleFlow, action: string, value: stri
       const result = resolveBattle({
         player, enemy: flow.setup.enemy, tactic: flow.tactic, stance: flow.stance, terrain: flow.setup.terrain,
         walls: flow.setup.walls, playerDefends: flow.setup.playerDefends, roll: env.roll,
-        lootFactor: edges.lootFactor, siegeFactor: edges.siegeFactor,
+        lootFactor: edges.lootFactor, siegeFactor: edges.siegeFactor, rounds:{force:1.05,ownLoss:1,enemyLoss:1,pursuit:false},
       })
       return { flow: { ...flow, step: 'result', result, error: undefined } }
     }
     case 'battle-close': return { flow, done: true }
     default: return undefined
   }
+}
+
+function bellumPanel(flow:BattleFlow){
+ const naval=flow.setup.naval
+ return `<section class="war imp"><header><small>Bellum · ${naval?'Flota':flow.setup.walls?'Asedio':terrainText[flow.setup.terrain]} · ${weatherNames[flow.weather??'clear']}</small>
+ <h3>${flow.result?'Repetición':roundNames(naval)[flow.rounds?.length??0]}</h3>
+ <p>Roma en rojo · ${esc(flow.setup.enemyName)} en azul</p></header>
+ <canvas class="bellum" style="width:100%;height:clamp(195px,32vh,370px);touch-action:none;border-radius:12px" aria-label="Vista de la batalla en tres dimensiones"></canvas>
+ <div class="cc-row"><button type="button" class="quiet" data-bell-play>Pausa</button><button type="button" class="quiet" data-bell-rate>×1</button><input data-bell-zoom aria-label="Zoom" type="range" min="75" max="170" value="100" style="width:35%"></div>
+ <div class="cc-row"><button type="button" class="quiet" data-bell-home>Vista inicial</button><button type="button" class="quiet" data-bell-top>Vista superior</button></div>
+ ${flow.result&&flow.rounds?.length?`<div class="cc-row">${flow.rounds.map((_,i)=>`<button class="quiet" data-phase="${i}">${roundNames(naval)[i]}</button>`).join('')}</div><p data-replay-note role="status"></p>`:''}
+ <small>Arrastra para girar. Las figuras representan formaciones. La pausa detiene la animación.</small>
+ ${flow.result?resultScreen(flow):roundControls(flow)+btn('Vista táctica','battle-2d','','quiet')}</section>`
 }

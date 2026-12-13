@@ -992,7 +992,7 @@ summary { min-height: 44px; padding: .6rem .25rem; cursor: pointer; font-weight:
   .stage-top, .stage-bottom, .placement-bar { left: calc(1.1rem + var(--safe-left)); right: 1.1rem; }
   .toast { left: auto; right: 1rem; transform: none; }
 }
-@media (max-height: 450px) { .game { min-height: 450px; } }
+
 @media (max-height: 700px) and (max-width: 680px) {
   .nav-button { min-height: 52px; }
   .dock-turns > button { min-height: 48px; }

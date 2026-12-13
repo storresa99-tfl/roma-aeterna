@@ -60,7 +60,7 @@ export const costChips = (cost: Partial<Record<Resource, number>>, stock?: Recor
   const need = cost[r]!
   const lack = stock ? Math.max(0, need - stock[r]) : 0
   return `<span class="chip res-${r} ${stock ? (lack ? 'short' : 'ok') : ''}" title="${resourceText[r]}${stock ? ` · ${hq.held} ${num(stock[r])}` : ''}">
-    <span class="chip-icon">${icon(r)}</span><b>${num(need)}</b>${stock ? `<small>${lack ? `${hq.short} ${num(lack)}` : '✓'}</small>` : ''}</span>`
+    <span class="chip-icon">${icon(r)}</span><b>${num(need)}</b> <span>${resourceText[r]}</span>${stock ? `<small>${lack ? `${hq.short} ${num(lack)}` : '✓'}</small>` : ''}</span>`
 }).join('') || `<span class="chip">${t.none}</span>`}</div>`
 export const timeChip = (years: number) => `<span class="chip time" title="${hq.time}"><span class="chip-icon">${icon('time')}</span><b>${t.turns(years)}</b></span>`
 

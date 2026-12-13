@@ -164,3 +164,26 @@
 .game .sheet-content summary { display:flex; align-items:center; flex-wrap:wrap }
 .game .year-info strong { white-space:normal; line-height:1.16 }
 .game .year-info span { flex-wrap:wrap }
+.game .honour-chip small,.game .order-hint,.game .imp-wing button small,.game .army .militia-row .stat-chip small,.game .diplo .tile .why-off {font-size:max(.75rem,12px)}
+@media (orientation:landscape) and (max-height:520px) and (min-width:560px){
+ .game:not(.photo-mode) .masthead{grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"cal res tools" "obj obj honours";padding-block:calc(var(--safe-top) + 2px) 2px;gap:2px 6px}
+ .game .masthead .brand{display:none}
+ .game .masthead .calendar{grid-area:cal}
+ .game .masthead .tools{grid-area:tools}
+ .game .masthead .honours{grid-area:honours}
+ .game .masthead .resources{grid-area:res}
+ .game .masthead .objective{grid-area:obj;min-width:0}
+ .game .dock{padding-block:3px calc(var(--safe-bottom) + 3px);grid-template-columns:minmax(0,1fr) minmax(15rem,39%);align-items:center;gap:4px}
+ .game .dock-turns{min-width:0}
+ .game .dock-nav{order:-1}
+ .game .dock .nav-button{min-height:44px;gap:1px;font-size:.75rem}
+ .game .dock-turns button{min-height:44px}
+ .game .sheet{max-height:96dvh}
+}
+.save-alarm:not([hidden]){position:absolute;inset:0 0 auto;z-index:18;background:#82281c;color:white;padding:.5rem;min-height:44px}
+.game :is(.dock,.masthead,.sheet-head,.sheet-scroll,.sheet-content){overscroll-behavior:contain}
+.game :is(.imp,.building-window,.tip-card,.diplo,.senate,.market,.army) :is(small,.hint,.muted,.sub){font-size:max(.78rem,12px);overflow-wrap:anywhere}
+.game .building-window :is(button,.card-title,.chips,.stat-chip){white-space:normal;overflow-wrap:anywhere;max-width:100%;height:auto;flex-wrap:wrap}
+.game .building-window :is(button,.cta){min-height:44px}
+.game .masthead .mission{min-width:0;overflow:hidden}
+.game dialog :is(button,summary){touch-action:manipulation}

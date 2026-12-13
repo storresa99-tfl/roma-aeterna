@@ -48,7 +48,7 @@ He conservat els noms històrics en la forma castellana de les taules del joc, c
 
 ## Cronologia revisada
 
-Els anys es donen com a dates de referència de cada cadena sense retard. Les decisions i els períodes de gràcia poden desplaçar-ne els passos. Referència de treball per a totes aquestes files: `ENCARREC-NIT.md`. Queden [VALIDAR] contra fonts històriques abans de convertir-se en datacions editorials.
+Els anys es donen com a dates de referència de cada cadena sense retard. Les decisions i els períodes de gràcia poden desplaçar-ne els passos. Referència de treball per a totes aquestes files: `ENCARREC-NIT.md`. Les fonts de cada fila documenten el context, sense avalar els retards de la partida.
 
 | Pas | Any de referència del codi | Nota de revisió |
 | --- | --- | --- |
@@ -59,29 +59,29 @@ Els anys es donen com a dates de referència de cada cadena sense retard. Les de
 | Proscripcions | 43 aC | El text descriu la segona onada de proscripcions, 17 anys després del triumvirat [agathonlibrary.com](https://www.agathonlibrary.com/wp-content/uploads/2022/01/Cicero-Six-orations-of-Cicero.pdf#page=54). |
 | Pax Augusta | 13 aC | L’esdeveniment és una decisió del principat a partir del 27 aC. La fita `pax-romana` és un repte de durada, amb nomenclatura i data inicial [arapacis.it](https://www.arapacis.it/en/infopage/corporate-events-2). |
 | Crisi del segle III | 235 dC | Punt d’entrada de la cadena [worldhistory.org](https://www.worldhistory.org/trans/es/1-16450/la-crisis-del-siglo-iii/). |
-| Degradació del denari | 249 dC | Pas de campanya, 14 anys després de l’entrada [VALIDAR]. |
+| Devaluació monetària | 249 dC | El torn cau dins el procés de devaluació de l’antoninià al segle III. [Scherer, Newcastle](https://theses.ncl.ac.uk/jspui/bitstream/10443/4992/1/Scherer%20E%202020%20Volume%20I.pdf#page=68). |
 | Claudi i Naís | 268–269 dC | Pas de campanya el 268. Oxford situa la victòria el 269 [academic.oup.com](https://academic.oup.com/edited-volume/61673/chapter-abstract/548731249?login=false) |
 | Dioclecià | 284 dC | Inici de la darrera transició [worldhistory.org](https://www.worldhistory.org/trans/es/1-16450/la-crisis-del-siglo-iii/). |
-| Províncies | 297 dC | Pas de cens i govern local [VALIDAR]. |
+| Províncies | 297 dC | [Edicte fiscal d’Aristi Optat](https://droitromain.univ-grenoble-alpes.fr/Anglica/Aegypti8_johnson.htm), 16 de març del 297 a Egipte. No data una divisió simultània de totes les províncies. |
 | Constantí | 324 dC | Reunificació com a opció de campanya [crcnh.org](https://www.crcnh.org/downloads/history-reference/rome/A-History-of-Rome.pdf#page=405). |
 
-Els avisos avançats són una decisió de disseny i avancen un any l’episodi corresponent. Les noves escenes històriques sobre el Capitoli, la via Àpia, Cató, l’àguila legionària, l’erari militar, la ciutadania, l’emissió d’Aurelià i l’organització tardana estan marcades [VALIDAR] als fitxers de dades. Els successos de collita, foc, comerç i vida quotidiana són ficció del joc.
+Els avisos avançats són una decisió de disseny i avancen un any l’episodi corresponent. Les noves escenes històriques sobre el Capitoli, la via Àpia, Cató, l’àguila legionària, l’erari militar, la ciutadania, l’emissió d’Aurelià i l’organització tardana tenen una [fitxa per esdeveniment](docs/REVISIO-HISTORICA-REFINAR.md). Els successos de collita, foc, comerç i vida quotidiana són ficció del joc.
 
 ## Decisions de la continuació
 
 | Àmbit | Decisió i límit |
 | --- | --- |
 | Veterania | Quatre graus. Es desa l’experiència mitjana de cada tipus de tropa dins de la força. Dividir conserva la mitjana, fusionar la pondera i els reclutes la dilueixen. La lleva heretada entra en el còmput del consell com a tropa nova. |
-| Reformes | Camilo i la soldada al 395 aC, reforma manipular el 340 aC i professionals de Màrius el 107 aC [VALIDAR]. Són finestres de joc. Estan separades de les decisions existents sobre l’àguila, l’erari i l’organització tardana. |
+| Reformes | Soldada al 395 aC, formació manipular el 340 aC i voluntaris de Mari el 107 aC. [Fonts i límits de les tres escenes](docs/REVISIO-HISTORICA-REFINAR.md). Són finestres de joc. Estan separades de les decisions existents sobre l’àguila, l’erari i l’organització tardana. |
 | Setge | Calen deu homes i una regió terrestre veïna. L’exèrcit conserva la seva posició mentre dura el bloqueig. L’assalt consumeix el setge si es resol amb aquella força. Una rendició local incorpora la plaça com a aliada. |
 | Xoc i desbandada | El diorama terrestre aprofita els soldats de la ciutat i s’atura en acabar la seqüència. Prioritza l’art pintat quan estigui disponible i conserva el dibuix en estalvi o sense WebGL. Les baixes en persecució només es calculen en el combat de tres ordres. |
 | Presoners i triomf | Les decisions es resolen una vegada per informe. El rescat ocupa espai al magatzem. Els treballs forçats generen un efecte de producció de cinc anys. Després d’una victòria aclaparadora contra força suficient, el triomf requereix denaris i afegeix Glòria i felicitat temporal. La desfilada es narra a l’informe. |
-| Comandants | Els comandants de les hostes de Breno, Pirro, Aníbal, Alarico i Atila apareixen quan s’identifica l’exèrcit guionat. Vercingétorix s’associa a la Gàl·lia el 52 aC. La data i les postures són una abstracció [VALIDAR]. |
+| Comandants | Els comandants de les hostes de Breno, Pirro, Aníbal, Alarico i Atila apareixen quan s’identifica l’exèrcit guionat. Vercingétorix s’associa a la Gàl·lia el 52 aC. [MuséoParc Alésia](https://alesia.com/scolaires-enseignants/expositions-itinerantes/). Les postures dels comandants són decisions de joc. |
 | Ambaixada | Es paga a la sortida. El delegat o l’heroi lliure triga entre un i cinc anys segons la ruta. L’Estima i el nivell de l’heroi intervenen en l’audiència. L’acció històrica directa de l’API manté la resposta immediata. |
 | Negociacions i guerra | La fitxa ofereix tres rondes de termes. La facció adapta el text als seus trets i el tribut o el pagament canvia amb cada concessió. La tirada és estable per any, acció i facció. La declaració formal sense motiu costa vuit punts de Fides. A la República hi ha un llindar de vots i un cost d’Influència. L’acció d’atacar al mapa segueix el flux de batalla establert. |
 | Comerç | Un contracte alhora, amb una oferta determinista i un termini de tres anys. L’Estima és una alternativa quan el destinatari és una facció amb relacions obertes. Una flota de Roma protegeix una sola ruta i deixa de sumar com a patrulla general mentre l’escorta és activa. |
 | Exploració | La boira amaga el domini i els contingents desconeguts. La silueta i el nom de regió continuen visibles per permetre planificar una exploració. S’obren contactes amb comerç, ambaixades rebudes, mobilitat i conquestes. L’exploració activa és immediata i costa denaris. |
-| Marxa i calçades | La marxa forçada només s’ofereix quan estalvia almenys un any. El proveïment arriba per una cadena de regions de Roma o des d’un port sota control de Roma. L’opció de la via Àpia activa el traçat a partir del 312 aC i accelera el pas terrestre Roma–Laci–Campània [VALIDAR]. Els assentaments i passos afegits tenen posicions i finestres aproximades [VALIDAR]. |
+| Marxa i calçades | La marxa forçada només s’ofereix quan estalvia almenys un any. El proveïment arriba per una cadena de regions de Roma o des d’un port sota control de Roma. L’opció de la via Àpia activa el traçat a partir del 312 aC i accelera el pas terrestre Roma–Laci–Campània. [ICOMOS, via Àpia de Roma a Càpua](https://whc.unesco.org/document/206976#page=205). La velocitat és una regla del joc. Els assentaments i passos afegits tenen posicions i finestres aproximades [VALIDAR]. |
 | Clima i ciutat | Les inundacions activen pluja i l’episodi «Invierno del Danubio» activa neu com a indicació atmosfèrica de la campanya. L’efecte té un màxim de dues resolucions. El recorregut d’època és una volta de sis segons de temps d’animació que es pausa amb una fitxa oberta i respon al botó de salt o als gestos. |
 | Preparació del lliurament | La continuació es basa en el ZIP de la ronda nocturna del commit `08c64cb`. Els nous camps són opcionals i el format segueix sent v5. El ZIP s’ha preparat per integrar-lo des del repositori que ja gestiona GitHub Pages. |
 
